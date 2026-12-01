@@ -178,7 +178,7 @@ describe("stage 7 P0 correctness regressions", () => {
     expect(list.children.some(child => child.kind === "leaf" && child.name === "name")).toBe(true);
   });
 
-  it("treats invert-match patterns as inverted and XSD/JS divergent patterns as pending", async () => {
+  it("evaluates invert-match, XSD shorthand and Unicode-property patterns; keeps divergent syntax pending", async () => {
     const { parseYang, createFormModel, validateFormValue } = await import("../src/index.js");
     const moduleYaml = parseYang(`module pat {
       namespace "urn:pat"; prefix p;
@@ -211,11 +211,18 @@ describe("stage 7 P0 correctness regressions", () => {
     expect(inverted.errors).toEqual([]);
     expect(inverted.status).toBe("valid");
 
-    for (const name of ["digits", "unicode-class", "anchored"]) {
-      const result = validateFormValue(field(name), name === "digits" ? "42" : "abc");
-      expect(result.status, `${name} must stay unjudged, not silently validated`).toBe("indeterminate");
-      expect(result.pending.some(item => item.kind === "unsupported")).toBe(true);
-    }
+    // \\d is now translated to \\p{Nd}: an exact three-digit match, Unicode-wide.
+    expect(validateFormValue(field("digits"), "123").status).toBe("valid");
+    expect(validateFormValue(field("digits"), "12a").status).toBe("invalid");
+    expect(validateFormValue(field("digits"), "42").status).toBe("invalid");
+    expect(validateFormValue(field("digits"), "٣٤٥").status).toBe("valid"); // Arabic-Indic digits are Nd
+    // \\p{Lu} is a Unicode general category: uppercase matches, lowercase does not.
+    expect(validateFormValue(field("unicode-class"), "ABC").status).toBe("valid");
+    expect(validateFormValue(field("unicode-class"), "abc").status).toBe("invalid");
+    // ^/$ are anchors in JavaScript but ordinary characters in XML Schema: pending.
+    const anchored = validateFormValue(field("anchored"), "abc");
+    expect(anchored.status).toBe("indeterminate");
+    expect(anchored.pending.some(item => item.kind === "unsupported")).toBe(true);
   });
 
   it("enforces ModuleSetBudget.maxDepth on import and include chains", async () => {

@@ -16,22 +16,26 @@ const MAX_PATTERN_LENGTH = 256;
 const MAX_QUANTIFIER_BOUND = 999;
 
 /**
- * Compile an XML Schema pattern to an anchored JavaScript regex over the
- * proven-safe subset, or return `undefined` when the pattern stays pending.
- * The syntax elements that diverge (and are therefore rejected here):
- * - `\\d \\D \\w \\W \\s \\S \\p \\P \\i \\c` — XSD character classes are
- *   Unicode-wide (`\\d` = Nd, `\\s` = XML whitespace), while JavaScript
- *   compiles them ASCII-wide or as literal letters;
- * - `^` and `$` outside a character class — anchors in JavaScript, ordinary
- *   characters in XML Schema;
- * - backreferences `\\1…\\9` and `(?`-prefixed groups — accepted or rejected
- *   differently, or regex-injection risk in JavaScript;
- * - character-class subtraction `[a-[b]]` and `[]`/`[^]` forms, which XML
- *   Schema treats differently from JavaScript.
- * Untrusted patterns also stay pending when they are oversized or carry
- * classic exponential-backtracking shapes (a quantifier over a group whose
- * last atom is itself unboundedly quantified), so module-supplied regexes
- * cannot stall the evaluator (ReDoS).
+ * Compile an XML Schema pattern to an anchored JavaScript regex, or return
+ * `undefined` when the pattern stays pending. Patterns are evaluated with the
+ * `u` (unicode) flag so the shorthand character classes carry their Unicode-wide
+ * XML Schema meanings (translated in `translateXsdPattern`):
+ * - `\\d` / `\\D` → `\\p{Nd}`, `\\w` / `\\W` → `\\p{L}\\p{N}_`, `\\s` / `\\S`
+ *   → `\\p{White_Space}`. The negated forms are only expressible outside a
+ *   character class; inside one they stay pending.
+ * - `\\p{…}` / `\\P{…}` pass through; the `u` flag accepts only the property
+ *   names JavaScript knows and rejects the rest (scripts such as `\\p{Latin}`
+ *   and unknown names), which therefore stays pending.
+ * The syntax that still diverges or that JavaScript cannot express is kept
+ * pending rather than validated with the wrong semantics ("unknown is never
+ * valid"): `\\i` / `\\c` identity/class escapes and the other REBOL escapes
+ * (`\\a \\b \\e \\x \\u`, octal `\\0x…`), backreferences `\\1…\\9`,
+ * `(?`-prefixed groups, character-class subtraction `[a-[b]]`, `[]`/`[^]`
+ * forms, and `^` and `$` outside a character class (anchors in JavaScript,
+ * ordinary characters in XML Schema). Untrusted patterns also stay pending
+ * when oversized or carrying classic exponential-backtracking shapes (a
+ * quantifier over a group whose first and last atoms are both unboundedly
+ * quantified), so module-supplied regexes cannot stall the evaluator (ReDoS).
  */
 export function compileXsdPattern(pattern: string): RegExp | undefined {
   // Untrusted modules can mint unbounded distinct patterns; the text cache
@@ -39,8 +43,14 @@ export function compileXsdPattern(pattern: string): RegExp | undefined {
   if (xsdPatternCache.size >= 2048) xsdPatternCache.clear();
   if (xsdPatternCache.has(pattern)) return xsdPatternCache.get(pattern);
   let compiled: RegExp | undefined;
-  if (pattern.length <= MAX_PATTERN_LENGTH && !oversizedQuantifierBound(pattern) && !hasUnboundedNestedQuantifier(pattern) && !usesDivergentConstruct(pattern)) {
-    try { compiled = new RegExp(`^(?:${pattern})$`); } catch { compiled = undefined; }
+  const source =
+    pattern.length <= MAX_PATTERN_LENGTH
+    && !oversizedQuantifierBound(pattern)
+    && !hasUnboundedNestedQuantifier(pattern)
+    ? translateXsdPattern(pattern)
+    : null;
+  if (source !== null) {
+    try { compiled = new RegExp(`^(?:${source})$`, "u"); } catch { compiled = undefined; }
   }
   xsdPatternCache.set(pattern, compiled);
   return compiled;
@@ -145,30 +155,78 @@ function unboundedBrace(pattern: string, open: number, closing: number): boolean
   return !/^\d+\s*$/.test(body) && !/^\d+\s*,\s*\d+\s*$/.test(body);
 }
 
-/** Map of escape letters where XML Schema and JavaScript regexes disagree. */
-const DIVERGENT_ESCAPES = new Set("dDwWsSpPiIcC".split(""));
+/**
+ * Shorthand character classes translated to their Unicode-wide XML Schema
+ * meaning. `inClass` is the member to insert inside `[…]` (or `null` when the
+ * negation cannot be expressed inside a class); `outClass` is the standalone
+ * form. `\\w` is the letter/digit/underscore set, `\\s` the White_Space set.
+ */
+const SHORTHAND: Record<string, { inClass: string | null; outClass: string }> = {
+  d: { inClass: "\\p{Nd}", outClass: "[\\p{Nd}]" },
+  w: { inClass: "\\p{L}\\p{N}_", outClass: "[\\p{L}\\p{N}_]" },
+  s: { inClass: "\\p{White_Space}", outClass: "[\\p{White_Space}]" },
+  D: { inClass: null, outClass: "[^\\p{Nd}]" },
+  W: { inClass: null, outClass: "[^\\p{L}\\p{N}_]" },
+  S: { inClass: null, outClass: "[^\\p{White_Space}]" },
+};
 
-function usesDivergentConstruct(pattern: string): boolean {
-  let inside = false;
-  for (let index = 0; index < pattern.length; index++) {
+/** Control-character escapes identical in XML Schema and JavaScript (`u`). */
+const SAFE_CONTROL = new Set("ntrf".split(""));
+/** Punctuation identity escapes identical in XML Schema and JavaScript (`u`). */
+const SAFE_ESCAPE_PUNCT = new Set(".\\*+?|(){}[]/-~".split(""));
+
+/**
+ * Translate a pattern over the supported subset to JavaScript `u`-flag source,
+ * or return `null` when it uses a construct the engine keeps pending. Runs
+ * after the size and ReDoS guards; the `u` flag then rejects any property name
+ * JavaScript does not know, which stays pending as well.
+ */
+function translateXsdPattern(pattern: string): string | null {
+  let out = "";
+  let inClass = false;
+  let index = 0;
+  while (index < pattern.length) {
     const character = pattern[index]!;
     if (character === "\\") {
       const next = pattern[index + 1] ?? "";
+      if (next === "") return null; // trailing backslash: never well-formed
+      if (next === "p" || next === "P") {
+        if (pattern[index + 2] !== "{") return null; // bare \p / \P
+        const close = pattern.indexOf("}", index + 2);
+        if (close < 0) return null;
+        out += pattern.slice(index, close + 1); // copy the \p{…} token verbatim
+        index = close + 1;
+        continue;
+      }
+      const shorthand = SHORTHAND[next];
+      if (shorthand) {
+        const form = inClass ? shorthand.inClass : shorthand.outClass;
+        if (form === null) return null; // a negation shorthand inside a class
+        out += form;
+        index += 2;
+        continue;
+      }
+      if (/[0-9]/.test(next)) return null; // backreferences and octal escapes
+      if (SAFE_CONTROL.has(next) || SAFE_ESCAPE_PUNCT.has(next)) {
+        out += character + next;
+        index += 2;
+        continue;
+      }
+      return null; // identity/class/other escapes: keep pending
+    }
+    if (!inClass) {
+      if (character === "^" || character === "$") return null; // anchors vs literals
+      if (character === "(" && pattern[index + 1] === "?") return null; // (? groups
+      if (character === "[") inClass = true;
+      out += character;
       index++;
-      if (next === "") return true; // trailing backslash: never anchored-sanely
-      if (!inside && /[1-9]/.test(next)) return true; // backreference
-      if (DIVERGENT_ESCAPES.has(next)) return true;
       continue;
     }
-    if (!inside) {
-      if (character === "^" || character === "$") return true;
-      if (character === "(" && pattern[index + 1] === "?") return true;
-      if (character === "[") inside = true;
-      continue;
-    }
-    if (character === "[" && pattern[index + 1] === "]") return true; // "[...[]" form
-    if (character === "-" && pattern[index + 1] === "[") return true; // subtraction
-    if (character === "]") inside = false;
+    if (character === "[" && pattern[index + 1] === "]") return null; // "[...[]" form
+    if (character === "-" && pattern[index + 1] === "[") return null; // subtraction
+    if (character === "]") inClass = false;
+    out += character;
+    index++;
   }
-  return false;
+  return out;
 }

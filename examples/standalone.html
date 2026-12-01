@@ -5883,9 +5883,10 @@ var YangEngine = (() => {
     if (xsdPatternCache.size >= 2048) xsdPatternCache.clear();
     if (xsdPatternCache.has(pattern)) return xsdPatternCache.get(pattern);
     let compiled;
-    if (pattern.length <= MAX_PATTERN_LENGTH && !oversizedQuantifierBound(pattern) && !hasUnboundedNestedQuantifier(pattern) && !usesDivergentConstruct(pattern)) {
+    const source = pattern.length <= MAX_PATTERN_LENGTH && !oversizedQuantifierBound(pattern) && !hasUnboundedNestedQuantifier(pattern) ? translateXsdPattern(pattern) : null;
+    if (source !== null) {
       try {
-        compiled = new RegExp(`^(?:${pattern})$`);
+        compiled = new RegExp(`^(?:${source})$`, "u");
       } catch {
         compiled = void 0;
       }
@@ -5986,30 +5987,64 @@ var YangEngine = (() => {
     const body = pattern.slice(open + 1, closing);
     return !/^\d+\s*$/.test(body) && !/^\d+\s*,\s*\d+\s*$/.test(body);
   }
-  var DIVERGENT_ESCAPES = new Set("dDwWsSpPiIcC".split(""));
-  function usesDivergentConstruct(pattern) {
-    let inside = false;
-    for (let index = 0; index < pattern.length; index++) {
+  var SHORTHAND = {
+    d: { inClass: "\\p{Nd}", outClass: "[\\p{Nd}]" },
+    w: { inClass: "\\p{L}\\p{N}_", outClass: "[\\p{L}\\p{N}_]" },
+    s: { inClass: "\\p{White_Space}", outClass: "[\\p{White_Space}]" },
+    D: { inClass: null, outClass: "[^\\p{Nd}]" },
+    W: { inClass: null, outClass: "[^\\p{L}\\p{N}_]" },
+    S: { inClass: null, outClass: "[^\\p{White_Space}]" }
+  };
+  var SAFE_CONTROL = new Set("ntrf".split(""));
+  var SAFE_ESCAPE_PUNCT = new Set(".\\*+?|(){}[]/-~".split(""));
+  function translateXsdPattern(pattern) {
+    let out = "";
+    let inClass = false;
+    let index = 0;
+    while (index < pattern.length) {
       const character = pattern[index];
       if (character === "\\") {
         const next = pattern[index + 1] ?? "";
+        if (next === "") return null;
+        if (next === "p" || next === "P") {
+          if (pattern[index + 2] !== "{") return null;
+          const close = pattern.indexOf("}", index + 2);
+          if (close < 0) return null;
+          out += pattern.slice(index, close + 1);
+          index = close + 1;
+          continue;
+        }
+        const shorthand = SHORTHAND[next];
+        if (shorthand) {
+          const form = inClass ? shorthand.inClass : shorthand.outClass;
+          if (form === null) return null;
+          out += form;
+          index += 2;
+          continue;
+        }
+        if (/[0-9]/.test(next)) return null;
+        if (SAFE_CONTROL.has(next) || SAFE_ESCAPE_PUNCT.has(next)) {
+          out += character + next;
+          index += 2;
+          continue;
+        }
+        return null;
+      }
+      if (!inClass) {
+        if (character === "^" || character === "$") return null;
+        if (character === "(" && pattern[index + 1] === "?") return null;
+        if (character === "[") inClass = true;
+        out += character;
         index++;
-        if (next === "") return true;
-        if (!inside && /[1-9]/.test(next)) return true;
-        if (DIVERGENT_ESCAPES.has(next)) return true;
         continue;
       }
-      if (!inside) {
-        if (character === "^" || character === "$") return true;
-        if (character === "(" && pattern[index + 1] === "?") return true;
-        if (character === "[") inside = true;
-        continue;
-      }
-      if (character === "[" && pattern[index + 1] === "]") return true;
-      if (character === "-" && pattern[index + 1] === "[") return true;
-      if (character === "]") inside = false;
+      if (character === "[" && pattern[index + 1] === "]") return null;
+      if (character === "-" && pattern[index + 1] === "[") return null;
+      if (character === "]") inClass = false;
+      out += character;
+      index++;
     }
-    return false;
+    return out;
   }
 
   // src/xpath/yang-functions.ts
