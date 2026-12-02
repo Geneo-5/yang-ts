@@ -85,6 +85,8 @@ Last updated: 2026-12-02, after the Stage 7b closures, Stage 8 static-export exa
 
 ## Known gaps (explicitly unsupported)
 
+Each gap below is tracked in ROADMAP.md Stage 9 with intermediate steps; the roadmap is the authority for what remains, this section is the authority for what is unsupported.
+
 - **Schema-mount (RFC 8528)**: not supported; `instance-identifier`/`deref` across mount points is undefined.
 - **Metadata annotations (RFC 7952)**: validated at compile time (`invalid-metadata` diagnostics for disallowed parents, unknown substatements, missing arguments, children and non-date revisions) but not compiled into the schema — metadata stays a source-linked statement.
 - **XML Schema regular-expression edge syntax** (`(?=`, backrefs, class subtraction, complement escapes inside a character class, divergent escapes `\w`/`\b`/`\n`/`\x`/`\u`/`\c`/`\i`/`\C`/`\W`): pending, never approximated by JavaScript semantics (enforced by the shared `src/types/xsd-pattern.ts`). `\d`/`\D`/`\s`/`\S`/`\p{…}`/`\P{…}` and out-of-class `^`/`$` are translated to equivalent JavaScript regex sources with the `u` flag (2026-11-26).
