@@ -39,7 +39,7 @@ Defects found by the review, all closed 2026-11-26 by the Stage 7 P1 parser item
 Open defects:
 - [x] `ModuleSetBudget.maxDepth` is enforced on import and include chains since 2026-11-26 (single `budget-exceeded` diagnostic, refusing mode), regression-tested in `tests/stage7-p0.test.ts`.
 - [x] Revisions: `resolveModuleSet` selects the newest unpinned revision per load and reports `ambiguous-revision` for duplicate sources of one revision; differently pinned imports pulling two revisions of one module report one `duplicate-revision` and the compile keeps the newest revision per name (closed 2026-11-26, `tests/module-set.test.ts` — see Stage 7b P0/P1).
-- [ ] Deadline and abort are only checked before each load; synchronous parsing of a large document cannot be interrupted (worker isolation remains the host's responsibility — see the P2 boundaries).
+- [x] Deadline and abort are checked during the synchronous parse (closed 2026-11-26, `tests/parser-interrupt.test.ts`, red first): `parseYang(source, { signal, deadlineMs })` checks the budget at every statement boundary and every 4096 tokenizer characters and throws a dedicated `YangParseInterruptedError` (reason `cancelled` | `deadline`) distinct from a syntax error; `resolveModuleSet` forwards its constraints and reports the interruption as a `cancelled`/`budget-exceeded` diagnostic (not `invalid-document`), refusing further loads. Worker isolation remains the host's responsibility for long-running stores (a single XPath expression cannot be interrupted mid-evaluation).
 
 ## Stage 2 — Semantic compiler and effective schema (partial)
 
