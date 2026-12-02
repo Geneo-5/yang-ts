@@ -9,7 +9,7 @@ const canonical = (text: string, path: string, value: unknown): string | undefin
 
 describe("canonical value representations", () => {
   it("canonicalizes integers and rejects out-of-range or non-lexical values", () => {
-    const text = `module nums {
+    const text = `module nums { yang-version 1.1;
       namespace "urn:nums"; prefix n;
       leaf small { type int32; }
       leaf big { type uint64; }
@@ -24,7 +24,7 @@ describe("canonical value representations", () => {
   });
 
   it("re-renders decimal64 with exactly its fraction digits", () => {
-    const text = `module dec {
+    const text = `module dec { yang-version 1.1;
       namespace "urn:dec"; prefix d;
       typedef price { type decimal64 { fraction-digits 3; } }
       leaf amount { type price; }
@@ -36,7 +36,7 @@ describe("canonical value representations", () => {
   });
 
   it("normalizes boolean, enum, bits and binary forms", () => {
-    const text = `module mixed {
+    const text = `module mixed { yang-version 1.1;
       namespace "urn:mixed"; prefix m;
       leaf on { type boolean; }
       leaf choice { type enumeration { enum fast; enum slow; } }
@@ -61,7 +61,7 @@ describe("canonical value representations", () => {
   });
 
   it("returns undefined for cross-reference types and keeps strings as-is", () => {
-    const text = `module xr {
+    const text = `module xr { yang-version 1.1;
       namespace "urn:xr"; prefix x;
       leaf self { type leafref { path "../self"; } }
       leaf label { type string { length "1..3"; } }
@@ -71,7 +71,7 @@ describe("canonical value representations", () => {
   });
 
   it("does not invent canonical forms for identityref or instance-identifier", () => {
-    const text = `module contextual {
+    const text = `module contextual { yang-version 1.1;
       namespace "urn:contextual"; prefix c;
       identity root;
       leaf identity { type identityref { base root; } }

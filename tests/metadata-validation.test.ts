@@ -14,7 +14,7 @@ async function compile(source: string) {
 
 describe("metadata validation (RFC 7952)", () => {
   it("accepts a well-formed metadata statement on a data node", async () => {
-    const schema = await compile(`module meta {
+    const schema = await compile(`module meta { yang-version 1.1;
       namespace "urn:meta"; prefix m;
       container device {
         leaf name {
@@ -36,7 +36,7 @@ describe("metadata validation (RFC 7952)", () => {
   });
 
   it("accepts a well-formed metadata statement on an operation", async () => {
-    const schema = await compile(`module meta {
+    const schema = await compile(`module meta { yang-version 1.1;
       namespace "urn:meta"; prefix m;
       rpc get-device {
         input {
@@ -55,7 +55,7 @@ describe("metadata validation (RFC 7952)", () => {
   });
 
   it("rejects a metadata statement in a parent that does not allow it", async () => {
-    const schema = await compile(`module meta {
+    const schema = await compile(`module meta { yang-version 1.1;
       namespace "urn:meta"; prefix m;
       leaf name {
         type string;
@@ -77,7 +77,7 @@ describe("metadata validation (RFC 7952)", () => {
   });
 
   it("rejects an unknown metadata substatement", async () => {
-    const schema = await compile(`module meta {
+    const schema = await compile(`module meta { yang-version 1.1;
       namespace "urn:meta"; prefix m;
       leaf name {
         type string;
@@ -90,7 +90,7 @@ describe("metadata validation (RFC 7952)", () => {
   });
 
   it("rejects a metadata substatement with no argument", async () => {
-    const schema = await compile(`module meta {
+    const schema = await compile(`module meta { yang-version 1.1;
       namespace "urn:meta"; prefix m;
       leaf name {
         type string;
@@ -103,7 +103,7 @@ describe("metadata validation (RFC 7952)", () => {
   });
 
   it("rejects a metadata substatement with children", async () => {
-    const schema = await compile(`module meta {
+    const schema = await compile(`module meta { yang-version 1.1;
       namespace "urn:meta"; prefix m;
       leaf name {
         type string;
@@ -116,7 +116,7 @@ describe("metadata validation (RFC 7952)", () => {
   });
 
   it("rejects a metadata revision that is not a YYYY-MM-DD date", async () => {
-    const schema = await compile(`module meta {
+    const schema = await compile(`module meta { yang-version 1.1;
       namespace "urn:meta"; prefix m;
       leaf name {
         type string;
@@ -132,7 +132,7 @@ describe("metadata validation (RFC 7952)", () => {
 describe("metadata compilation (RFC 7952)", () => {
   it("compiles metadata into the schema and round-trips it through serialization", async () => {
     const { serializeCompiledSchema, deserializeCompiledSchema } = await import("../src/yang/serialization.js");
-    const schema = await compile(`module meta {
+    const schema = await compile(`module meta { yang-version 1.1;
       namespace "urn:meta"; prefix m;
       container device {
         leaf name {

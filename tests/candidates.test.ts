@@ -15,7 +15,7 @@ async function compileModule(text: string) {
 
 describe("contextual candidate evaluation", () => {
   it("filters enum candidates against the surrounding data (end-to-end)", async () => {
-    const schema = await compileModule(`module probe {
+    const schema = await compileModule(`module probe { yang-version 1.1;
       namespace "urn:probe"; prefix p;
       container session {
         leaf transport {
@@ -44,7 +44,7 @@ describe("contextual candidate evaluation", () => {
   });
 
   it("narrows enum candidates through typedef restrictions", async () => {
-    const schema = await compileModule(`module kinds {
+    const schema = await compileModule(`module kinds { yang-version 1.1;
       namespace "urn:kinds"; prefix k;
       typedef base-mode { type enumeration { enum auto; enum manual; enum hybrid; } }
       typedef half-mode { type base-mode { enum manual; enum hybrid; } }
@@ -56,7 +56,7 @@ describe("contextual candidate evaluation", () => {
   });
 
   it("probes when-gated absent leaves with each candidate", async () => {
-    const schema = await compileModule(`module gated {
+    const schema = await compileModule(`module gated { yang-version 1.1;
       namespace "urn:gated"; prefix g;
       leaf active { type boolean; }
       leaf frequency {
@@ -75,7 +75,7 @@ describe("contextual candidate evaluation", () => {
   });
 
   it("toggles bits candidates into the requested selection", async () => {
-    const schema = await compileModule(`module flags {
+    const schema = await compileModule(`module flags { yang-version 1.1;
       namespace "urn:flags"; prefix f;
       container feature {
         leaf mask {
@@ -103,7 +103,7 @@ describe("contextual candidate evaluation", () => {
   });
 
   it("keeps candidates indeterminate when a must cannot be evaluated", async () => {
-    const schema = await compileModule(`module unsure {
+    const schema = await compileModule(`module unsure { yang-version 1.1;
       namespace "urn:unsure"; prefix u;
       leaf level {
         type enumeration { enum low; enum high; }
@@ -117,7 +117,7 @@ describe("contextual candidate evaluation", () => {
   });
 
   it("reports a boolean domain and an empty result for other types", async () => {
-    const schema = await compileModule(`module plain {
+    const schema = await compileModule(`module plain { yang-version 1.1;
       namespace "urn:plain"; prefix p;
       leaf on { type boolean; }
       leaf name { type string; }
@@ -134,7 +134,7 @@ describe("contextual candidate evaluation", () => {
 /** Stage 7b P1 (ROADMAP §154): candidate probing must see defaults and respect bits order. */
 describe("candidate probing on the accessible tree", () => {
   it("sees declared defaults of absent siblings when probing candidates", async () => {
-    const schema = await compileModule(`module cand-defaults {
+    const schema = await compileModule(`module cand-defaults { yang-version 1.1;
       namespace "urn:cand"; prefix c;
       container top {
         leaf mode {
@@ -155,7 +155,7 @@ describe("candidate probing on the accessible tree", () => {
   });
 
   it("orders joined bits by bit position, like canonicalFormOf", async () => {
-    const schema = await compileModule(`module cand-bits {
+    const schema = await compileModule(`module cand-bits { yang-version 1.1;
       namespace "urn:candbits"; prefix b;
       container flags {
         leaf mask {
@@ -187,7 +187,7 @@ describe("feature-gated enum and bit values", () => {
       { ...(features ? { enabledFeatures: new Set(features) } : {}) },
     );
 
-  const schemaModule = `module gated-values {
+  const schemaModule = `module gated-values { yang-version 1.1;
     namespace "urn:gv"; prefix v;
     feature exotic;
     container rack {

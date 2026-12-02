@@ -49,7 +49,7 @@ describe("browser-compatible YANG XPath 1.0 adapter", () => {
   });
 
   it("provides the RFC 7950 function library over a compiled schema", async () => {
-    const types = parseYang(`module types {
+    const types = parseYang(`module types { yang-version 1.1;
       namespace "urn:types"; prefix t;
       identity interface-type;
       identity ethernetCsmacd { base interface-type; }
@@ -58,7 +58,7 @@ describe("browser-compatible YANG XPath 1.0 adapter", () => {
       typedef flags { type bits { bit up; bit broadcast { position 2; } bit multicast; } }
       typedef type-ref { type identityref { base interface-type; } }
     }`);
-    const interfaces = parseYang(`module interfaces {
+    const interfaces = parseYang(`module interfaces { yang-version 1.1;
       namespace "urn:if"; prefix i; import types { prefix t; }
       container interfaces {
         list interface { key name; leaf name { type string; } leaf type { type t:type-ref; } leaf speed { type t:speed; } leaf flags { type t:flags; } }

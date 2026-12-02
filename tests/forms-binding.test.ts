@@ -21,7 +21,7 @@ const compile = async (text: string): Promise<CompiledYangSchema> =>
     await resolveModuleSet([parseYang(text)], { async loadModule() { return undefined; } }),
   );
 
-const SCHEMA = `module bind {
+const SCHEMA = `module bind { yang-version 1.1;
   namespace "urn:bind"; prefix b;
   container conn {
     choice transport {

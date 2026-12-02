@@ -5,7 +5,7 @@ import { compileYangXPath, createYangFunctionLibrary } from "../src/internal.js"
 import { parseXml } from "./dom.js";
 
 const schema = compileYangModules(await resolveModuleSet([
-  parseYang(`module system {
+  parseYang(`module system { yang-version 1.1;
     namespace "urn:system"; prefix s;
     container system {
       leaf hostname { type string; }
@@ -92,7 +92,7 @@ describe("RFC 7950 accessible tree construction", () => {
 
   it("works with deref following leafref paths over the datastore tree", async () => {
     const refs = compileYangModules(await resolveModuleSet([
-      parseYang(`module refs {
+      parseYang(`module refs { yang-version 1.1;
         namespace "urn:refs"; prefix r;
         container pool {
           leaf chosen { type leafref { path "../node/name"; } }
@@ -116,7 +116,7 @@ describe("RFC 7950 accessible tree construction", () => {
   });
 
   it("dereferences instance-identifiers using their in-scope XML prefixes", async () => {
-    const refsModule = parseYang(`module refs {
+    const refsModule = parseYang(`module refs { yang-version 1.1;
         namespace "urn:refs"; prefix r;
         import extra { prefix e; }
         container pool {
@@ -127,7 +127,7 @@ describe("RFC 7950 accessible tree construction", () => {
           list node { key name; leaf name { type string; } leaf value { type string; } }
         }
       }`);
-    const extraModule = parseYang(`module extra {
+    const extraModule = parseYang(`module extra { yang-version 1.1;
       namespace "urn:extra"; prefix e;
       import refs { prefix r; }
       augment "/r:pool" { container foreign { leaf value { type string; } } }
@@ -155,7 +155,7 @@ describe("RFC 7950 accessible tree construction", () => {
 });
 
 const rootsSchema = compileYangModules(await resolveModuleSet([
-  parseYang(`module gated {
+  parseYang(`module gated { yang-version 1.1;
     namespace "urn:gated"; prefix g;
     leaf active { type boolean; }
     leaf-list tag { type string; }

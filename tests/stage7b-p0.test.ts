@@ -7,7 +7,7 @@ const compile = async (text: string) => compileYangModules(await resolveModuleSe
 /** Stage 7b P0 (ROADMAP §141): §6.2.1 scoping for definitions nested in data nodes and operations. */
 describe("typedef/grouping scopes declared inside data nodes and operations", () => {
   it("resolves a typedef declared inside a container from its descendants", async () => {
-    const schema = await compile(`module scoped {
+    const schema = await compile(`module scoped { yang-version 1.1;
       namespace "urn:scoped"; prefix s;
       container box {
         typedef local-type { type string; }
@@ -20,7 +20,7 @@ describe("typedef/grouping scopes declared inside data nodes and operations", ()
   });
 
   it("lets an inner declaration shadow an outer one of the same document", async () => {
-    const schema = await compile(`module shadow {
+    const schema = await compile(`module shadow { yang-version 1.1;
       namespace "urn:shadow"; prefix s;
       typedef generic { type uint16; }
       grouping payload {
@@ -44,7 +44,7 @@ describe("typedef/grouping scopes declared inside data nodes and operations", ()
   });
 
   it("never lets a using-site declaration shadow a grouping's own reference", async () => {
-    const schema = await compile(`module shadow {
+    const schema = await compile(`module shadow { yang-version 1.1;
       namespace "urn:shadow"; prefix s;
       typedef generic { type uint16; }
       grouping payload { leaf value { type generic; } }
@@ -61,7 +61,7 @@ describe("typedef/grouping scopes declared inside data nodes and operations", ()
   });
 
   it("scopes rpc input/output typedefs and nested groupings to their operation", async () => {
-    const schema = await compile(`module opscope {
+    const schema = await compile(`module opscope { yang-version 1.1;
       namespace "urn:opscope"; prefix s;
       rpc probe {
         input {
@@ -82,7 +82,7 @@ describe("typedef/grouping scopes declared inside data nodes and operations", ()
   });
 
   it("does not leak a container-scoped grouping to the top level", async () => {
-    const schema = await compile(`module leak {
+    const schema = await compile(`module leak { yang-version 1.1;
       namespace "urn:leak"; prefix s;
       container box {
         grouping hidden { leaf inner { type string; } }
@@ -97,14 +97,14 @@ describe("typedef/grouping scopes declared inside data nodes and operations", ()
 describe("leafref declared through a typedef across modules", () => {
   const schemaWith = async (typedefBody: string) => {
     const schema = compileYangModules(await resolveModuleSet([
-      parseYang(`module lib {
+      parseYang(`module lib { yang-version 1.1;
         namespace "urn:lib"; prefix l;
         container items {
           list item { key name; leaf name { type string; } leaf value { type string; } }
         }
         typedef item-ref { ${typedefBody} }
       }`),
-      parseYang(`module user {
+      parseYang(`module user { yang-version 1.1;
         namespace "urn:user"; prefix u;
         import lib { prefix o; }
         augment "/o:items" { leaf watch { type o:item-ref; } }
@@ -146,7 +146,7 @@ describe("leafref declared through a typedef across modules", () => {
 /** Stage 7b P0 (ROADMAP §143): inherited `when` constraints evaluate at their declarer (RFC 7950 §7.21.5). */
 describe("when inherited through several levels", () => {
   it("evaluates an ancestor's when at the ancestor, not at the immediate parent", async () => {
-    const schema = await compile(`module whendep {
+    const schema = await compile(`module whendep { yang-version 1.1;
       namespace "urn:whendep"; prefix w;
       container top {
         container a {
@@ -166,7 +166,7 @@ describe("when inherited through several levels", () => {
   });
 
   it("evaluates a uses' when at the node hosting the uses, at any depth", async () => {
-    const schema = await compile(`module whenuses {
+    const schema = await compile(`module whenuses { yang-version 1.1;
       namespace "urn:whenuses"; prefix w;
       grouping payload { container inner { container deeper { leaf level { type string; } } } }
       container host {
@@ -187,7 +187,7 @@ describe("when inherited through several levels", () => {
 /** Stage 7b P0 (ROADMAP §144): a `choice` nested in a `case` (RFC 7950 §7.9.2). */
 describe("choice nested in a case", () => {
   const instance = (inner: string) => parseXml(`<top xmlns="urn:nested-choice">${inner}</top>`);
-  const schemaModel = `module nested-choice {
+  const schemaModel = `module nested-choice { yang-version 1.1;
     namespace "urn:nested-choice"; prefix n;
     container top {
       choice transport {
@@ -241,7 +241,7 @@ describe("choice nested in a case", () => {
 /** Stage 7b P0 (ROADMAP §145): non-presence containers (RFC 7950 §7.6.1/§7.6.5). */
 describe("non-presence containers", () => {
   it("enforces mandatory descendants of an absent non-presence container", async () => {
-    const schema = await compile(`module nopresence {
+    const schema = await compile(`module nopresence { yang-version 1.1;
       namespace "urn:np"; prefix n;
       container settings {
         container advanced {
@@ -259,7 +259,7 @@ describe("non-presence containers", () => {
   });
 
   it("injects defaults of absent non-presence containers into the accessible tree", async () => {
-    const schema = await compile(`module np-defaults {
+    const schema = await compile(`module np-defaults { yang-version 1.1;
       namespace "urn:npd"; prefix n;
       container settings {
         container advanced {
@@ -276,7 +276,7 @@ describe("non-presence containers", () => {
   });
 
   it("still does not enforce descendants of an absent presence container", async () => {
-    const schema = await compile(`module np-guard {
+    const schema = await compile(`module np-guard { yang-version 1.1;
       namespace "urn:npg"; prefix n;
       container settings {
         container protected {

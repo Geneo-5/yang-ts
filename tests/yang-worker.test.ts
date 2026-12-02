@@ -13,7 +13,7 @@ import {
 import type { CompiledYangSchema } from "../src/yang/compiler.js";
 import type { InstanceValidationResult } from "../src/validation/validate-instance.js";
 
-const SCHEMA_SOURCE = `module w { namespace "urn:w"; prefix w;
+const SCHEMA_SOURCE = `module w { yang-version 1.1; namespace "urn:w"; prefix w;
   leaf enabled { type boolean; }
   leaf level { type enumeration { enum low; enum high; } }
 }`;

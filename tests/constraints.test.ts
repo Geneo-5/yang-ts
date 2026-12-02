@@ -59,7 +59,7 @@ describe("fixture when/must constraints over accessible trees", () => {
 
   it("evaluates must constraints and reports failures as unmet or indeterminate", async () => {
     const schema = compileYangModules(await resolveModuleSet([
-      parseYang(`module pool-must {
+      parseYang(`module pool-must { yang-version 1.1;
         namespace "urn:pool-must"; prefix p;
         container pool {
           must "count(node) >= 1";

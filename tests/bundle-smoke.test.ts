@@ -26,7 +26,7 @@ describe("browser smoke suite over the built bundle", () => {
       bundle as unknown as typeof import("../src/index.js");
     expect(capabilities.browserOnlyRuntime).toBe(true);
 
-    const module = parseYang(`module smoke {
+    const module = parseYang(`module smoke { yang-version 1.1;
       namespace "urn:smoke"; prefix s;
       container relay {
         leaf mode { type enumeration { enum auto; enum manual; } }

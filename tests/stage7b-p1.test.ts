@@ -9,7 +9,7 @@ const compileAll = async (...texts: string[]) =>
 
 /** Stage 7b P1 (ROADMAP §150): feature-to-feature dependencies (RFC 7950 §7.20.2). */
 describe("feature-to-feature dependencies", () => {
-  const module = `module features {
+  const module = `module features { yang-version 1.1;
     namespace "urn:features"; prefix f;
     feature advanced { if-feature extras; }
     feature extras;
@@ -37,7 +37,7 @@ describe("feature-to-feature dependencies", () => {
 /** Stage 7b P1 (ROADMAP §151): deviations targeting operation parameter nodes (RFC 7950 §7.20.3). */
 describe("deviations on operation parameter nodes", () => {
   it("applies deviations to RPC input parameters", async () => {
-    const schema = await compile(`module rpcdev {
+    const schema = await compile(`module rpcdev { yang-version 1.1;
       namespace "urn:rpcdev"; prefix r;
       rpc activate {
         input { leaf timeout { type uint16; } }
@@ -50,7 +50,7 @@ describe("deviations on operation parameter nodes", () => {
   });
 
   it("applies deviations to notification data nodes", async () => {
-    const schema = await compile(`module notifdev {
+    const schema = await compile(`module notifdev { yang-version 1.1;
       namespace "urn:notifdev"; prefix r;
       notification oven-alert {
         leaf severity { type string; }
@@ -63,7 +63,7 @@ describe("deviations on operation parameter nodes", () => {
   });
 
   it("applies deviations to nested action input parameters", async () => {
-    const schema = await compile(`module actdev {
+    const schema = await compile(`module actdev { yang-version 1.1;
       namespace "urn:actdev"; prefix r;
       container machine {
         action reset {
@@ -81,11 +81,11 @@ describe("deviations on operation parameter nodes", () => {
 /** Stage 7b P1 (ROADMAP §152): prefixed refine/uses-augment targets (RFC 7950 §7.13.2/§7.17). */
 describe("prefixed refine and uses-augment targets", () => {
   it("resolves a prefixed refine target", async () => {
-    const schema = await compileAll(`module grpm {
+    const schema = await compileAll(`module grpm { yang-version 1.1;
       namespace "urn:grpm"; prefix g;
       grouping payload { leaf level { type string; } }
       container direct { uses payload; }
-    }`, `module userm {
+    }`, `module userm { yang-version 1.1;
       namespace "urn:userm"; prefix u;
       import grpm { prefix g2; }
       container site { uses g2:payload { refine g2:level { mandatory true; } } }
@@ -98,11 +98,11 @@ describe("prefixed refine and uses-augment targets", () => {
   });
 
   it("resolves a prefixed uses-augment target", async () => {
-    const schema = await compileAll(`module grpm2 {
+    const schema = await compileAll(`module grpm2 { yang-version 1.1;
       namespace "urn:grpm2"; prefix g;
       grouping payload { container inner { leaf core { type string; } } }
       container direct { uses payload; }
-    }`, `module userm2 {
+    }`, `module userm2 { yang-version 1.1;
       namespace "urn:userm2"; prefix u;
       import grpm2 { prefix g2; }
       container site {
@@ -118,7 +118,7 @@ describe("prefixed refine and uses-augment targets", () => {
 /** Stage 7b P1 (ROADMAP §48 remainder): name uniqueness across choice cases (RFC 7950 §7.9). */
 describe("choice case name uniqueness", () => {
   it("reports a data node name shared by two cases of one choice", async () => {
-    const schema = await compile(`module clash {
+    const schema = await compile(`module clash { yang-version 1.1;
       namespace "urn:clash"; prefix c;
       choice transport {
         case wired {
@@ -137,7 +137,7 @@ describe("choice case name uniqueness", () => {
   });
 
   it("allows distinct names across cases and the same name in another choice", async () => {
-    const schema = await compile(`module calm {
+    const schema = await compile(`module calm { yang-version 1.1;
       namespace "urn:calm"; prefix c;
       choice transport {
         case wired { leaf speed { type string; } leaf media { type string; } }
@@ -153,7 +153,7 @@ describe("choice case name uniqueness", () => {
   });
 
   it("checks shorthand case members too", async () => {
-    const schema = await compile(`module shorth {
+    const schema = await compile(`module shorth { yang-version 1.1;
       namespace "urn:shorth"; prefix s;
       choice direct {
         leaf speed { type string; }

@@ -20,7 +20,7 @@ const xml = (text: string) => parseXml(text);
 
 describe("stage 7 P0 correctness regressions", () => {
   it("resolves a module's own prefix in must/when XPath expressions", async () => {
-    const schema = await compile(`module oven {
+    const schema = await compile(`module oven { yang-version 1.1;
       namespace "urn:oven"; prefix ov;
       container oven {
         leaf turned-on { type boolean; default false; }
@@ -49,7 +49,7 @@ describe("stage 7 P0 correctness regressions", () => {
     // Regression for the review finding: resolveLeafref read `path` from the
     // node's own `type` only, so `type if:interface-ref` vectors were never
     // validated and dangled references were silently valid.
-    const schema = await compile(`module ifref {
+    const schema = await compile(`module ifref { yang-version 1.1;
       namespace "urn:ifref"; prefix i;
       typedef interface-ref { type leafref { path "/i:interfaces/i:interface/i:name"; } }
       container interfaces {
@@ -71,7 +71,7 @@ describe("stage 7 P0 correctness regressions", () => {
   });
 
   it("validates nodes under choice/case: must, mandatory-on-active-case", async () => {
-    const schema = await compile(`module mux {
+    const schema = await compile(`module mux { yang-version 1.1;
       namespace "urn:mux"; prefix m;
       container mux {
         choice transport {
@@ -108,7 +108,7 @@ describe("stage 7 P0 correctness regressions", () => {
   });
 
   it("applies RFC 7950 unique semantics: multi-step and prefixed paths, absent-leaf exclusion", async () => {
-    const schema = await compile(`module uniq {
+    const schema = await compile(`module uniq { yang-version 1.1;
       namespace "urn:uniq"; prefix u;
       container net {
         list provision {
@@ -147,13 +147,13 @@ describe("stage 7 P0 correctness regressions", () => {
   });
 
   it("assigns grouping-instantiated descendants to the instantiating module", async () => {
-    const schema = await compile(`module user {
+    const schema = await compile(`module user { yang-version 1.1;
       namespace "urn:user"; prefix usr;
       import lib { prefix lib; }
       container box {
         uses lib:shared-list;
       }
-    }`, [`module lib {
+    }`, [`module lib { yang-version 1.1;
       namespace "urn:lib"; prefix lb;
       grouping shared-list {
         list item {
@@ -180,7 +180,7 @@ describe("stage 7 P0 correctness regressions", () => {
 
   it("treats invert-match patterns as inverted and XSD/JS divergent patterns as pending", async () => {
     const { parseYang, createFormModel, validateFormValue } = await import("../src/index.js");
-    const moduleYaml = parseYang(`module pat {
+    const moduleYaml = parseYang(`module pat { yang-version 1.1;
       namespace "urn:pat"; prefix p;
       container pat {
         leaf forbidden {
@@ -232,22 +232,22 @@ describe("stage 7 P0 correctness regressions", () => {
     const loader = {
       async loadModule(name: string) {
         const sources: Record<string, string> = {
-          mid: `module mid { namespace "urn:mid"; prefix m; import deep { prefix d; } }`,
-          deep: `module deep { namespace "urn:deep"; prefix d; import deeper { prefix e; } }`,
-          deeper: `module deeper { namespace "urn:deeper"; prefix e; }`,
+          mid: `module mid { yang-version 1.1; namespace "urn:mid"; prefix m; import deep { prefix d; } }`,
+          deep: `module deep { yang-version 1.1; namespace "urn:deep"; prefix d; import deeper { prefix e; } }`,
+          deeper: `module deeper { yang-version 1.1; namespace "urn:deeper"; prefix e; }`,
         };
         return sources[name] ?? undefined;
       },
       async loadSubmodule(name: string) {
         const sources: Record<string, string> = {
-          part: `submodule part { belongs-to nestinc { prefix n; } include part2; }`,
-          part2: `submodule part2 { belongs-to nestinc { prefix n; } }`,
+          part: `submodule part { yang-version 1.1; belongs-to nestinc { prefix n; } include part2; }`,
+          part2: `submodule part2 { yang-version 1.1; belongs-to nestinc { prefix n; } }`,
         };
         return sources[name] ?? undefined;
       },
     };
-    const importRoot = parseYang(`module nestbase { namespace "urn:nb"; prefix n; import mid { prefix m; } }`);
-    const includeRoot = parseYang(`module nestinc { namespace "urn:ni"; prefix n; include part; }`);
+    const importRoot = parseYang(`module nestbase { yang-version 1.1; namespace "urn:nb"; prefix n; import mid { prefix m; } }`);
+    const includeRoot = parseYang(`module nestinc { yang-version 1.1; namespace "urn:ni"; prefix n; include part; }`);
 
     // maxDepth 1: direct dependencies load, one level deeper is refused.
     const limited = await resolveModuleSet([importRoot], loader, { budget: { maxDepth: 1 } });

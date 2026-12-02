@@ -13,11 +13,11 @@ describe("YANG statement parser", () => {
   });
 
   it("concatenates RFC 7950 adjacent quoted strings", () => {
-    const module = parseYang(`module sample { namespace "urn:" + "sample"; prefix s; }`);
+    const module = parseYang(`module sample { yang-version 1.1; namespace "urn:" + "sample"; prefix s; }`);
     expect(childOf(module, "namespace")?.argument).toBe("urn:sample");
   });
 
   it("reports malformed source with a location", () => {
-    expect(() => parseYang("module bad { leaf x {")).toThrow(YangSyntaxError);
+    expect(() => parseYang("module bad { yang-version 1.1; leaf x {")).toThrow(YangSyntaxError);
   });
 });

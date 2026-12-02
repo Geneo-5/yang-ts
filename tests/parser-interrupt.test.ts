@@ -6,7 +6,7 @@ import { parseYang, resolveModuleSet, YangParseInterruptedError } from "../src/i
 // large document could not be interrupted mid-parse.
 
 const bigDocument = (statements: number): string => {
-  const parts = ["module big {", "  namespace \"urn:big\";", "  prefix b;"];
+  const parts = ["module big { yang-version 1.1;", "  namespace \"urn:big\";", "  prefix b;"];
   for (let index = 0; index < statements; index++) {
     parts.push(`  leaf leaf-${index} { type string; }`);
   }
@@ -52,7 +52,7 @@ describe("interruptible parser (Stage 1)", () => {
 
   it("resolveModuleSet reports a cancelled diagnostic when the parser is interrupted mid-load", async () => {
     const controller = new AbortController();
-    const root = parseYang(`module root { namespace "urn:root"; prefix r; import dep { prefix d; } }`);
+    const root = parseYang(`module root { yang-version 1.1; namespace "urn:root"; prefix r; import dep { prefix d; } }`);
     const loader = {
       async loadModule(name: string) {
         if (name !== "dep") return undefined;
@@ -68,7 +68,7 @@ describe("interruptible parser (Stage 1)", () => {
   });
 
   it("resolveModuleSet reports a budget-exceeded diagnostic when the parse deadline is spent mid-load", async () => {
-    const root = parseYang(`module root { namespace "urn:root"; prefix r; import dep { prefix d; } }`);
+    const root = parseYang(`module root { yang-version 1.1; namespace "urn:root"; prefix r; import dep { prefix d; } }`);
     const loader = {
       async loadModule(name: string) {
         if (name !== "dep") return undefined;

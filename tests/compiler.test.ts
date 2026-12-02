@@ -21,6 +21,7 @@ function findNode(nodes: readonly { name: string; children: any[] }[], name: str
 describe("semantic compilation foundation", () => {
   it("materializes implicit cases in choices and choice augments", async () => {
     const base = parseYang(`module base {
+      yang-version 1.1;
       namespace "urn:base"; prefix b;
       container settings {
         choice transport {
@@ -31,6 +32,7 @@ describe("semantic compilation foundation", () => {
       }
     }`);
     const extension = parseYang(`module extension {
+      yang-version 1.1;
       namespace "urn:extension"; prefix e; import base { prefix b; }
       augment /b:settings/b:transport { leaf quic { type boolean; } }
     }`);
@@ -46,11 +48,12 @@ describe("semantic compilation foundation", () => {
   });
 
   it("compiles RPC and notification declarations from included submodules", async () => {
-    const module = parseYang(`module operations { namespace "urn:operations"; prefix o; include operations-extra; }`);
+    const module = parseYang(`module operations { yang-version 1.1; namespace "urn:operations"; prefix o; include operations-extra; }`);
     const moduleSet = await resolveModuleSet([module], {
       async loadModule() { return undefined; },
       async loadSubmodule(name) {
         return name === "operations-extra" ? `submodule operations-extra {
+          yang-version 1.1;
           belongs-to operations { prefix o; }
           rpc reset { input { leaf mode { type string; } } output { leaf done { type boolean; } } }
           notification changed { leaf id { type string; } }
@@ -66,14 +69,16 @@ describe("semantic compilation foundation", () => {
   });
 
   it("applies top-level augments declared in included submodules", async () => {
-    const base = parseYang(`module base { namespace "urn:base"; prefix b; container system; }`);
+    const base = parseYang(`module base { yang-version 1.1; namespace "urn:base"; prefix b; container system; }`);
     const extension = parseYang(`module extension {
+      yang-version 1.1;
       namespace "urn:extension"; prefix e; include extension-extra; container local;
     }`);
     const moduleSet = await resolveModuleSet([base, extension], {
       async loadModule() { return undefined; },
       async loadSubmodule(name) {
         return name === "extension-extra" ? `submodule extension-extra {
+          yang-version 1.1;
           belongs-to extension { prefix e; }
           import base { prefix b; }
           augment /b:system { leaf enabled { type boolean; } }
@@ -89,6 +94,7 @@ describe("semantic compilation foundation", () => {
 
   it("resolves typedefs, groupings and features declared in included submodules", async () => {
     const module = parseYang(`module shared {
+      yang-version 1.1;
       namespace "urn:shared"; prefix s; include shared-extra;
       container settings { uses record; }
     }`);
@@ -96,6 +102,7 @@ describe("semantic compilation foundation", () => {
       async loadModule() { return undefined; },
       async loadSubmodule(name) {
         return name === "shared-extra" ? `submodule shared-extra {
+          yang-version 1.1;
           belongs-to shared { prefix s; }
           feature advanced;
           typedef record-id { type uint16; }
@@ -112,6 +119,7 @@ describe("semantic compilation foundation", () => {
 
   it("keeps if-feature enum values available when no feature set is provided", async () => {
     const module = parseYang(`module gated {
+      yang-version 1.1;
       namespace "urn:gated"; prefix g;
       feature advanced;
       container conf {
@@ -134,6 +142,7 @@ describe("semantic compilation foundation", () => {
 
   it("compiles nested actions from data nodes, groupings and augments with schema paths", async () => {
     const base = parseYang(`module base {
+      yang-version 1.1;
       namespace "urn:base"; prefix b;
       grouping port-operations { container diagnostics { action reset { input { leaf force { type boolean; } } } } }
       container system {
@@ -142,6 +151,7 @@ describe("semantic compilation foundation", () => {
       rpc status { output { leaf state { type string; } } }
     }`);
     const extension = parseYang(`module extension {
+      yang-version 1.1;
       namespace "urn:extension"; prefix e; import base { prefix b; }
       augment /b:system/b:port { action synchronize { output { leaf result { type string; } } } }
       augment /b:system/b:port/b:diagnostics/b:reset/input { leaf timeout { type uint16; } }
@@ -160,10 +170,10 @@ describe("semantic compilation foundation", () => {
   });
 
   it("compiles notification payloads and applies notification augments", async () => {
-    const base = parseYang(`module base { namespace "urn:base"; prefix b;
+    const base = parseYang(`module base { yang-version 1.1; namespace "urn:base"; prefix b;
       notification alarm { leaf severity { type string; } }
     }`);
-    const extension = parseYang(`module extension { namespace "urn:extension"; prefix e;
+    const extension = parseYang(`module extension { yang-version 1.1; namespace "urn:extension"; prefix e;
       import base { prefix b; }
       augment /b:alarm { leaf source { type string; } }
     }`);
@@ -178,10 +188,10 @@ describe("semantic compilation foundation", () => {
   });
 
   it("diagnoses illegal augment targets and child statement kinds", async () => {
-    const base = parseYang(`module base { namespace "urn:base"; prefix b;
+    const base = parseYang(`module base { yang-version 1.1; namespace "urn:base"; prefix b;
       container system { leaf name { type string; } choice mode { leaf auto { type empty; } } }
     }`);
-    const extension = parseYang(`module extension { namespace "urn:extension"; prefix e; import base { prefix b; }
+    const extension = parseYang(`module extension { yang-version 1.1; namespace "urn:extension"; prefix e; import base { prefix b; }
       augment /b:system/b:name { leaf detail { type string; } }
       augment /b:system/b:mode { action invalid { input { leaf value { type string; } } } }
     }`);
@@ -193,7 +203,7 @@ describe("semantic compilation foundation", () => {
   });
 
   it("reports missing required and repeated singleton YANG type statements", async () => {
-    const module = parseYang(`module malformed { namespace "urn:malformed"; prefix m;
+    const module = parseYang(`module malformed { yang-version 1.1; namespace "urn:malformed"; prefix m;
       leaf missing-type;
       leaf duplicate-type { type string; type uint8; }
       leaf decimal { type decimal64; }
@@ -213,8 +223,37 @@ describe("semantic compilation foundation", () => {
     ]));
   });
 
+  it("requires yang-version in modules and submodules and singletons augment status", async () => {
+    const module = parseYang(`module no-version { namespace "urn:no-version"; prefix n; container c { leaf l { type string; } } }`);
+    const submodule = parseYang(`submodule no-version { belongs-to parent { prefix p; } container c { leaf l { type string; } } }`);
+    const parent = parseYang(`module parent { yang-version 1.1; namespace "urn:parent"; prefix p; include no-version; container c { leaf l { type string; } } }`);
+    const augment = parseYang(`module augment-status { yang-version 1.1; namespace "urn:augment-status"; prefix a; import base { prefix b; }
+      augment /b:system { status current; status obsolete; leaf extra { type string; } }
+    }`);
+    const base = parseYang(`module base { yang-version 1.1; namespace "urn:base"; prefix b; container system { leaf name { type string; } } }`);
+    const moduleSet = await resolveModuleSet([module, augment, base, parent], {
+      async loadModule(name) {
+        if (name === "parent") return parent;
+        if (name === "base") return base;
+        return undefined;
+      },
+      async loadSubmodule(name) {
+        if (name === "no-version") return submodule;
+        return undefined;
+      },
+    });
+    const schema = compileYangModules(moduleSet);
+    const cardinality = schema.diagnostics.filter(diagnostic => diagnostic.code === "invalid-statement-cardinality");
+    expect(cardinality.map(diagnostic => diagnostic.message)).toEqual(expect.arrayContaining([
+      "Statement 'yang-version' is required under 'module'",
+      "Statement 'yang-version' is required under 'submodule'",
+      "Statement 'status' may appear at most once under 'augment'",
+    ]));
+  });
+
   it("validates list keys against effective children introduced by uses", async () => {
     const module = parseYang(`module keyed {
+      yang-version 1.1;
       namespace "urn:keyed"; prefix k;
       grouping record-key { leaf id { type string; } }
       container root {
@@ -283,6 +322,7 @@ describe("semantic compilation foundation", () => {
 
   it("applies RFC 7950 deviations to nodes and properties", async () => {
     const base = parseYang(`module base {
+      yang-version 1.1;
       namespace "urn:base"; prefix b;
       container system {
         leaf daylight { type string; }
@@ -292,6 +332,7 @@ describe("semantic compilation foundation", () => {
       }
     }`);
     const deviations = parseYang(`module device-deviations {
+      yang-version 1.1;
       namespace "urn:device"; prefix d;
       import base { prefix b; }
       deviation /b:system/b:daylight { deviate not-supported; }
@@ -315,8 +356,9 @@ describe("semantic compilation foundation", () => {
   });
 
   it("diagnoses unresolved deviation targets and invalid property operations", async () => {
-    const base = parseYang(`module base { namespace "urn:base"; prefix b; leaf value { type string; } }`);
+    const base = parseYang(`module base { yang-version 1.1; namespace "urn:base"; prefix b; leaf value { type string; } }`);
     const deviations = parseYang(`module bad-deviations {
+      yang-version 1.1;
       namespace "urn:bad"; prefix d; import base { prefix b; }
       deviation /b:missing { deviate not-supported; }
       deviation /b:value { deviate replace { units "widgets"; } deviate delete { default "x"; } }
@@ -329,6 +371,7 @@ describe("semantic compilation foundation", () => {
 
   it("applies uses refinements and binds imported grouping nodes to the use-site module", async () => {
     const library = parseYang(`module library {
+      yang-version 1.1;
       namespace "urn:library"; prefix l;
       typedef port-number { type uint16; }
       grouping endpoint {
@@ -337,6 +380,7 @@ describe("semantic compilation foundation", () => {
       }
     }`);
     const application = parseYang(`module application {
+      yang-version 1.1;
       namespace "urn:application"; prefix a;
       import library { prefix l; }
       container service {
@@ -359,9 +403,9 @@ describe("semantic compilation foundation", () => {
   });
 
   it("resolves transitive identity inheritance and detects identity cycles", async () => {
-    const base = parseYang(`module base { namespace "urn:base"; prefix b; identity root; }`);
-    const middle = parseYang(`module middle { namespace "urn:middle"; prefix m; import base { prefix b; } identity child { base b:root; } }`);
-    const leaf = parseYang(`module leaf { namespace "urn:leaf"; prefix l; import middle { prefix m; } identity ethernet { base m:child; } }`);
+    const base = parseYang(`module base { yang-version 1.1; namespace "urn:base"; prefix b; identity root; }`);
+    const middle = parseYang(`module middle { yang-version 1.1; namespace "urn:middle"; prefix m; import base { prefix b; } identity child { base b:root; } }`);
+    const leaf = parseYang(`module leaf { yang-version 1.1; namespace "urn:leaf"; prefix l; import middle { prefix m; } identity ethernet { base m:child; } }`);
     const moduleByName = new Map([base, middle].map(module => [module.argument, module]));
     const moduleSet = await resolveModuleSet([leaf], { async loadModule(name) { return moduleByName.get(name); } });
     const schema = compileYangModules(moduleSet);
@@ -370,8 +414,8 @@ describe("semantic compilation foundation", () => {
     expect(isIdentityDerivedFrom(schema, "base:root", "base:root")).toBe(false);
     expect(schema.diagnostics).toEqual([]);
 
-    const cycleA = parseYang(`module a { namespace "urn:a"; prefix a; import b { prefix b; } identity one { base b:two; } }`);
-    const cycleB = parseYang(`module b { namespace "urn:b"; prefix b; import a { prefix a; } identity two { base a:one; } }`);
+    const cycleA = parseYang(`module a { yang-version 1.1; namespace "urn:a"; prefix a; import b { prefix b; } identity one { base b:two; } }`);
+    const cycleB = parseYang(`module b { yang-version 1.1; namespace "urn:b"; prefix b; import a { prefix a; } identity two { base a:one; } }`);
     const cycleSet = await resolveModuleSet([cycleA], { async loadModule(name) { return name === "b" ? cycleB : undefined; } });
     expect(compileYangModules(cycleSet).diagnostics.map(item => item.code)).toContain("identity-cycle");
   });
@@ -391,6 +435,7 @@ describe("semantic compilation foundation", () => {
 
   it("rejects type restrictions that do not match their underlying built-in type", async () => {
     const module = parseYang(`module restrictions {
+      yang-version 1.1;
       namespace "urn:restrictions"; prefix r;
       typedef port-number { type uint16 { range "0..65535"; } }
       typedef password { type string { length "1..64"; pattern "[^ ]+"; } }

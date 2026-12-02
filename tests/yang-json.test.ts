@@ -4,7 +4,7 @@ import { compileYangModules, parseYang, resolveModuleSet, validateDataTree } fro
 import { documentToYangJson, yangJsonToDocument, YangJsonError, schemaNodeForElement } from "../src/internal.js";
 import { parseXml } from "./dom.js";
 
-const PROBE = `module probe {
+const PROBE = `module probe { yang-version 1.1;
   namespace "urn:probe"; prefix p;
   typedef my-int { type int64; }
   typedef my-dec { type decimal64 { fraction-digits 2; } }
@@ -24,7 +24,7 @@ const PROBE = `module probe {
   identity x-sub { base x-kind; }
 }`;
 
-const AUX = `module aux {
+const AUX = `module aux { yang-version 1.1;
   namespace "urn:aux"; prefix aux;
   import probe { prefix p; }
   augment "/p:top" {

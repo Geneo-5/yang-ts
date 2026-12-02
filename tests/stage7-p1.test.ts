@@ -10,7 +10,7 @@ import { parseXml, serializeNode } from "./dom.js";
 const xml = (text: string) => parseXml(text);
 
 /** Builds a module wrapping the given inner statements. */
-const wrap = (inner: string, indent = "        ") => `module sample {\n${indent}namespace "urn:sample";\n${indent}prefix s;\n${indent}${inner}\n}`;
+const wrap = (inner: string, indent = "        ") => `module sample { yang-version 1.1;\n${indent}namespace "urn:sample";\n${indent}prefix s;\n${indent}${inner}\n}`;
 
 const statementOf = (source: string, keyword: string) => {
   const module = parseYang(wrap(source));
@@ -150,9 +150,9 @@ describe("Stage 7 P1 – parser string tokens (RFC 7950 §6.1.3)", () => {
     // keyword position stopped the child loop and was accepted as the block
     // close with NO kind check — the quoted statement silently vanished and
     // the parse succeeded (probed: tree kept only description "").
-    expect(() => parseYang(`module m { namespace "urn:m"; prefix m; container c { description "d"; "}" } }`)).toThrow(YangSyntaxError);
+    expect(() => parseYang(`module m { yang-version 1.1; namespace "urn:m"; prefix m; container c { description "d"; "}" } }`)).toThrow(YangSyntaxError);
     // The sibling still belongs to the container, not to an early-closed block.
-    const parsed = parseYang(`module m { namespace "urn:m"; prefix m; container c { description "d"; leaf z { type "string" ; } } }`);
+    const parsed = parseYang(`module m { yang-version 1.1; namespace "urn:m"; prefix m; container c { description "d"; leaf z { type "string" ; } } }`);
     const container = parsed.children.find(child => child.keyword === "container")!;
     expect(container.children.map(child => child.keyword)).toEqual(["description", "leaf"]);
     const leaf = container.children.find(child => child.keyword === "leaf")!;
@@ -226,7 +226,7 @@ describe("Stage 7 P1 – parser string tokens (RFC 7950 §6.1.3)", () => {
       throw new Error(`parseYang did not fail on: ${JSON.stringify(source)}`);
     };
     captures("module m;\nleaf\n", 2); // "Expected ';' or '{'" must report end-of-input, not the keyword
-    captures("module m {\n", 2); // "Expected statement keyword" must report end-of-input
+    captures("module m { yang-version 1.1;\n", 2); // "Expected statement keyword" must report end-of-input
   });
 
   it("guards against pathological statement nesting", () => {
@@ -244,7 +244,7 @@ describe("Stage 7 P1 – validation over the accessible tree", () => {
     return schema;
   };
 
-  const defaultsModel = `module defaults {
+  const defaultsModel = `module defaults { yang-version 1.1;
     namespace "urn:defaults"; prefix d;
     container box {
       leaf mode { type enumeration { enum auto; enum manual; } default auto; }
@@ -269,7 +269,7 @@ describe("Stage 7 P1 – validation over the accessible tree", () => {
     expect(contradicted.issues.map(issue => issue.code)).toEqual(["must-unmet"]);
   });
 
-  const stateModel = `module flagged {
+  const stateModel = `module flagged { yang-version 1.1;
     namespace "urn:flagged"; prefix f;
     container box {
       leaf name { type string; }
@@ -294,7 +294,7 @@ describe("Stage 7 P1 – validation over the accessible tree", () => {
   });
 
   it("does not mutate the caller's document while probing when-gated nodes", async () => {
-    const model = `module gated {
+    const model = `module gated { yang-version 1.1;
       namespace "urn:gated"; prefix g;
       container box {
         leaf flag { type boolean; when "../name = 'y'"; }
@@ -319,7 +319,7 @@ describe("Stage 7 P1 – form restrictions descriptor and cross references", () 
   };
 
   it("keeps type restrictions through copied fields via a serializable descriptor", async () => {
-    const schema = await compileOne(`module forms {
+    const schema = await compileOne(`module forms { yang-version 1.1;
       namespace "urn:forms"; prefix f;
       container box {
         leaf code { type int32 { range "0..100"; } }
@@ -327,7 +327,7 @@ describe("Stage 7 P1 – form restrictions descriptor and cross references", () 
         leaf precision { type decimal64 { fraction-digits 1; } }
       }
     }`);
-    const model = createFormModel(parseYang(`module forms {
+    const model = createFormModel(parseYang(`module forms { yang-version 1.1;
       namespace "urn:forms"; prefix f;
       container box {
         leaf code { type int32 { range "0..100"; } }
@@ -348,7 +348,7 @@ describe("Stage 7 P1 – form restrictions descriptor and cross references", () 
   });
 
   it("strips [*] from form paths so list-entry leafrefs cross-reference", async () => {
-    const source = `module forms {
+    const source = `module forms { yang-version 1.1;
       namespace "urn:forms"; prefix f;
       container devices {
         list device {
@@ -378,7 +378,7 @@ describe("Stage 7 P1 – form restrictions descriptor and cross references", () 
   });
 
   it("validates leaf-list cross-reference values entry by entry", async () => {
-    const source = `module forms {
+    const source = `module forms { yang-version 1.1;
       namespace "urn:forms"; prefix f;
       container devices {
         list device {
@@ -404,7 +404,7 @@ describe("Stage 7 P1 – form restrictions descriptor and cross references", () 
   });
 
   it("validates union leaf-lists member by member instead of staying indeterminate", async () => {
-    const source = `module forms {
+    const source = `module forms { yang-version 1.1;
       namespace "urn:forms"; prefix f;
       container box {
         leaf-list mixed { type union { type int32; type string { length "1..2"; } } }
@@ -425,7 +425,7 @@ describe("Stage 7 P1 – evaluateCandidates", () => {
 
   it("locates targets under choice/case segments and augmented (foreign) namespaces", async () => {
     const schema = await moduleSet(
-      `module alpha {
+      `module alpha { yang-version 1.1;
         namespace "urn:alpha"; prefix a;
         container top {
           choice transport {
@@ -433,7 +433,7 @@ describe("Stage 7 P1 – evaluateCandidates", () => {
           }
         }
       }`,
-      `module beta {
+      `module beta { yang-version 1.1;
         namespace "urn:beta"; prefix b;
         import alpha { prefix a; }
         augment "/a:top" {
@@ -454,7 +454,7 @@ describe("Stage 7 P1 – evaluateCandidates", () => {
   });
 
   it("targets a specific list entry through key predicates", async () => {
-    const schema = await moduleSet(`module probe {
+    const schema = await moduleSet(`module probe { yang-version 1.1;
       namespace "urn:probe"; prefix p;
       container relay {
         list upstream {
@@ -477,7 +477,7 @@ describe("Stage 7 P1 – evaluateCandidates", () => {
   });
 
   it("never mutates the caller's document (probe and content both restored)", async () => {
-    const schema = await moduleSet(`module probe {
+    const schema = await moduleSet(`module probe { yang-version 1.1;
       namespace "urn:probe"; prefix p;
       container session { leaf echo { type enumeration { enum ping; enum discard; } must "../transport = 'tcp' or . = 'discard'"; } }
     }`);
@@ -491,7 +491,7 @@ describe("Stage 7 P1 – evaluateCandidates", () => {
   });
 
   it("honors ancestor and sibling constraints that depend on the node", async () => {
-    const schema = await moduleSet(`module probe {
+    const schema = await moduleSet(`module probe { yang-version 1.1;
       namespace "urn:probe"; prefix p;
       container eval {
         must "mode = 'on'";
@@ -518,7 +518,7 @@ describe("Stage 7 P1 – refine, uses augment and symbol scoping (RFC 7950 §7.1
     }));
 
   it("refines a leaf's mandatory statement (§7.13.2)", async () => {
-    const schema = await moduleSet(`module probe {
+    const schema = await moduleSet(`module probe { yang-version 1.1;
       namespace "urn:probe"; prefix p;
       grouping endpoint { leaf address { type string; } }
       container services {
@@ -537,7 +537,7 @@ describe("Stage 7 P1 – refine, uses augment and symbol scoping (RFC 7950 §7.1
   });
 
   it("expands an augment declared inside uses", async () => {
-    const schema = await moduleSet(`module probe {
+    const schema = await moduleSet(`module probe { yang-version 1.1;
       namespace "urn:probe"; prefix p;
       grouping base {
         container tunnel { leaf name { type string; } }
@@ -558,7 +558,7 @@ describe("Stage 7 P1 – refine, uses augment and symbol scoping (RFC 7950 §7.1
   });
 
   it("keeps grouping-scoped symbols out of sibling scopes and lets locals shadow top level", async () => {
-    const source = parseYang(`module probe {
+    const source = parseYang(`module probe { yang-version 1.1;
       namespace "urn:probe"; prefix p;
       typedef width { type int8; }
       grouping box {
@@ -585,17 +585,17 @@ describe("Stage 7 P1 – refine, uses augment and symbol scoping (RFC 7950 §7.1
 
   it("resolves a grouping's internal prefixes in its declaring submodule document", async () => {
     const schema = await moduleSetWithSubmodules(
-      [`submodule parts {
+      [`submodule parts { yang-version 1.1;
         belongs-to fam { prefix f; }
         import net { prefix n; }
         grouping endpoint { leaf addr { type n:address; } }
       }`],
-      `module fam {
+      `module fam { yang-version 1.1;
         namespace "urn:fam"; prefix f;
         include parts;
         container host { uses endpoint; }
       }`,
-      `module net {
+      `module net { yang-version 1.1;
         namespace "urn:net"; prefix n;
         typedef address { type string; }
       }`,
@@ -611,7 +611,7 @@ describe("Stage 7 P1 – identityref XML prefixes and enum-value by node type", 
     await resolveModuleSet([parseYang(source)], { async loadModule() { return undefined; } }));
 
   it("returns NaN for non-enumeration nodes and the node's own enum position otherwise", async () => {
-    const schema = await compileOne(`module mux {
+    const schema = await compileOne(`module mux { yang-version 1.1;
       namespace "urn:mux"; prefix m;
       container alarm {
         leaf severity { type enumeration { enum cleared { value 1; } enum minor { value 3; } enum major { value 5; } } }
@@ -630,7 +630,7 @@ describe("Stage 7 P1 – identityref XML prefixes and enum-value by node type", 
   });
 
   it("resolves identityref values through XML namespace prefixes in derived-from", async () => {
-    const schema = await compileOne(`module routing {
+    const schema = await compileOne(`module routing { yang-version 1.1;
       namespace "urn:routing"; prefix r;
       identity tunnel-type;
       identity gre { base tunnel-type; }
@@ -659,7 +659,7 @@ describe("Stage 7 P1 – identityref XML prefixes and enum-value by node type", 
   });
 
   it("resolves XML-prefixed identityref form values through the anchor element", async () => {
-    const schema = await compileOne(`module routing {
+    const schema = await compileOne(`module routing { yang-version 1.1;
       namespace "urn:routing"; prefix r;
       identity tunnel-type;
       identity gre { base tunnel-type; }
@@ -668,7 +668,7 @@ describe("Stage 7 P1 – identityref XML prefixes and enum-value by node type", 
       }
     }`);
     expect(schema.diagnostics).toEqual([]);
-    const formModel = createFormModel(parseYang(`module routing {
+    const formModel = createFormModel(parseYang(`module routing { yang-version 1.1;
       namespace "urn:routing"; prefix r;
       identity tunnel-type;
       identity gre { base tunnel-type; }
@@ -696,7 +696,7 @@ describe("Stage 7 P1 – accessible tree wrapper documents and case defaults", (
     await resolveModuleSet([parseYang(source)], { async loadModule() { return undefined; } }));
 
   it("builds one datastore document from a wrapper holding several top-level roots", async () => {
-    const schema = await compileOne(`module oven {
+    const schema = await compileOne(`module oven { yang-version 1.1;
       namespace "urn:oven"; prefix o;
       container oven { leaf temperature { type int16; default 180; } }
       list tray { key slot; leaf slot { type int16; } leaf contents { type string; } }
@@ -724,7 +724,7 @@ describe("Stage 7 P1 – accessible tree wrapper documents and case defaults", (
   });
 
   it("scopes case default injection by RFC 7950 section 7.9.3", async () => {
-    const schema = await compileOne(`module pantry {
+    const schema = await compileOne(`module pantry { yang-version 1.1;
       namespace "urn:pantry"; prefix p;
       container pantry {
         choice filler {

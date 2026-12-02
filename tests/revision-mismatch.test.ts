@@ -9,13 +9,13 @@ async function compile(texts: string[]) {
   return schema;
 }
 
-const R1 = `module storage {
+const R1 = `module storage { yang-version 1.1;
   namespace "urn:storage"; prefix s;
   revision 2026-03-01;
   container disks { leaf count { type uint8; } }
 }`;
 
-const R2 = `module storage {
+const R2 = `module storage { yang-version 1.1;
   namespace "urn:storage"; prefix s;
   revision 2026-06-01;
   container disks { leaf count { type uint8; } }

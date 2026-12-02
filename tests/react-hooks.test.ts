@@ -21,7 +21,7 @@ import type { FormValidationResult } from "../src/forms/form-model.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const SCHEMA_SOURCE = `module probe {
+const SCHEMA_SOURCE = `module probe { yang-version 1.1;
   namespace "urn:probe"; prefix p;
   choice mode {
     case fast { leaf speed { type uint8; } }

@@ -9,7 +9,7 @@ const field = (text: string, path?: string) => {
 const settled = (field_: ReturnType<typeof field>, value: unknown) => validateFormValue(field_, value);
 
 describe("RFC 6991 integer boundary corpus", () => {
-  const leaf = (type: string) => `module bounds {
+  const leaf = (type: string) => `module bounds { yang-version 1.1;
     namespace "urn:bounds"; prefix b;
     leaf probe { type ${type}; }
   }`;
@@ -39,7 +39,7 @@ describe("RFC 6991 integer boundary corpus", () => {
   });
 
   it("enforces inherited range restrictions through typedef chains", () => {
-    const chained = `module chain {
+    const chained = `module chain { yang-version 1.1;
       namespace "urn:chain"; prefix c;
       typedef base { type int32 { range "-100 .. 100"; } }
       typedef middle { type base; }
@@ -57,7 +57,7 @@ describe("RFC 6991 integer boundary corpus", () => {
 
 describe("RFC 6991 decimal64 boundary corpus", () => {
   it("accepts the scaled range limits and rejects beyond them", () => {
-    const text = `module dec {
+    const text = `module dec { yang-version 1.1;
       namespace "urn:dec"; prefix d;
       leaf probe { type decimal64 { fraction-digits 2; } }
     }`;
@@ -69,7 +69,7 @@ describe("RFC 6991 decimal64 boundary corpus", () => {
   });
 
   it("defines fraction digits through derived typedefs", () => {
-    const text = `module dec2 {
+    const text = `module dec2 { yang-version 1.1;
       namespace "urn:dec2"; prefix d;
       typedef temperature { type decimal64 { fraction-digits 1; range "-50 .. 150"; } }
       leaf probe { type temperature; }
@@ -83,7 +83,7 @@ describe("RFC 6991 decimal64 boundary corpus", () => {
 
 describe("RFC 7950 string and binary boundary corpus", () => {
   it("enforces inherited length bounds with primitive counter-examples at the edges", () => {
-    const text = `module str {
+    const text = `module str { yang-version 1.1;
       namespace "urn:str"; prefix s;
       typedef name { type string { length "2 .. 4"; } }
       leaf probe { type name { length "3"; } }
@@ -95,7 +95,7 @@ describe("RFC 7950 string and binary boundary corpus", () => {
   });
 
   it("anchors derived patterns and keeps unsupported XML Schema syntax pending", () => {
-    const text = `module pat {
+    const text = `module pat { yang-version 1.1;
       namespace "urn:pat"; prefix p;
       typedef host { type string { pattern "[a-z]+"; } }
       leaf probe { type host; }
@@ -104,7 +104,7 @@ describe("RFC 7950 string and binary boundary corpus", () => {
     expect(settled(probe, "example").status).toBe("valid");
     // Implicit anchoring: a partial match is not a match.
     expect(settled(probe, "Example1").status).toBe("invalid");
-    const unsupported = field(`module pat2 {
+    const unsupported = field(`module pat2 { yang-version 1.1;
       namespace "urn:pat2"; prefix p;
       leaf probe { type string { pattern 'a\\1'; } }
     }`);
@@ -112,7 +112,7 @@ describe("RFC 7950 string and binary boundary corpus", () => {
   });
 
   it("validates binary octet-length boundaries over canonical base64", () => {
-    const text = `module bin {
+    const text = `module bin { yang-version 1.1;
       namespace "urn:bin"; prefix b;
       leaf probe { type binary { length "1 .. 3"; } }
     }`;
@@ -127,7 +127,7 @@ describe("RFC 7950 string and binary boundary corpus", () => {
 
 describe("RFC 6991 enumeration, bits and identityref restrictions", () => {
   it("rejects values removed by derived typedef restrictions after wiring candidates", () => {
-    const text = `module opts {
+    const text = `module opts { yang-version 1.1;
       namespace "urn:opts"; prefix o;
       typedef modes { type enumeration { enum auto; enum manual; enum hybrid; } }
       leaf probe { type modes { enum manual; } }
@@ -138,7 +138,7 @@ describe("RFC 6991 enumeration, bits and identityref restrictions", () => {
   });
 
   it("validates bit boundaries by position", () => {
-    const text = `module bits {
+    const text = `module bits { yang-version 1.1;
       namespace "urn:bits"; prefix b;
       leaf probe { type bits { bit low; bit mid { position 16; } bit high { position 64; } } }
     }`;
@@ -153,7 +153,7 @@ describe("RFC 6991 enumeration, bits and identityref restrictions", () => {
 /** Stage 7b P1 (ROADMAP §50): unparsable range/length endpoints fail closed (RFC 7950 §9.2.4/§9.4.4/§9.3.4). */
 describe("unparsable interval endpoints", () => {
   it("never satisfies an integer range whose endpoint cannot be parsed", () => {
-    const f = field(`module badrange {
+    const f = field(`module badrange { yang-version 1.1;
       namespace "urn:bad"; prefix b;
       leaf probe { type int16 { range "1..100 | FOX"; } }
     }`);
@@ -163,7 +163,7 @@ describe("unparsable interval endpoints", () => {
   });
 
   it("treats a missing high endpoint as invalid syntax", () => {
-    const f = field(`module openrange {
+    const f = field(`module openrange { yang-version 1.1;
       namespace "urn:open"; prefix o;
       leaf probe { type uint8 { range "1.."; } }
     }`);
@@ -171,7 +171,7 @@ describe("unparsable interval endpoints", () => {
   });
 
   it("does not satisfy a length whose endpoint cannot be parsed", () => {
-    const f = field(`module badlength {
+    const f = field(`module badlength { yang-version 1.1;
       namespace "urn:badlen"; prefix l;
       leaf probe { type string { length "0..WAT"; } }
     }`);
@@ -179,7 +179,7 @@ describe("unparsable interval endpoints", () => {
   });
 
   it("keeps decimal64 ranges fail closed", () => {
-    const f = field(`module baddecimal {
+    const f = field(`module baddecimal { yang-version 1.1;
       namespace "urn:baddec"; prefix d;
       leaf probe { type decimal64 { fraction-digits 2; range "1.00..FOX"; } }
     }`);
@@ -190,7 +190,7 @@ describe("unparsable interval endpoints", () => {
     const { compileYangModules, resolveModuleSet } = await import("../src/index.js");
     const { parseXml } = await import("./dom.js");
     void parseXml;
-    const schema = compileYangModules(await resolveModuleSet([parseYang(`module badrange2 {
+    const schema = compileYangModules(await resolveModuleSet([parseYang(`module badrange2 { yang-version 1.1;
       namespace "urn:bad2"; prefix b;
       leaf probe { type int16 { range "1..FOX"; } }
       leaf text { type string { length "0..WAT"; } }

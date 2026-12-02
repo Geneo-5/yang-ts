@@ -17,7 +17,7 @@ import {
 import { createFormModel } from "../src/index.js";
 import type { FormModel } from "../src/forms/form-model.js";
 
-const PROBE = `module probe {
+const PROBE = `module probe { yang-version 1.1;
   namespace "urn:probe"; prefix p;
   typedef my-int { type int64; }
   typedef my-dec { type decimal64 { fraction-digits 2; } }
@@ -33,7 +33,7 @@ const PROBE = `module probe {
   }
 }`;
 
-const OVEN = `module oven {
+const OVEN = `module oven { yang-version 1.1;
   namespace "urn:oven"; prefix o;
   rpc insert-food {
     input {

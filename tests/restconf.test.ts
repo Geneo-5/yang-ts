@@ -32,7 +32,7 @@ describe("RPC form and RESTCONF helpers", () => {
   });
 
   it("uses RFC 8040 JSON wrappers for RPC outputs", () => {
-    const module = parseYang(`module ops { namespace "urn:ops"; prefix o; rpc status { output { leaf state { type string; } } } }`);
+    const module = parseYang(`module ops { yang-version 1.1; namespace "urn:ops"; prefix o; rpc status { output { leaf state { type string; } } } }`);
     const operation = createFormModel(module).operations[0]!;
     expect(operation.outputFields.map(field => field.path)).toEqual(["/status/output/state"]);
     expect(readRestconfRpcOutput(operation, { "ops:output": { state: "ready" } })).toEqual({ state: "ready" });
@@ -40,7 +40,7 @@ describe("RPC form and RESTCONF helpers", () => {
   });
 
   it("converts schema paths to XPath with context prefixes and escaped literals", () => {
-    const context = parseYang(`module app { namespace "urn:app"; prefix a; import ietf-interfaces { prefix if; } import ietf-ip { prefix ip; } }`);
+    const context = parseYang(`module app { yang-version 1.1; namespace "urn:app"; prefix a; import ietf-interfaces { prefix if; } import ietf-ip { prefix ip; } }`);
     expect(nodeToXPath(context, [
       { module: "ietf-interfaces", name: "interfaces" },
       { module: "ietf-interfaces", name: "interface", keys: [{ name: "name", value: "eth0" }] },

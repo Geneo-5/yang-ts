@@ -17,7 +17,7 @@ import {
 } from "../src/yang/serialization.js";
 import { parseXml } from "./dom.js";
 
-const FACTORY = `module factory {
+const FACTORY = `module factory { yang-version 1.1;
   namespace "urn:factory"; prefix f;
   feature hal;
   identity pump-kind;
@@ -44,13 +44,13 @@ const FACTORY = `module factory {
   notification alarm { leaf code { type string; } }
 }`;
 
-const BASE = `module base {
+const BASE = `module base { yang-version 1.1;
   namespace "urn:base"; prefix b;
   include ext;
   container hub { leaf id { type string; } }
 }`;
 
-const EXT = `submodule ext {
+const EXT = `submodule ext { yang-version 1.1;
   belongs-to base { prefix b; }
   augment "/b:hub" { leaf extra { type string; } }
 }`;

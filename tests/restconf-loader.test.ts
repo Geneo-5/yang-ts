@@ -2,11 +2,11 @@ import { describe, expect, it } from "vitest";
 import { compileYangModules, createRestconfModuleLoader, parseYang, resolveModuleSet } from "../src/index.js";
 import { yangLibraryEntries } from "../src/internal.js";
 
-const OVEN = `module oven {
+const OVEN = `module oven { yang-version 1.1;
   namespace "urn:oven"; prefix o;
   container oven { leaf temperature { type uint8; } }
 }`;
-const BREAD = `module bread {
+const BREAD = `module bread { yang-version 1.1;
   namespace "urn:bread"; prefix b;
   import oven { prefix o; }
   leaf crust { type string; }
@@ -150,10 +150,10 @@ describe("RESTCONF loader hardening (RFC 8040/8525)", () => {
 
   it("loads import-only-module entries and their nested submodules", async () => {
     const calls: Call[] = [];
-    const types = `module types { namespace "urn:types"; prefix t; typedef percent { type uint8; } }`;
-    const sizesParts = `submodule sizes-parts { belongs-to sizes { prefix s; } cup { } }`;
-    const sizes = `module sizes { namespace "urn:sizes"; prefix s; include sizes-parts; leaf size { type uint8; } }`;
-    const bread = `module bread { namespace "urn:bread"; prefix b; import types { prefix t; } leaf crust { type t:percent; } }`;
+    const types = `module types { yang-version 1.1; namespace "urn:types"; prefix t; typedef percent { type uint8; } }`;
+    const sizesParts = `submodule sizes-parts { yang-version 1.1; belongs-to sizes { prefix s; } cup { } }`;
+    const sizes = `module sizes { yang-version 1.1; namespace "urn:sizes"; prefix s; include sizes-parts; leaf size { type uint8; } }`;
+    const bread = `module bread { yang-version 1.1; namespace "urn:bread"; prefix b; import types { prefix t; } leaf crust { type t:percent; } }`;
     const library = {
       "ietf-yang-library:yang-library": {
         "module-set": [{
@@ -184,8 +184,8 @@ describe("RESTCONF loader hardening (RFC 8040/8525)", () => {
 
   it("loads the RFC 7895 submodule lists nested in each module row", async () => {
     const calls: Call[] = [];
-    const breadParts = `submodule bread-parts { belongs-to bread { prefix b; } leaf crumb { type string; } }`;
-    const plainBread = `module bread { namespace "urn:bread"; prefix b; include bread-parts; leaf crust { type string; } }`;
+    const breadParts = `submodule bread-parts { yang-version 1.1; belongs-to bread { prefix b; } leaf crumb { type string; } }`;
+    const plainBread = `module bread { yang-version 1.1; namespace "urn:bread"; prefix b; include bread-parts; leaf crust { type string; } }`;
     const library = {
       "ietf-yang-library:modules-state": {
         module: [{
@@ -206,8 +206,8 @@ describe("RESTCONF loader hardening (RFC 8040/8525)", () => {
 
   it("loads submodules from the RFC 8525 nested submodule lists", async () => {
     const calls: Call[] = [];
-    const breadParts = `submodule bread-parts { belongs-to bread { prefix b; } leaf crumb { type string; } }`;
-    const breadModule = `module bread {
+    const breadParts = `submodule bread-parts { yang-version 1.1; belongs-to bread { prefix b; } leaf crumb { type string; } }`;
+    const breadModule = `module bread { yang-version 1.1;
       namespace "urn:bread"; prefix b;
       include bread-parts;
       leaf crust { type string; }

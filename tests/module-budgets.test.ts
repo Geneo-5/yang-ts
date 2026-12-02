@@ -30,7 +30,7 @@ describe("module-set resource budgets and cancellation", () => {
   });
 
   it("limits submodule loads and import depth", async () => {
-    const body = `module gamma {
+    const body = `module gamma { yang-version 1.1;
       namespace "urn:test"; prefix t;
       leaf probe { type string; }
     }`;
@@ -93,7 +93,7 @@ describe("beyond-loading budgets and cancellation", () => {
     budget ? { budget } : {},
   );
 
-  const expansion = `module expand {
+  const expansion = `module expand { yang-version 1.1;
     namespace "urn:test"; prefix t;
     grouping leaf-pair { leaf a { type string; } leaf b { type string; } }
     grouping wrapper { uses leaf-pair; container side { leaf c { type string; } } }
@@ -137,7 +137,7 @@ describe("beyond-loading budgets and cancellation", () => {
   });
 
   it("validates and enumerates candidates cooperatively via AbortSignal", async () => {
-    const schemaText = `module bakery {
+    const schemaText = `module bakery { yang-version 1.1;
       namespace "urn:pan"; prefix p;
       container oven {
         leaf mode { type enumeration { enum off; enum on; } must "../mode = 'on' or ../mode = 'off'"; }
@@ -160,7 +160,7 @@ describe("beyond-loading budgets and cancellation", () => {
 
 describe("schema-scoped caches", () => {
   it("keeps identical module expressions of different schemas apart", async () => {
-    const shopWith = (namespace: string) => `module shop {
+    const shopWith = (namespace: string) => `module shop { yang-version 1.1;
       namespace "${namespace}"; prefix s;
       container cart { leaf total { type int16; } must "total > 0"; }
     }`;
@@ -179,7 +179,7 @@ describe("schema-scoped caches", () => {
   });
 
   it("answers repeated compiles of the same expression with the same result", async () => {
-    const schema = compileYangModules(await resolveModuleSet([parseYang(`module shop {
+    const schema = compileYangModules(await resolveModuleSet([parseYang(`module shop { yang-version 1.1;
       namespace "urn:shop"; prefix s;
       container cart { leaf total { type int16; } must "total > 0"; }
     }`)], { async loadModule() { return undefined; } }));
@@ -204,7 +204,7 @@ describe("safe-default budgets", () => {
 
   it("stops schema expansion when the preset node budget is applied", async () => {
     const { UNTRUSTED_SCHEMA_NODE_BUDGET } = await import("../src/internal.js");
-    const generator = `module fanout {
+    const generator = `module fanout { yang-version 1.1;
       namespace "urn:fan"; prefix f;
       container big {
         ${Array.from({ length: 240 }, (_, index) => `leaf l${index} { type string; }`).join("\n        ")}
@@ -219,7 +219,7 @@ describe("safe-default budgets", () => {
   });
 
   it("converts validation past a deadline into an indeterminate cancelled verdict", async () => {
-    const schema = compileYangModules(await resolveModuleSet([parseYang(`module dead {
+    const schema = compileYangModules(await resolveModuleSet([parseYang(`module dead { yang-version 1.1;
       namespace "urn:dead"; prefix d;
       container a { leaf probe { type string; must "../probe = 'x'"; } }
       container b { leaf probe2 { type string; must "../probe2 = 'y'"; } }
@@ -233,7 +233,7 @@ describe("safe-default budgets", () => {
   });
 
   it("converts candidate probing past a deadline into indeterminate candidates", async () => {
-    const schema = compileYangModules(await resolveModuleSet([parseYang(`module candead {
+    const schema = compileYangModules(await resolveModuleSet([parseYang(`module candead { yang-version 1.1;
       namespace "urn:candead"; prefix c;
       leaf mode {
         type enumeration { enum on; enum off; }

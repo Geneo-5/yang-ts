@@ -5,7 +5,7 @@ import { parseXml } from "./dom.js";
 
 const instance = (xml: string) => parseXml(xml);
 
-const schema = compileYangModules(await resolveModuleSet([parseYang(`module routing {
+const schema = compileYangModules(await resolveModuleSet([parseYang(`module routing { yang-version 1.1;
   namespace "urn:routing"; prefix r;
   identity tunnel-type;
   identity gre { base tunnel-type; }
@@ -21,14 +21,14 @@ const schema = compileYangModules(await resolveModuleSet([parseYang(`module rout
       type identityref { base tunnel-type; base o:legacy-type; }
     }
   }
-}`), parseYang(`module other {
+}`), parseYang(`module other { yang-version 1.1;
   namespace "urn:other"; prefix o;
   identity legacy-type;
   identity dial-up { base legacy-type; }
 }`)], { async loadModule() { return undefined; } }));
 expect(schema.diagnostics).toEqual([]);
 
-const model = createFormModel(parseYang(`module routing {
+const model = createFormModel(parseYang(`module routing { yang-version 1.1;
   namespace "urn:routing"; prefix r;
   import other { prefix o; }
   identity tunnel-type;

@@ -49,8 +49,8 @@ describe("YANG module dependency resolution", () => {
   });
 
   it("selects the newest unpinned revision and diagnoses duplicate source revisions", async () => {
-    const root = parseYang(`module root { namespace "urn:root"; prefix r; import dep { prefix d; } }`);
-    const dep = (revision: string) => `module dep { namespace "urn:dep"; prefix d; revision ${revision}; }`;
+    const root = parseYang(`module root { yang-version 1.1; namespace "urn:root"; prefix r; import dep { prefix d; } }`);
+    const dep = (revision: string) => `module dep { yang-version 1.1; namespace "urn:dep"; prefix d; revision ${revision}; }`;
     const chosen = await resolveModuleSet([root], { async loadModule() { return [dep("2024-01-01"), dep("2025-01-01")]; } });
     expect(chosen.modules.find(module => module.argument === "dep")?.children.find(child => child.keyword === "revision")?.argument).toBe("2025-01-01");
     const ambiguous = await resolveModuleSet([root], { async loadModule() { return [dep("2025-01-01"), dep("2025-01-01")]; } });
@@ -58,36 +58,36 @@ describe("YANG module dependency resolution", () => {
   });
 
   it("reports missing dependencies, import cycles and include cycles with source locations", async () => {
-    const missingRoot = parseYang(`module root { namespace "urn:root"; prefix r; import absent { prefix a; } }`);
+    const missingRoot = parseYang(`module root { yang-version 1.1; namespace "urn:root"; prefix r; import absent { prefix a; } }`);
     const missing = await resolveModuleSet([missingRoot], { async loadModule(): Promise<YangDocument | undefined> { return undefined; } });
     expect(missing.diagnostics[0]).toMatchObject({ code: "missing-module", sourceModule: "root", sourceLocation: { line: 1 } });
 
-    const a = parseYang(`module a { namespace "urn:a"; prefix a; import b { prefix b; } }`);
+    const a = parseYang(`module a { yang-version 1.1; namespace "urn:a"; prefix a; import b { prefix b; } }`);
     const importCycle = await resolveModuleSet([a], {
       async loadModule(name) {
-        if (name === "b") return `module b { namespace "urn:b"; prefix b; import a { prefix a; } }`;
+        if (name === "b") return `module b { yang-version 1.1; namespace "urn:b"; prefix b; import a { prefix a; } }`;
         return undefined;
       },
     });
     expect(importCycle.diagnostics.map(item => item.code)).toContain("import-cycle");
 
-    const includeRoot = parseYang(`module owner { namespace "urn:owner"; prefix o; include one; }`);
+    const includeRoot = parseYang(`module owner { yang-version 1.1; namespace "urn:owner"; prefix o; include one; }`);
     const includeCycle = await resolveModuleSet([includeRoot], {
       async loadModule() { return undefined; },
       async loadSubmodule(name) {
         return name === "one"
-          ? `submodule one { belongs-to owner { prefix o; } include two; }`
-          : `submodule two { belongs-to owner { prefix o; } include one; }`;
+          ? `submodule one { yang-version 1.1; belongs-to owner { prefix o; } include two; }`
+          : `submodule two { yang-version 1.1; belongs-to owner { prefix o; } include one; }`;
       },
     });
     expect(includeCycle.diagnostics.map(item => item.code)).toContain("include-cycle");
   });
 
   it("resolves submodules and their imports and checks belongs-to", async () => {
-    const root = parseYang(`module owner { namespace "urn:owner"; prefix o; include parts; }`);
+    const root = parseYang(`module owner { yang-version 1.1; namespace "urn:owner"; prefix o; include parts; }`);
     const resolved = await resolveModuleSet([root], {
-      async loadModule(name) { return name === "dep" ? `module dep { namespace "urn:dep"; prefix d; }` : undefined; },
-      async loadSubmodule() { return `submodule parts { belongs-to owner { prefix o; } import dep { prefix d; } }`; },
+      async loadModule(name) { return name === "dep" ? `module dep { yang-version 1.1; namespace "urn:dep"; prefix d; }` : undefined; },
+      async loadSubmodule() { return `submodule parts { yang-version 1.1; belongs-to owner { prefix o; } import dep { prefix d; } }`; },
     });
     expect(resolved.submodules.map(module => module.argument)).toEqual(["parts"]);
     expect(resolved.modules.map(module => module.argument)).toEqual(["dep", "owner"]);
@@ -95,19 +95,19 @@ describe("YANG module dependency resolution", () => {
 
     const invalid = await resolveModuleSet([root], {
       async loadModule() { return undefined; },
-      async loadSubmodule() { return `submodule parts { belongs-to someone-else { prefix x; } }`; },
+      async loadSubmodule() { return `submodule parts { yang-version 1.1; belongs-to someone-else { prefix x; } }`; },
     });
     expect(invalid.diagnostics.map(item => item.code)).toContain("invalid-belongs-to");
   });
 
   it("diagnoses two revisions of one module reached through differently pinned imports and compiles one", async () => {
-    const dep = (revision: string) => `module dep { namespace "urn:dep"; prefix d; revision ${revision}; container offered { leaf id { type string; } } }`;
-    const b = `module b { namespace "urn:b"; prefix b;
+    const dep = (revision: string) => `module dep { yang-version 1.1; namespace "urn:dep"; prefix d; revision ${revision}; container offered { leaf id { type string; } } }`;
+    const b = `module b { yang-version 1.1; namespace "urn:b"; prefix b;
       import dep { prefix d; revision-date 2025-01-01; }
       import a { prefix x; }
       container consumer { leaf uses-dep { type string; } }
     }`;
-    const a = `module a { namespace "urn:a"; prefix a; import dep { prefix d; revision-date 2024-01-01; } }`;
+    const a = `module a { yang-version 1.1; namespace "urn:a"; prefix a; import dep { prefix d; revision-date 2024-01-01; } }`;
     const resolved = await resolveModuleSet([parseYang(b)], {
       async loadModule(name, pinned) {
         if (name === "dep") return dep(pinned ?? "2025-01-01");

@@ -231,7 +231,7 @@ export function compileYangModules(moduleSet: YangModuleSet, options: YangCompil
     action: ["input", "output", "status", "description", "reference"],
     notification: ["status", "description", "reference"],
     enum: ["value", "status", "description", "reference"], bit: ["position", "status", "description", "reference"],
-    augment: ["when", "description", "reference"],
+    augment: ["when", "status", "description", "reference"],
   };
   /**
    * Is `endpoint` a lexical bound for `builtinType` (RFC 7950 §9.2.4 range,
@@ -249,7 +249,7 @@ export function compileYangModules(moduleSet: YangModuleSet, options: YangCompil
     return /^[+-]?\d+$/.test(endpoint);
   };
   const requiredChildren: Readonly<Record<string, readonly string[]>> = {
-    module: ["namespace", "prefix"], submodule: ["belongs-to"], typedef: ["type"],
+    module: ["yang-version", "namespace", "prefix"], submodule: ["yang-version", "belongs-to"], typedef: ["type"],
     leaf: ["type"], "leaf-list": ["type"], "belongs-to": ["prefix"],
   };
   // RFC 7952: the metadata statement is allowed in data nodes and operations,

@@ -25,7 +25,7 @@ import type { FormValues } from "../src/forms/restconf-body.js";
 
 async function compileModel(): Promise<FormModel> {
   const schema = compileYangModules(
-    await resolveModuleSet([parseYang(`module conf { namespace "urn:conf"; prefix c;
+    await resolveModuleSet([parseYang(`module conf { yang-version 1.1; namespace "urn:conf"; prefix c;
       container relay {
         leaf level { type uint8 { range "1..5"; } }
         leaf mode { type enumeration { enum on; enum off; } }
@@ -60,7 +60,7 @@ describe("local verdict (§211)", () => {
 
   it("surfaces indeterminate as pending problems with the constraint expression", async () => {
     const schema = compileYangModules(
-      await resolveModuleSet([parseYang(`module pend { namespace "urn:pend"; prefix p;
+      await resolveModuleSet([parseYang(`module pend { yang-version 1.1; namespace "urn:pend"; prefix p;
         leaf mode { type string; must "count(*) > 0"; }
       }`)], { async loadModule() { return undefined; } }),
     );
@@ -113,7 +113,7 @@ describe("useOptimisticEdit (§211)", () => {
 
     // indeterminate submits (never silently blocks) with pending reasons visible.
     const pendingModel = createFormModel(compileYangModules(
-      await resolveModuleSet([parseYang(`module pend { namespace "urn:pend"; prefix p;
+      await resolveModuleSet([parseYang(`module pend { yang-version 1.1; namespace "urn:pend"; prefix p;
         leaf mode { type string; must "count(*) > 0"; }
       }`)], { async loadModule() { return undefined; } }),
     ), { module: "pend" });

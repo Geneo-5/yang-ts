@@ -12,7 +12,7 @@ type ExecFileUtf8 = (file: string, args: string[], options?: { cwd?: string }) =
 const run = promisify(execFile) as unknown as ExecFileUtf8;
 const CLI = join(import.meta.dirname, "..", "dist", "bin", "cli.js");
 
-const OVEN = `module oven {
+const OVEN = `module oven { yang-version 1.1;
   namespace "urn:oven"; prefix o;
   revision 2026-01-15;
   feature self-clean;
@@ -26,7 +26,7 @@ const OVEN = `module oven {
   rpc start { input { leaf minutes { type uint16; } } }
 }`;
 
-const OVEN2 = `module oven-ext {
+const OVEN2 = `module oven-ext { yang-version 1.1;
   namespace "urn:oven-ext"; prefix x;
   import oven { prefix o; }
   augment "/o:state" { leaf preheat { type boolean; } }
@@ -103,7 +103,7 @@ describe("precompile CLI", () => {
   it("fails the build (exit 2, no schema written) on compile diagnostics", async () => {
     const dir = await workspace();
     const brokenPath = join(dir, "broken.yang");
-    await writeFile(brokenPath, `module broken {
+    await writeFile(brokenPath, `module broken { yang-version 1.1;
       namespace "urn:broken"; prefix b;
       container twice { leaf dup { type string; } leaf dup { type int8; } }
     }`);
@@ -116,7 +116,7 @@ describe("precompile CLI", () => {
   it("reports parse errors with their location", async () => {
     const dir = await workspace();
     const badPath = join(dir, "bad.yang");
-    await writeFile(badPath, `module bad { namespace "urn:bad"; prefix b; leaf x { type string }`);
+    await writeFile(badPath, `module bad { yang-version 1.1; namespace "urn:bad"; prefix b; leaf x { type string }`);
     const result = await cli(["precompile", badPath, "--out", dir]);
     expect(result.code).toBe(2);
     expect(result.stderr).toMatch(/bad\.yang.*\d+:\d+|Expected.*;/s);

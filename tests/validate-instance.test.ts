@@ -13,7 +13,7 @@ async function compileModule(text: string) {
 
 describe("data-tree structural validation", () => {
   it("validates list keys, uniqueness and cardinality", async () => {
-    const schema = await compileModule(`module devices {
+    const schema = await compileModule(`module devices { yang-version 1.1;
       namespace "urn:devices"; prefix d;
       container devices {
         list device {
@@ -37,7 +37,7 @@ describe("data-tree structural validation", () => {
   });
 
   it("validates mandatory nodes, min/max-elements and duplicates", async () => {
-    const schema = await compileModule(`module orders {
+    const schema = await compileModule(`module orders { yang-version 1.1;
       namespace "urn:orders"; prefix o;
       container order {
         leaf id { type string; mandatory true; }
@@ -64,7 +64,7 @@ describe("data-tree structural validation", () => {
   });
 
   it("validates instance-identifier syntax and resolution", async () => {
-    const schema = await compileModule(`module refs {
+    const schema = await compileModule(`module refs { yang-version 1.1;
       namespace "urn:refs"; prefix r;
       container refs {
         leaf positional { config false; type instance-identifier; }
@@ -154,7 +154,7 @@ describe("data-tree structural validation", () => {
   });
 
   it("resolves instance-identifiers across top-level roots in a datastore wrapper", async () => {
-    const schema = await compileModule(`module roots {
+    const schema = await compileModule(`module roots { yang-version 1.1;
       namespace "urn:roots"; prefix r;
       container alpha { leaf target { type instance-identifier; } }
       container beta { leaf value { type string; } }
@@ -165,7 +165,7 @@ describe("data-tree structural validation", () => {
   });
 
   it("detects dangling leafrefs and unmet must constraints", async () => {
-    const routed = compileYangModules(await resolveModuleSet([parseYang(`module routing {
+    const routed = compileYangModules(await resolveModuleSet([parseYang(`module routing { yang-version 1.1;
       namespace "urn:routing"; prefix r;
       container routing {
         list route { key name; leaf name { type string; } }
@@ -190,7 +190,7 @@ describe("data-tree structural validation", () => {
 
     // When-gated mandatory nodes: an unmet when legitimizes absence, a met
     // one makes the missing node an error.
-    const conditionalSchema = compileYangModules(await resolveModuleSet([parseYang(`module schedule {
+    const conditionalSchema = compileYangModules(await resolveModuleSet([parseYang(`module schedule { yang-version 1.1;
       namespace "urn:schedule"; prefix s;
       container top {
         leaf chosen { type string; }

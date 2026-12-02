@@ -22,10 +22,10 @@ const compile = async (modules: readonly string[], options?: Parameters<typeof c
 describe("form model on CompiledYangSchema (§87)", () => {
   it("carries uses expansion, augments and deviations from the compiled tree", async () => {
     const schema = await compile([
-      `module base { namespace "urn:fb"; prefix b;
+      `module base { yang-version 1.1; namespace "urn:fb"; prefix b;
         grouping creds { leaf user { type string; } leaf secret { type string; } }
         container service { uses creds; leaf port { type uint16; } } }`,
-      `module extra { namespace "urn:fe"; prefix e; import base { prefix b; }
+      `module extra { yang-version 1.1; namespace "urn:fe"; prefix e; import base { prefix b; }
         augment /b:service { leaf tls { type boolean; } } }`,
     ]);
     const model = createFormModel(schema, { module: "base" });
@@ -35,9 +35,9 @@ describe("form model on CompiledYangSchema (§87)", () => {
     expect(model.fields.find(field => field.path === "/service/tls")?.module).toBe("extra");
     // deviations: deviate-replace type and deviate-add mandatory reshape fields.
     const deviated = await compile([
-      `module target { namespace "urn:ft"; prefix t;
+      `module target { yang-version 1.1; namespace "urn:ft"; prefix t;
         container box { leaf level { type string; } } }`,
-      `module deviator { namespace "urn:fd"; prefix d; import target { prefix t; }
+      `module deviator { yang-version 1.1; namespace "urn:fd"; prefix d; import target { prefix t; }
         deviation /t:box/t:level { deviate replace { type int8; } deviate add { mandatory true; } } }`,
     ]);
     const field = createFormModel(deviated, { module: "target" }).fields[0]!;
@@ -48,7 +48,7 @@ describe("form model on CompiledYangSchema (§87)", () => {
 
   it("keeps description text through the typedef chain and validates ranges", async () => {
     const schema = await compile([
-      `module t { namespace "urn:td"; prefix t;
+      `module t { yang-version 1.1; namespace "urn:td"; prefix t;
         typedef percent { type uint8 { range "0..100"; } description "Percentage 0..100."; }
         container load { leaf cpu { type percent; } } }`,
     ]);
@@ -62,7 +62,7 @@ describe("form model on CompiledYangSchema (§87)", () => {
 
   it("models choice exclusivity: case leaves are not required and cases record their mandatory fields", async () => {
     const schema = await compile([
-      `module picker { namespace "urn:tp"; prefix p;
+      `module picker { yang-version 1.1; namespace "urn:tp"; prefix p;
         container conn {
           choice transport {
             mandatory true;
@@ -98,7 +98,7 @@ describe("form model on CompiledYangSchema (§87)", () => {
 
   it("lists action operations alongside rpcs with their scope-shaped fields", async () => {
     const schema = await compile([
-      `module ops { namespace "urn:to"; prefix o;
+      `module ops { yang-version 1.1; namespace "urn:to"; prefix o;
         container sink { action drain { input { leaf force { type boolean; } } output { leaf drained { type uint32; } } } }
         rpc ping { input { leaf count { type uint8; } } output { leaf pong { type boolean; } } } }`,
     ]);
@@ -120,7 +120,7 @@ describe("form model on CompiledYangSchema (§87)", () => {
 
   it("passes notifications through untouched (operations exclude them)", async () => {
     const schema = await compile([
-      `module events { namespace "urn:te"; prefix e;
+      `module events { yang-version 1.1; namespace "urn:te"; prefix e;
         notification alarm { leaf severity { type string; } } }`,
     ]);
     const model = createFormModel(schema);
@@ -131,7 +131,7 @@ describe("form model on CompiledYangSchema (§87)", () => {
 
   it("drops feature-gated enum/bit options and feature-gated nodes per the compiler's feature set (§48)", async () => {
     const gated = await compile([
-      `module opt { namespace "urn:tg"; prefix g;
+      `module opt { yang-version 1.1; namespace "urn:tg"; prefix g;
         feature premium;
         container rack {
           leaf mode { type enumeration { enum auto; enum legacy { if-feature premium; } } }
@@ -149,7 +149,7 @@ describe("form model on CompiledYangSchema (§87)", () => {
     expect(mask.options.map(option => option.value)).toEqual(["plain"]);
     // When the feature is granted, the gated value returns.
     const granted = await compile([
-      `module opt2 { namespace "urn:tg2"; prefix g;
+      `module opt2 { yang-version 1.1; namespace "urn:tg2"; prefix g;
         feature premium;
         container rack { leaf mode { type enumeration { enum auto; enum legacy { if-feature premium; } } } } }`,
     ], { enabledFeatures: new Set(["opt2:premium"]) });
@@ -157,7 +157,7 @@ describe("form model on CompiledYangSchema (§87)", () => {
     expect(enabled.options.map(option => option.value)).toEqual(["auto", "legacy"]);
     // Compiled without a feature set, every feature is available (value stays).
     const unrestricted = createFormModel(await compile([
-      `module opt3 { namespace "urn:tg3"; prefix g;
+      `module opt3 { yang-version 1.1; namespace "urn:tg3"; prefix g;
         feature premium;
         container rack { leaf mode { type enumeration { enum auto; enum legacy { if-feature premium; } } } } }`,
     ]), { module: "opt3" });
@@ -166,8 +166,8 @@ describe("form model on CompiledYangSchema (§87)", () => {
 
   it("keys RESTCONF top-level resources per module through topModules", async () => {
     const schema = await compile([
-      `module one { namespace "urn:tone"; prefix o; container alpha { leaf hit { type boolean; } } }`,
-      `module two { namespace "urn:ttwo"; prefix t; container beta { leaf hit { type boolean; } } }`,
+      `module one { yang-version 1.1; namespace "urn:tone"; prefix o; container alpha { leaf hit { type boolean; } } }`,
+      `module two { yang-version 1.1; namespace "urn:ttwo"; prefix t; container beta { leaf hit { type boolean; } } }`,
     ]);
     const model = createFormModel(schema);
     expect(model.topModules).toEqual({ alpha: "one", beta: "two" });

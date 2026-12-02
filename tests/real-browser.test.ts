@@ -110,7 +110,7 @@ describe("real-browser run of the standalone example (Playwright headless Chromi
         };
       }).YangEngine;
       const schema = engine.compileYangModules(
-        await engine.resolveModuleSet([engine.parseYang(`module probe {
+        await engine.resolveModuleSet([engine.parseYang(`module probe { yang-version 1.1;
         namespace "urn:probe"; prefix p;
         container oven { leaf temperature { type uint8; mandatory true; } }
       }`)]));
