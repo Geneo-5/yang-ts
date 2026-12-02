@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
  * `src/internal.ts` and are reachable by deep imports only.
  */
 const PUBLIC_VALUES = [
-  "parseYang", "YangSyntaxError", "resolveModuleSet", "compileYangModules",
+  "parseYang", "YangSyntaxError", "YangParseInterruptedError", "resolveModuleSet", "compileYangModules",
   "serializeCompiledSchema", "deserializeCompiledSchema", "CompiledSchemaFormatError",
   "createFormModel", "validateFormValue", "canonicalFormOf",
   "activeCaseFields", "activeRequiredValues", "listEntryFields", "listEntryValues", "withListEntry",

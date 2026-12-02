@@ -5,6 +5,7 @@
  */
 export {
   parseYang,
+  YangParseInterruptedError,
 } from "./yang/parser.js";
 export { YangSyntaxError } from "./yang/ast.js";
 export {

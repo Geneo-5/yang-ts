@@ -1,5 +1,5 @@
 import { YangModule, YangStatement } from "./ast.js";
-import { childOf, childrenOf, parseYang } from "./parser.js";
+import { childOf, childrenOf, parseYang, YangParseInterruptedError } from "./parser.js";
 
 export type YangDocument = YangModule | string;
 
@@ -76,8 +76,12 @@ export interface YangModuleSet {
 const revisionOf = (document: YangModule): string | undefined => childOf(document, "revision")?.argument;
 const sourceStatements = (module: YangModule, submodules: readonly YangModule[]): YangStatement[] => [module, ...submodules];
 
-function parseDocument(document: YangDocument): YangModule {
-  return typeof document === "string" ? parseYang(document) : document;
+function parseDocument(document: YangDocument, constraints: ModuleSetConstraints = {}): YangModule {
+  if (typeof document !== "string") return document;
+  return parseYang(document, {
+    ...(constraints.signal ? { signal: constraints.signal } : {}),
+    ...(constraints.budget?.deadlineMs !== undefined ? { deadlineMs: constraints.budget.deadlineMs } : {}),
+  });
 }
 
 function normalizedDocuments(result: YangDocument | readonly YangDocument[] | undefined): readonly YangDocument[] {
@@ -87,12 +91,22 @@ function normalizedDocuments(result: YangDocument | readonly YangDocument[] | un
 
 function selectDocument(
   candidates: readonly YangDocument[], expectedName: string, kind: "module" | "submodule", pinnedRevision: string | undefined,
-  owner: YangModule, statement: YangStatement, diagnostics: ModuleSetDiagnostic[],
+  owner: YangModule, statement: YangStatement, diagnostics: ModuleSetDiagnostic[], constraints: ModuleSetConstraints = {},
 ): YangModule | undefined {
   const parsed: YangModule[] = [];
   for (const candidate of candidates) {
-    try { parsed.push(parseDocument(candidate)); }
+    try { parsed.push(parseDocument(candidate, constraints)); }
     catch (error) {
+      if (error instanceof YangParseInterruptedError) {
+        // A cooperative budget fired mid-parse: report the interruption, not a
+        // syntax error, then rethrow so the caller refuses further loads.
+        diagnostics.push({
+          code: error.reason === "cancelled" ? "cancelled" : "budget-exceeded",
+          message: `${kind} '${expectedName}' was not parsed: ${error.message}`,
+          sourceModule: owner.argument, sourceLocation: statement.location,
+        });
+        throw error;
+      }
       diagnostics.push({ code: "invalid-document", message: `Could not parse ${kind} '${expectedName}': ${String(error)}`, sourceModule: owner.argument, sourceLocation: statement.location });
     }
   }
@@ -201,7 +215,13 @@ export async function resolveModuleSet(roots: readonly YangModule[], loader: Yan
         reportBudget(`Resolution exceeded the ${budget.deadlineMs} ms deadline while loading module '${name}'`, owner, statement);
         return undefined;
       }
-      const selected = selectDocument(normalizedDocuments(result), name, "module", pinned, owner, statement, diagnostics);
+      let selected: YangModule | undefined;
+      try {
+        selected = selectDocument(normalizedDocuments(result), name, "module", pinned, owner, statement, diagnostics, constraints);
+      } catch (error) {
+        if (error instanceof YangParseInterruptedError) { violationReported = true; return undefined; }
+        throw error;
+      }
       if (!selected) {
         if (result === undefined || normalizedDocuments(result).length === 0) report("missing-module", `Module '${name}' was not found`, owner, statement);
         return undefined;
@@ -227,7 +247,13 @@ export async function resolveModuleSet(roots: readonly YangModule[], loader: Yan
         reportBudget(`Resolution exceeded the ${budget.deadlineMs} ms deadline while loading submodule '${name}'`, owner, statement);
         return undefined;
       }
-      const selected = selectDocument(normalizedDocuments(result), name, "submodule", pinned, owner, statement, diagnostics);
+      let selected: YangModule | undefined;
+      try {
+        selected = selectDocument(normalizedDocuments(result), name, "submodule", pinned, owner, statement, diagnostics, constraints);
+      } catch (error) {
+        if (error instanceof YangParseInterruptedError) { violationReported = true; return undefined; }
+        throw error;
+      }
       if (!selected && (result === undefined || normalizedDocuments(result).length === 0)) report("missing-submodule", `Submodule '${name}' was not found`, owner, statement);
       if (selected && childOf(selected, "belongs-to")?.argument !== owner.argument) {
         report("invalid-belongs-to", `Submodule '${name}' does not belong to module '${owner.argument}'`, owner, statement);

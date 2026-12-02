@@ -5,11 +5,30 @@ type Token = { value: string; offset: number; line: number; column: number; kind
 
 const MAX_STATEMENT_DEPTH = 200;
 
-function tokenize(input: string): { tokens: Token[]; eof: SourceLocation } {
+/** Thrown when a cooperative budget fires mid-parse; distinct from a syntax error. */
+export class YangParseInterruptedError extends Error {
+  constructor(readonly reason: "cancelled" | "deadline", readonly location: SourceLocation) {
+    super(reason === "cancelled" ? "Parse was cancelled" : "Parse exceeded the deadline");
+    this.name = "YangParseInterruptedError";
+  }
+}
+
+/** Cooperative cancellation for the synchronous parser. */
+export interface ParseYangOptions {
+  /** Host-owned cancellation (AbortController.signal in the browser). */
+  signal?: AbortSignal;
+  /** Wall-clock budget in milliseconds, checked at every statement boundary. */
+  deadlineMs?: number;
+}
+
+function tokenize(input: string, check?: () => void): { tokens: Token[]; eof: SourceLocation } {
   const out: Token[] = [];
   let i = 0, line = 1, column = 1;
   const advance = (text: string) => { for (const c of text) { if (c === "\n") { line++; column = 1; } else column++; } i += text.length; };
   while (i < input.length) {
+    // Cooperative cancellation: check every 4096 characters so a hostile or
+    // pathological document cannot stall the parser in a single pass.
+    if (check && i % 4096 === 0) check();
     const c = input[i]!;
     if (/\s/.test(c)) { advance(c); continue; }
     if (input.startsWith("//", i)) { const end = input.indexOf("\n", i); advance(input.slice(i, end < 0 ? input.length : end)); continue; }
@@ -84,11 +103,19 @@ function tokenize(input: string): { tokens: Token[]; eof: SourceLocation } {
 }
 
 /** Parses the YANG statement grammar into a source-located generic AST. */
-export function parseYang(source: string): YangModule {
-  const { tokens, eof } = tokenize(source); let index = 0;
+export function parseYang(source: string, options: ParseYangOptions = {}): YangModule {
+  const startedAt = Date.now();
+  const check = (): void => {
+    if (options.signal?.aborted) throw new YangParseInterruptedError("cancelled", { offset: 0, line: 1, column: 1 });
+    if (options.deadlineMs !== undefined && Date.now() - startedAt > options.deadlineMs) {
+      throw new YangParseInterruptedError("deadline", { offset: 0, line: 1, column: 1 });
+    }
+  };
+  const { tokens, eof } = tokenize(source, check); let index = 0;
   const peek = () => tokens[index];
   const take = () => tokens[index++];
   function statement(depth = 0): YangStatement {
+    check();
     if (depth > MAX_STATEMENT_DEPTH) {
       throw new YangSyntaxError("Statement nesting too deep (possible infinite recursion)", tokens[index] ?? eof);
     }
