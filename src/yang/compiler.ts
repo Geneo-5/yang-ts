@@ -116,7 +116,7 @@ export interface CompilerDiagnostic {
     "unresolved-feature" | "invalid-feature-expression" | "unresolved-deviation" | "invalid-deviation" |
     "unresolved-refine" | "invalid-refine" | "unresolved-identity" | "identity-cycle" |
     "invalid-augment-target" | "invalid-augment-child" | "invalid-statement-cardinality" |
-    "invalid-type-restriction" | "budget-exceeded";
+    "invalid-type-restriction" | "budget-exceeded" | "invalid-metadata";
   message: string;
   module: string;
   source: YangStatement;
@@ -232,6 +232,29 @@ export function compileYangModules(moduleSet: YangModuleSet, options: YangCompil
     module: ["namespace", "prefix"], submodule: ["belongs-to"], typedef: ["type"],
     leaf: ["type"], "leaf-list": ["type"], "belongs-to": ["prefix"],
   };
+  // RFC 7952: the metadata statement is allowed in data nodes and operations,
+  // and carries only the substatements the RFC defines, each taking a single
+  // string argument and no children.
+  const METADATA_PARENTS = new Set(["leaf", "leaf-list", "container", "list", "choice", "case", "anydata", "anyxml", "rpc", "action", "notification"]);
+  const METADATA_SUBSTATEMENTS = new Set(["when", "must", "if-feature", "revision", "description", "reference", "must-supported", "must-not-supported"]);
+  const validateMetadata = (statement: YangStatement, root: YangModule): void => {
+    for (const child of statement.children) {
+      if (!METADATA_SUBSTATEMENTS.has(child.keyword)) {
+        report("invalid-metadata", `Statement '${child.keyword}' is not a valid metadata substatement`, root, child);
+        continue;
+      }
+      if (child.children.length > 0) {
+        report("invalid-metadata", `Metadata substatement '${child.keyword}' takes no children`, root, child);
+      }
+      if (child.argument === undefined || child.argument.trim() === "") {
+        report("invalid-metadata", `Metadata substatement '${child.keyword}' requires a string argument`, root, child);
+        continue;
+      }
+      if (child.keyword === "revision" && !/^\d{4}-\d{2}-\d{2}$/.test(child.argument)) {
+        report("invalid-metadata", `Metadata revision '${child.argument}' is not a YYYY-MM-DD date`, root, child);
+      }
+    }
+  };
   const validateCardinality = (root: YangModule): void => {
     const visit = (statement: YangStatement, owner: YangModule): void => {
       for (const keyword of singletonChildren[statement.keyword] ?? []) {
@@ -279,7 +302,13 @@ export function compileYangModules(moduleSet: YangModuleSet, options: YangCompil
           }
         }
       }
-      statement.children.forEach(child => visit(child, owner));
+      if (statement.keyword === "metadata") validateMetadata(statement, root);
+      statement.children.forEach(child => {
+        if (child.keyword === "metadata" && !METADATA_PARENTS.has(statement.keyword)) {
+          report("invalid-metadata", `Statement 'metadata' is not allowed under '${statement.keyword}'`, root, child);
+        }
+        visit(child, owner);
+      });
     };
     visit(root, root);
   };
