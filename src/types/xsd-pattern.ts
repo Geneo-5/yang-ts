@@ -5,6 +5,29 @@
  * is compiled only when the engine can prove the two interpretations agree;
  * anything else must stay pending rather than be validated with the wrong
  * semantics ("unknown is never valid").
+ *
+ * The translator (`translateXsdPattern`) walks the pattern and emits a
+ * JavaScript regex source that is semantically identical:
+ * - `\d` → `\p{Nd}` (Unicode decimal digits), `\D` → `[^\p{Nd}]`;
+ * - `\s` → `[\x20\x09\x0A\x0D]` (XML whitespace), `\S` → its complement;
+ * - `\p{…}` / `\P{…}` → `\p{…}` / `[^\p{…}]` (property names are passed
+ *   through and validated by the RegExp constructor);
+ * - `^` and `$` outside a character class are ordinary characters in XML
+ *   Schema, so they are escaped (`\^`, `\$`) instead of acting as anchors;
+ * - the regex is compiled with the `u` flag, so astral characters and
+ *   `\p{…}` are handled as single code points.
+ *
+ * Patterns that cannot be proven equivalent stay pending:
+ * - `\w`, `\i`, `\c`, `\C`, and any escape whose JavaScript meaning differs
+ *   from the XSD "backslash + character = character" rule (`\n \t \r \f \v
+ *   \b \a \e \0 \x \u \c`), backreferences `\1…\9`, `(?`-prefixed groups,
+ *   character-class subtraction `[a-[b]]`, `[]`/`[^]` forms, and `\D`,
+ *   `\S` or `\P{…}` inside a character class (their complements are not
+ *   valid class items).
+ * Untrusted patterns also stay pending when they are oversized or carry
+ * classic exponential-backtracking shapes (a quantifier over a group whose
+ * last atom is itself unboundedly quantified), so module-supplied regexes
+ * cannot stall the evaluator (ReDoS).
  */
 
 const xsdPatternCache = new Map<string, RegExp | undefined>();
@@ -17,17 +40,22 @@ const MAX_QUANTIFIER_BOUND = 999;
 
 /**
  * Compile an XML Schema pattern to an anchored JavaScript regex over the
- * proven-safe subset, or return `undefined` when the pattern stays pending.
- * The syntax elements that diverge (and are therefore rejected here):
- * - `\\d \\D \\w \\W \\s \\S \\p \\P \\i \\c` — XSD character classes are
- *   Unicode-wide (`\\d` = Nd, `\\s` = XML whitespace), while JavaScript
- *   compiles them ASCII-wide or as literal letters;
- * - `^` and `$` outside a character class — anchors in JavaScript, ordinary
- *   characters in XML Schema;
- * - backreferences `\\1…\\9` and `(?`-prefixed groups — accepted or rejected
+ * proven-equivalent subset, or return `undefined` when the pattern stays
+ * pending. The syntax elements that diverge (and are therefore rejected
+ * here):
+ * - `\d \D \s \S \p \P` — translated to their Unicode-wide equivalents;
+ * - `\w`, `\i`, `\c`, `\C` — not defined by XML Schema, or defined
+ *   differently (XML name start/char);
+ * - `\n \t \r \f \v \b \a \e \0 \x \u \c` — JavaScript interprets these as
+ *   control characters or escapes, XML Schema treats them as the literal
+ *   character;
+ * - backreferences `\1…\9` and `(?`-prefixed groups — accepted or rejected
  *   differently, or regex-injection risk in JavaScript;
  * - character-class subtraction `[a-[b]]` and `[]`/`[^]` forms, which XML
- *   Schema treats differently from JavaScript.
+ *   Schema treats differently from JavaScript;
+ * - `\D`, `\S` and `\P{…}` inside a character class — complements are not
+ *   valid class items;
+ * - out-of-class `^` and `$` are translated to literals (`\^`, `\$`).
  * Untrusted patterns also stay pending when they are oversized or carry
  * classic exponential-backtracking shapes (a quantifier over a group whose
  * last atom is itself unboundedly quantified), so module-supplied regexes
@@ -39,11 +67,91 @@ export function compileXsdPattern(pattern: string): RegExp | undefined {
   if (xsdPatternCache.size >= 2048) xsdPatternCache.clear();
   if (xsdPatternCache.has(pattern)) return xsdPatternCache.get(pattern);
   let compiled: RegExp | undefined;
-  if (pattern.length <= MAX_PATTERN_LENGTH && !oversizedQuantifierBound(pattern) && !hasUnboundedNestedQuantifier(pattern) && !usesDivergentConstruct(pattern)) {
-    try { compiled = new RegExp(`^(?:${pattern})$`); } catch { compiled = undefined; }
+  if (pattern.length <= MAX_PATTERN_LENGTH && !oversizedQuantifierBound(pattern) && !hasUnboundedNestedQuantifier(pattern)) {
+    const translated = translateXsdPattern(pattern);
+    if (translated !== undefined) {
+      try { compiled = new RegExp(`^(?:${translated})$`, "u"); } catch { compiled = undefined; }
+    }
   }
   xsdPatternCache.set(pattern, compiled);
   return compiled;
+}
+
+/**
+ * Translate an XML Schema pattern to an equivalent JavaScript regex source,
+ * or return `undefined` when the pattern uses a construct that cannot be
+ * proven equivalent. The output is anchored by the caller.
+ */
+function translateXsdPattern(pattern: string): string | undefined {
+  let out = "";
+  let index = 0;
+  let inClass = false;
+  while (index < pattern.length) {
+    const char = pattern[index]!;
+    if (char === "\\") {
+      const next = pattern[index + 1];
+      if (next === undefined) return undefined; // trailing backslash
+      if (next === "p" || next === "P") {
+        // \p{…} / \P{…}: pass the property name through; the RegExp
+        // constructor validates it (and the u flag makes it legal).
+        const closing = pattern.indexOf("}", index);
+        if (closing < 0) return undefined;
+        const body = pattern.slice(index + 3, closing);
+        if (!/^[A-Za-z][A-Za-z0-9_]*(?:-[A-Za-z0-9_]+)*$/.test(body)) return undefined;
+        if (inClass && next === "P") return undefined; // complement is not a class item
+        out += next === "p" ? `\\p{${body}}` : `[^\\p{${body}}]`;
+        index = closing + 1;
+        continue;
+      }
+      if (next === "d") {
+        out += "\\p{Nd}";
+        index += 2;
+        continue;
+      }
+      if (next === "D") {
+        if (inClass) return undefined; // complement is not a class item
+        out += "[^\\p{Nd}]";
+        index += 2;
+        continue;
+      }
+      if (next === "s") {
+        if (inClass) return undefined; // XML whitespace is not a class item
+        out += "[\\x20\\x09\\x0A\\x0D]";
+        index += 2;
+        continue;
+      }
+      if (next === "S") {
+        if (inClass) return undefined; // complement is not a class item
+        out += "[^\\x20\\x09\\x0A\\x0D]";
+        index += 2;
+        continue;
+      }
+      if (/[1-9]/.test(next)) return undefined; // backreference
+      // Escapes whose JavaScript meaning differs from the XSD
+      // "backslash + character = character" rule, and escapes XML Schema
+      // does not define at all.
+      if ("ntrfvabec0xuwiW".includes(next)) return undefined;
+      // Any other escape is the character itself in both grammars.
+      out += `\\${next}`;
+      index += 2;
+      continue;
+    }
+    if (char === "^" && !inClass) { out += "\\^"; index++; continue; }
+    if (char === "$" && !inClass) { out += "\\$"; index++; continue; }
+    if (char === "(" && !inClass && pattern[index + 1] === "?") return undefined; // lookaround
+    if (char === "[" && !inClass) {
+      // Empty class [] or negated empty class [^] are rejected outright.
+      if (pattern[index + 1] === "]" || (pattern[index + 1] === "^" && pattern[index + 2] === "]")) return undefined;
+      inClass = true; out += "["; index++; continue;
+    }
+    if (char === "[" && inClass && pattern[index + 1] === "]") return undefined; // empty class
+    if (char === "-" && inClass && pattern[index + 1] === "[") return undefined; // subtraction
+    if (char === "]" && inClass) { inClass = false; out += "]"; index++; continue; }
+    out += char;
+    index++;
+  }
+  if (inClass) return undefined; // unterminated class
+  return out;
 }
 
 /** True when a `{n,m}` quantifier bound reaches the pending threshold. */
@@ -82,7 +190,14 @@ function hasUnboundedNestedQuantifier(pattern: string): boolean {
   let index = 0;
   while (index < pattern.length) {
     const char = pattern[index]!;
-    if (char === "\\") { index += 2; continue; }
+    if (char === "\\") {
+      // Skip a \p{...} escape whole: the braces inside are not quantifiers.
+      if (pattern[index + 1] === "p" || pattern[index + 1] === "P") {
+        const closing = pattern.indexOf("}", index);
+        if (closing >= 0) { index = closing + 1; continue; }
+      }
+      index += 2; continue;
+    }
     if (char === "[") {
       // A class is one atom of its group.
       startAtom();
@@ -143,32 +258,4 @@ function unboundedBrace(pattern: string, open: number, closing: number): boolean
   if (closing < 0) return true;
   const body = pattern.slice(open + 1, closing);
   return !/^\d+\s*$/.test(body) && !/^\d+\s*,\s*\d+\s*$/.test(body);
-}
-
-/** Map of escape letters where XML Schema and JavaScript regexes disagree. */
-const DIVERGENT_ESCAPES = new Set("dDwWsSpPiIcC".split(""));
-
-function usesDivergentConstruct(pattern: string): boolean {
-  let inside = false;
-  for (let index = 0; index < pattern.length; index++) {
-    const character = pattern[index]!;
-    if (character === "\\") {
-      const next = pattern[index + 1] ?? "";
-      index++;
-      if (next === "") return true; // trailing backslash: never anchored-sanely
-      if (!inside && /[1-9]/.test(next)) return true; // backreference
-      if (DIVERGENT_ESCAPES.has(next)) return true;
-      continue;
-    }
-    if (!inside) {
-      if (character === "^" || character === "$") return true;
-      if (character === "(" && pattern[index + 1] === "?") return true;
-      if (character === "[") inside = true;
-      continue;
-    }
-    if (character === "[" && pattern[index + 1] === "]") return true; // "[...[]" form
-    if (character === "-" && pattern[index + 1] === "[") return true; // subtraction
-    if (character === "]") inside = false;
-  }
-  return false;
 }

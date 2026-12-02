@@ -187,15 +187,16 @@ describe("stage 7 P0 correctness regressions", () => {
           type string { pattern "bad" { modifier invert-match; } }
         }
         leaf digits {
-          // XSD \\d is Unicode-wide and JS \\d is ASCII-only; the engine cannot
-          // know the instance charset, so evaluation must stay indeterminate.
+          // The XSD translator maps \\d to the Unicode decimal-digit class,
+          // so this now validates (Arabic-Indic digits included).
           type string { pattern "[\\\\d]{3}"; }
         }
         leaf unicode-class {
+          // The XSD translator maps \\p{Lu} to the Unicode uppercase-letter class.
           type string { pattern "\\\\p{Lu}+"; }
         }
         leaf anchored {
-          // ^/$ are anchors in JS but ordinary characters in XSD.
+          // ^/$ are ordinary characters in XSD, so this now validates.
           type string { pattern "^ab$"; }
         }
       }
@@ -211,11 +212,19 @@ describe("stage 7 P0 correctness regressions", () => {
     expect(inverted.errors).toEqual([]);
     expect(inverted.status).toBe("valid");
 
-    for (const name of ["digits", "unicode-class", "anchored"]) {
-      const result = validateFormValue(field(name), name === "digits" ? "42" : "abc");
-      expect(result.status, `${name} must stay unjudged, not silently validated`).toBe("indeterminate");
-      expect(result.pending.some(item => item.kind === "unsupported")).toBe(true);
-    }
+    // The translated patterns now validate: digits accepts Unicode decimal
+    // digits, unicode-class accepts uppercase letters, anchored accepts the
+    // literal ^ab$ spelling.
+    const digits = validateFormValue(field("digits"), "١٢٣");
+    expect(digits.status).toBe("valid");
+    const unicodeClass = validateFormValue(field("unicode-class"), "ABC");
+    expect(unicodeClass.status).toBe("valid");
+    const anchored = validateFormValue(field("anchored"), "^ab$");
+    expect(anchored.status).toBe("valid");
+    // Non-matching values are rejected, not silently accepted.
+    expect(validateFormValue(field("digits"), "abc").status).toBe("invalid");
+    expect(validateFormValue(field("unicode-class"), "abc").status).toBe("invalid");
+    expect(validateFormValue(field("anchored"), "ab").status).toBe("invalid");
   });
 
   it("enforces ModuleSetBudget.maxDepth on import and include chains", async () => {
