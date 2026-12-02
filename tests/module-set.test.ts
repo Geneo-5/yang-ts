@@ -38,7 +38,7 @@ describe("YANG module dependency resolution", () => {
       "standard/iana/iana-if-type@2023-01-26.yang",
     ];
     const sources = paths.map(fixture);
-    const roots = sources.map(parseYang);
+    const roots = sources.map(source => parseYang(source));
     const byName = new Map(roots.map(module => [module.argument, module]));
     const result = await resolveModuleSet(roots, { async loadModule(name) { return byName.get(name); } });
     expect(result.modules.map(module => module.argument)).toEqual([

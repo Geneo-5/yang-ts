@@ -15,7 +15,7 @@ npm run next-static:e2e
 npm run next-static:e2e:basepath
 ```
 
-Running `npm test` works on a clean checkout: a `pretest` hook builds `dist/` first. `tests/real-browser.test.ts` additionally needs `npx playwright install chromium` (dev-time only) and announces its own skip when it is absent.
+Before any commit or push, every check in `.github/workflows/ci.yml` must pass — the rule lives in `AGENTS.md`. Running `npm test` works on a clean checkout: a `pretest` hook builds `dist/` first. `tests/real-browser.test.ts` additionally needs `npx playwright install chromium` (dev-time only) and announces its own skip when it is absent.
 
 Coverage as of 2026-11-26: parser, module resolver, compiler, serialization + precompile CLI, type boundaries/canonical forms, XPath adapter and function library, accessible trees, constraints, data-tree validation, candidates, cross-references, the RESTCONF loader/client/JSON adapter, React hooks and worker, browser-readiness audit, and a real HTTP mock RESTCONF server all have test files. The mock server is exercised over ephemeral localhost ports in `tests/mock-restconf-server.test.ts` for CRUD, YANG Library and YANG source discovery, ETags, typed errors and CORS. The Next.js 16.4.6 static export is built and audited by `scripts/check-next-static.mjs`; `scripts/next-static-e2e.mjs` drives schema discovery, invalid-value rejection, PATCH persistence and RPC invocation in Chromium at the root and under `/yang-console`. `.github/workflows/ci.yml` runs both configurations. Statement-legality breadth and real-server URL shapes remain uncovered.
 

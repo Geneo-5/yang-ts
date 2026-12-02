@@ -56,7 +56,7 @@ const EXT = `submodule ext {
 }`;
 
 async function compile(texts: string[]) {
-  const set = await resolveModuleSet(texts.map(parseYang), { async loadModule() { return undefined; } });
+  const set = await resolveModuleSet(texts.map(source => parseYang(source)), { async loadModule() { return undefined; } });
   const schema = compileYangModules(set);
   expect(schema.diagnostics).toEqual([]);
   return schema;

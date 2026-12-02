@@ -53,7 +53,7 @@ describe("yanglint differential oracle (development-only)", () => {
     }
     const fixtures = await findFixtures(fixturesDir);
     expect(fixtures.length).toBeGreaterThan(0);
-    const verdicts: { file: string; yanglintOk: boolean; engineOk: boolean; engineError?: string }[] = [];
+    const verdicts: { file: string; yanglintOk: boolean; engineOk: boolean; engineError: string | undefined }[] = [];
     for (const file of fixtures) {
       const source = await readFile(file, "utf8");
       const { ok } = await runYanglint(file);

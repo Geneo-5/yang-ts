@@ -421,7 +421,7 @@ describe("Stage 7 P1 – form restrictions descriptor and cross references", () 
 
 describe("Stage 7 P1 – evaluateCandidates", () => {
   const moduleSet = async (...sources: string[]) => compileYangModules(
-    await resolveModuleSet(sources.map(parseYang), { async loadModule() { return undefined; } }));
+    await resolveModuleSet(sources.map(source => parseYang(source)), { async loadModule() { return undefined; } }));
 
   it("locates targets under choice/case segments and augmented (foreign) namespaces", async () => {
     const schema = await moduleSet(
@@ -510,9 +510,9 @@ describe("Stage 7 P1 – evaluateCandidates", () => {
 
 describe("Stage 7 P1 – refine, uses augment and symbol scoping (RFC 7950 §7.13, §6.2.1)", () => {
   const moduleSet = async (...sources: string[]) => compileYangModules(
-    await resolveModuleSet(sources.map(parseYang), { async loadModule() { return undefined; } }));
+    await resolveModuleSet(sources.map(source => parseYang(source)), { async loadModule() { return undefined; } }));
   const moduleSetWithSubmodules = async (submodules: readonly string[], ...sources: string[]) => compileYangModules(
-    await resolveModuleSet(sources.map(parseYang), {
+    await resolveModuleSet(sources.map(source => parseYang(source)), {
       async loadModule() { return undefined; },
       async loadSubmodule() { return parseYang(submodules[0] ?? ""); },
     }));
