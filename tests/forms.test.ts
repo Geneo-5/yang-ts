@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { createFormModel, parseYang, validateFormValue } from "../src/index.js";
+import { compileYangModules, createFormModel, parseYang, resolveModuleSet, validateFormValue } from "../src/index.js";
 
 const oven = parseYang(readFileSync(fileURLToPath(new URL("./fixtures/yang/sysrepo/oven.yang", import.meta.url)), "utf8"));
 const model = createFormModel(oven);
@@ -153,6 +153,26 @@ describe("form helper", () => {
     expect(validateFormValue(field, "AQI=")).toMatchObject({ status: "invalid", errors: [{ code: "constraint.length" }] });
     expect(validateFormValue(field, "AB==")).toMatchObject({ status: "invalid", errors: [{ code: "type.binary.base64" }] });
     expect(validateFormValue(field, "not base64")).toMatchObject({ status: "invalid", errors: [{ code: "type.binary.base64" }] });
+  });
+
+  it("drops enum options whose if-feature is disabled from the form field", async () => {
+    const module = parseYang(`module gated {
+      namespace "urn:gated"; prefix g;
+      feature advanced;
+      container conf {
+        leaf mode {
+          type enumeration {
+            enum manual;
+            enum turbo { if-feature advanced; }
+          }
+        }
+      }
+    }`);
+    const moduleSet = await resolveModuleSet([module], { async loadModule() { return undefined; } });
+    const schema = compileYangModules(moduleSet, { enabledFeatures: new Set() });
+    const model = createFormModel(schema);
+    const field = model.fields.find(item => item.path === "/conf/mode")!;
+    expect(field.options.map(option => option.value)).toEqual(["manual"]);
   });
 
   it("resolves imported typedefs only when their dependency module is supplied", () => {
