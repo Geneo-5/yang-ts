@@ -5971,6 +5971,29 @@ var YangEngine = (() => {
     xsdPatternCache.set(pattern, compiled);
     return compiled;
   }
+  function findClassClosing(pattern, from) {
+    let i = from;
+    while (i < pattern.length) {
+      if (pattern[i] === "\\") {
+        i += 2;
+        continue;
+      }
+      if (pattern[i] === "]") return i;
+      i++;
+    }
+    return -1;
+  }
+  function translateWholeClass(body) {
+    if (body === "\\D") return "[^\\p{Nd}]";
+    if (body === "\\S") return "[^\\x20\\x09\\x0A\\x0D]";
+    if (body === "\\s") return "[\\x20\\x09\\x0A\\x0D]";
+    if (body.startsWith("\\P{") && body.endsWith("}")) {
+      const prop = body.slice(3, -1);
+      if (!/^[A-Za-z][A-Za-z0-9_]*(?:-[A-Za-z0-9_]+)*$/.test(prop)) return void 0;
+      return `[^\\p{${prop}}]`;
+    }
+    return void 0;
+  }
   function translateXsdPattern(pattern) {
     let out = "";
     let index = 0;
@@ -6032,6 +6055,14 @@ var YangEngine = (() => {
       if (char === "(" && !inClass && pattern[index + 1] === "?") return void 0;
       if (char === "[" && !inClass) {
         if (pattern[index + 1] === "]" || pattern[index + 1] === "^" && pattern[index + 2] === "]") return void 0;
+        const closing = findClassClosing(pattern, index + 1);
+        if (closing < 0) return void 0;
+        const wholeClass = translateWholeClass(pattern.slice(index + 1, closing));
+        if (wholeClass !== void 0) {
+          out += wholeClass;
+          index = closing + 1;
+          continue;
+        }
         inClass = true;
         out += "[";
         index++;

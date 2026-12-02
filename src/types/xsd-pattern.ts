@@ -21,9 +21,12 @@
  * - `\w`, `\i`, `\c`, `\C`, and any escape whose JavaScript meaning differs
  *   from the XSD "backslash + character = character" rule (`\n \t \r \f \v
  *   \b \a \e \0 \x \u \c`), backreferences `\1…\9`, `(?`-prefixed groups,
- *   character-class subtraction `[a-[b]]`, `[]`/`[^]` forms, and `\D`,
- *   `\S` or `\P{…}` inside a character class (their complements are not
- *   valid class items).
+ *   character-class subtraction `[a-[b]]` and `[]`/`[^]` forms, which XML
+ *   Schema treats differently from JavaScript;
+ * - `\D`, `\S` or `\P{…}` inside a character class are translated as a
+ *   whole class (`[\D]` → `[^\p{Nd}]`, `[\S]` → `[^\x20\x09\x0A\x0D]`,
+ *   `[\P{…}]` → `[^\p{…}]`), because a complement is not a valid class
+ *   item. A mixed class (`[\Dabc]`, `[\S\w]`) stays pending.
  * Untrusted patterns also stay pending when they are oversized or carry
  * classic exponential-backtracking shapes (a quantifier over a group whose
  * last atom is itself unboundedly quantified), so module-supplied regexes
@@ -53,8 +56,9 @@ const MAX_QUANTIFIER_BOUND = 999;
  *   differently, or regex-injection risk in JavaScript;
  * - character-class subtraction `[a-[b]]` and `[]`/`[^]` forms, which XML
  *   Schema treats differently from JavaScript;
- * - `\D`, `\S` and `\P{…}` inside a character class — complements are not
- *   valid class items;
+ * - a mixed class containing `\D`, `\S` or `\P{…}` (e.g. `[\Dabc]`) —
+ *   the complement is not a valid class item, so the class is not emitted;
+ *   a class holding exactly one complement escape is translated whole.
  * - out-of-class `^` and `$` are translated to literals (`\^`, `\$`).
  * Untrusted patterns also stay pending when they are oversized or carry
  * classic exponential-backtracking shapes (a quantifier over a group whose
@@ -75,6 +79,37 @@ export function compileXsdPattern(pattern: string): RegExp | undefined {
   }
   xsdPatternCache.set(pattern, compiled);
   return compiled;
+}
+
+/**
+ * Index of the `]` that closes the class opened at `open`, or -1 when the
+ * class is unterminated. Backslash escapes inside the class are skipped.
+ */
+function findClassClosing(pattern: string, from: number): number {
+  let i = from;
+  while (i < pattern.length) {
+    if (pattern[i] === "\\") { i += 2; continue; }
+    if (pattern[i] === "]") return i;
+    i++;
+  }
+  return -1;
+}
+
+/**
+ * Translate a character-class body that is exactly one complement/whitespace
+ * escape into a whole-class regex source. Returns `undefined` for any other
+ * body, which falls through to the per-character path.
+ */
+function translateWholeClass(body: string): string | undefined {
+  if (body === "\\D") return "[^\\p{Nd}]";
+  if (body === "\\S") return "[^\\x20\\x09\\x0A\\x0D]";
+  if (body === "\\s") return "[\\x20\\x09\\x0A\\x0D]";
+  if (body.startsWith("\\P{") && body.endsWith("}")) {
+    const prop = body.slice(3, -1);
+    if (!/^[A-Za-z][A-Za-z0-9_]*(?:-[A-Za-z0-9_]+)*$/.test(prop)) return undefined;
+    return `[^\\p{${prop}}]`;
+  }
+  return undefined;
 }
 
 /**
@@ -142,6 +177,16 @@ function translateXsdPattern(pattern: string): string | undefined {
     if (char === "[" && !inClass) {
       // Empty class [] or negated empty class [^] are rejected outright.
       if (pattern[index + 1] === "]" || (pattern[index + 1] === "^" && pattern[index + 2] === "]")) return undefined;
+      // A class whose body is exactly one complement/whitespace escape is
+      // translated whole: the complement is not a valid class item.
+      const closing = findClassClosing(pattern, index + 1);
+      if (closing < 0) return undefined;
+      const wholeClass = translateWholeClass(pattern.slice(index + 1, closing));
+      if (wholeClass !== undefined) {
+        out += wholeClass;
+        index = closing + 1;
+        continue;
+      }
       inClass = true; out += "["; index++; continue;
     }
     if (char === "[" && inClass && pattern[index + 1] === "]") return undefined; // empty class

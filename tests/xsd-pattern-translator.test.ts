@@ -125,10 +125,36 @@ describe("XSD pattern translator (Stage 7b P2)", () => {
     }
   });
 
-  it("keeps complement escapes inside a character class pending", () => {
-    expect(compileXsdPattern("[\\D]")).toBeUndefined();
-    expect(compileXsdPattern("[\\S]")).toBeUndefined();
-    expect(compileXsdPattern("[\\P{Lu}]")).toBeUndefined();
+  it("translates complement escapes inside a character class", () => {
+    const notDigit = compileXsdPattern("[\\D]{2}");
+    expect(notDigit).toBeInstanceOf(RegExp);
+    expect(notDigit!.test("ab")).toBe(true);
+    expect(notDigit!.test("1a")).toBe(false);
+    expect(notDigit!.test("١٢")).toBe(false); // Arabic-Indic digits are Nd
+
+    const notSpace = compileXsdPattern("[\\S]{2}");
+    expect(notSpace).toBeInstanceOf(RegExp);
+    expect(notSpace!.test("ab")).toBe(true);
+    expect(notSpace!.test("a ")).toBe(false);
+    expect(notSpace!.test("\t")).toBe(false);
+
+    const notUpper = compileXsdPattern("[\\P{Lu}]{2}");
+    expect(notUpper).toBeInstanceOf(RegExp);
+    expect(notUpper!.test("ab")).toBe(true);
+    expect(notUpper!.test("AB")).toBe(false);
+  });
+
+  it("translates XML whitespace inside a character class", () => {
+    const whitespace = compileXsdPattern("[\\s]{2}");
+    expect(whitespace).toBeInstanceOf(RegExp);
+    expect(whitespace!.test("  ")).toBe(true);
+    expect(whitespace!.test("\t\n")).toBe(true);
+    expect(whitespace!.test("a ")).toBe(false);
+  });
+
+  it("keeps mixed complement classes pending", () => {
+    expect(compileXsdPattern("[\\Dabc]")).toBeUndefined();
+    expect(compileXsdPattern("[\\S\\w]")).toBeUndefined();
   });
 
   it("keeps ReDoS-shaped patterns pending", () => {
