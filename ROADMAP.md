@@ -77,7 +77,7 @@ Open defects:
 - [x] Compiled-expression caches are schema-scoped (`WeakMap<CompiledYangSchema, …>`) and the pattern text cache is bounded (cleared past 2048 entries), regression-tested by the cross-schema collision case in `tests/module-budgets.test.ts` (2026-11-26).
 - [x] `qualifyYangXPathNodeTests` has a seeded differential/fuzz corpus (`tests/differential.test.ts`, 2026-11-26): pure-prefix-insertion invariant, bare-vs-prefixed spelling agreement over 300 generated expressions, curated tricky tokens, mutation-tested; see the Stage 7 P2 item.
 - [x] `deref()` follows instance-identifier values using the prefixes in scope on the referencing element; invalid, unresolved or ambiguous paths and non-reference arguments return an empty node-set per RFC 7950 §10.3.1 (2026-11-26, `tests/accessible-tree.test.ts`, red first).
-- [ ] Metadata annotations remain unsupported (see `CONFORMANCE.md`).
+- [x] Metadata annotations — closed 2026-11-26, `tests/metadata-validation.test.ts` (red first): the compiler validates RFC 7952 `metadata` statements — allowed only in data nodes (leaf, leaf-list, container, list, choice, case, anydata, anyxml) and operations (rpc, action, notification); substatements restricted to `when`, `must`, `if-feature`, `revision`, `description`, `reference`, `must-supported`, `must-not-supported`; each takes exactly one string argument and no children; `revision` must be a YYYY-MM-DD date. Violations report `invalid-metadata`. Metadata is validated but not compiled into the schema — it stays a source-linked statement.
 
 ## Stage 5 — Validation and conditional UI introspection (partial)
 
