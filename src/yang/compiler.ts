@@ -232,6 +232,16 @@ export function compileYangModules(moduleSet: YangModuleSet, options: YangCompil
     notification: ["status", "description", "reference"],
     enum: ["value", "status", "description", "reference"], bit: ["position", "status", "description", "reference"],
     augment: ["when", "status", "description", "reference"],
+    anydata: ["when", "config", "mandatory", "status", "description", "reference"],
+    anyxml: ["when", "config", "mandatory", "status", "description", "reference"],
+    grouping: ["status", "description", "reference"],
+    feature: ["status", "description", "reference"],
+    identity: ["status", "description", "reference"],
+    extension: ["argument", "status", "description", "reference"],
+    deviation: ["description", "reference"],
+    uses: ["when", "status", "description", "reference"],
+    refine: ["presence", "config", "mandatory", "min-elements", "max-elements", "description", "reference"],
+    when: ["description", "reference"],
   };
   /**
    * Is `endpoint` a lexical bound for `builtinType` (RFC 7950 §9.2.4 range,

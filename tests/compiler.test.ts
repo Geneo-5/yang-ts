@@ -251,6 +251,117 @@ describe("semantic compilation foundation", () => {
     ]));
   });
 
+  it("singletons anydata and anyxml status/config/mandatory/description/reference", async () => {
+    const module = parseYang(`module anydata-singletons {
+      yang-version 1.1;
+      namespace "urn:anydata-singletons"; prefix a;
+      container c {
+        anydata a1 {
+          config true; config false;
+          mandatory true; mandatory false;
+          status current; status obsolete;
+          description "one"; description "two";
+          reference "one"; reference "two";
+        }
+        anyxml a2 {
+          config true; config false;
+          mandatory true; mandatory false;
+          status current; status obsolete;
+          description "one"; description "two";
+          reference "one"; reference "two";
+        }
+      }
+    }`);
+    const moduleSet = await resolveModuleSet([module], { async loadModule() { return undefined; } });
+    const schema = compileYangModules(moduleSet);
+    const cardinality = schema.diagnostics.filter(diagnostic => diagnostic.code === "invalid-statement-cardinality");
+    const messages = cardinality.map(diagnostic => diagnostic.message);
+    for (const keyword of ["config", "mandatory", "status", "description", "reference"]) {
+      expect(messages).toContain(`Statement '${keyword}' may appear at most once under 'anydata'`);
+      expect(messages).toContain(`Statement '${keyword}' may appear at most once under 'anyxml'`);
+    }
+  });
+
+  it("singletons grouping/feature/identity/extension/deviation/uses/refine/when", async () => {
+    const module = parseYang(`module singletons {
+      yang-version 1.1;
+      namespace "urn:singletons"; prefix s;
+      grouping g {
+        status current; status obsolete;
+        description "one"; description "two";
+        reference "one"; reference "two";
+        leaf l { type string; }
+      }
+      feature f {
+        status current; status obsolete;
+        description "one"; description "two";
+        reference "one"; reference "two";
+      }
+      identity i {
+        status current; status obsolete;
+        description "one"; description "two";
+        reference "one"; reference "two";
+      }
+      extension e {
+        argument a; argument b;
+        status current; status obsolete;
+        description "one"; description "two";
+        reference "one"; reference "two";
+      }
+      deviation /s:g {
+        description "one"; description "two";
+        reference "one"; reference "two";
+        deviate not-supported;
+      }
+      container c {
+        leaf w {
+          type string;
+          when ". != ''" {
+            description "one"; description "two";
+            reference "one"; reference "two";
+          }
+        }
+        uses g {
+          when ". != ''"; when ". != 'x'";
+          status current; status obsolete;
+          description "one"; description "two";
+          reference "one"; reference "two";
+          refine /s:g/s:l {
+            presence true; presence false;
+            config true; config false;
+            mandatory true; mandatory false;
+            min-elements 1; min-elements 2;
+            max-elements 5; max-elements 6;
+            description "one"; description "two";
+            reference "one"; reference "two";
+          }
+        }
+      }
+    }`);
+    const moduleSet = await resolveModuleSet([module], { async loadModule() { return undefined; } });
+    const schema = compileYangModules(moduleSet);
+    const cardinality = schema.diagnostics.filter(diagnostic => diagnostic.code === "invalid-statement-cardinality");
+    const messages = cardinality.map(diagnostic => diagnostic.message);
+    for (const keyword of ["status", "description", "reference"]) {
+      expect(messages).toContain(`Statement '${keyword}' may appear at most once under 'grouping'`);
+      expect(messages).toContain(`Statement '${keyword}' may appear at most once under 'feature'`);
+      expect(messages).toContain(`Statement '${keyword}' may appear at most once under 'identity'`);
+      expect(messages).toContain(`Statement '${keyword}' may appear at most once under 'extension'`);
+      expect(messages).toContain(`Statement '${keyword}' may appear at most once under 'uses'`);
+    }
+    // deviation allows only description/reference (no status).
+    for (const keyword of ["description", "reference"]) {
+      expect(messages).toContain(`Statement '${keyword}' may appear at most once under 'deviation'`);
+    }
+    expect(messages).toContain("Statement 'argument' may appear at most once under 'extension'");
+    expect(messages).toContain("Statement 'when' may appear at most once under 'uses'");
+    expect(messages).toContain("Statement 'description' may appear at most once under 'when'");
+    expect(messages).toContain("Statement 'reference' may appear at most once under 'when'");
+    for (const keyword of ["presence", "config", "mandatory", "min-elements", "max-elements", "description", "reference"]) {
+      expect(messages).toContain(`Statement '${keyword}' may appear at most once under 'refine'`);
+    }
+  });
+
   it("validates list keys against effective children introduced by uses", async () => {
     const module = parseYang(`module keyed {
       yang-version 1.1;
