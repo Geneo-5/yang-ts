@@ -155,6 +155,16 @@ function revLocation(value: unknown, where: string): SourceLocation {
   return { offset: raw.offset, line: raw.line, column: raw.column };
 }
 
+/** Rebuild a metadata map (substatement keyword -> statements) from its JSON form. */
+function metadataOf(value: unknown, where: string): Record<string, YangStatement[]> {
+  const raw = asPlainObject(value, where);
+  const metadata: Record<string, YangStatement[]> = {};
+  for (const key of Object.keys(raw)) {
+    metadata[key] = statementArrayOf(raw[key], `${where}.${key}`);
+  }
+  return metadata;
+}
+
 function revStatement(value: unknown, where: string): YangStatement {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     return fail(`${where}: expected a statement object, got ${describeValue(value)}`);
@@ -216,6 +226,7 @@ function revNode(value: unknown, where: string): CompiledSchemaNode {
       return properties;
     })(),
     deviations: statementArrayOf(raw.deviations, `${where}.deviations`),
+    ...(raw.metadata !== undefined ? { metadata: metadataOf(raw.metadata, `${where}.metadata`) } : {}),
     source: revStatement(raw.source, `${where}.source`),
     children: (() => {
       if (!Array.isArray(raw.children)) return fail(`${where}: children must be an array`);
@@ -260,6 +271,7 @@ function revOperation(value: unknown, where: string): CompiledOperation {
       };
     }),
     source: revStatement(raw.source, `${where}.source`),
+    ...(raw.metadata !== undefined ? { metadata: metadataOf(raw.metadata, `${where}.metadata`) } : {}),
     data: revNodeArray(raw.data, `${where}.data`),
     input: revNodeArray(raw.input, `${where}.input`),
     output: revNodeArray(raw.output, `${where}.output`),

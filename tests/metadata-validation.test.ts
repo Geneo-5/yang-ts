@@ -128,3 +128,50 @@ describe("metadata validation (RFC 7952)", () => {
     expect(schema.diagnostics.some(item => item.code === "invalid-metadata" && item.message.includes("YYYY-MM-DD"))).toBe(true);
   });
 });
+
+describe("metadata compilation (RFC 7952)", () => {
+  it("compiles metadata into the schema and round-trips it through serialization", async () => {
+    const { serializeCompiledSchema, deserializeCompiledSchema } = await import("../src/yang/serialization.js");
+    const schema = await compile(`module meta {
+      namespace "urn:meta"; prefix m;
+      container device {
+        leaf name {
+          type string;
+          metadata {
+            description "a device name";
+            revision "2026-11-26";
+            reference "https://example.org/device";
+          }
+        }
+      }
+      rpc get-device {
+        input {
+          leaf name { type string; }
+        }
+        metadata {
+          description "fetch the device";
+          revision "2026-11-26";
+        }
+      }
+    }`);
+    expect(schema.diagnostics.filter(item => item.code === "invalid-metadata")).toEqual([]);
+
+    const container = schema.roots.find(root => root.name === "device")!;
+    const name = container.children.find(child => child.name === "name")!;
+    expect(name.metadata?.description?.[0]?.argument).toBe("a device name");
+    expect(name.metadata?.revision?.[0]?.argument).toBe("2026-11-26");
+    expect(name.metadata?.reference?.[0]?.argument).toBe("https://example.org/device");
+
+    const rpc = schema.operations.find(operation => operation.name === "get-device")!;
+    expect(rpc.metadata?.description?.[0]?.argument).toBe("fetch the device");
+    expect(rpc.metadata?.revision?.[0]?.argument).toBe("2026-11-26");
+
+    // Round-trip: the serialized schema carries the metadata back.
+    const revived = deserializeCompiledSchema(JSON.parse(JSON.stringify(serializeCompiledSchema(schema))));
+    const revivedName = revived.roots.find(root => root.name === "device")!.children.find(child => child.name === "name")!;
+    expect(revivedName).toEqual(name);
+    expect(revivedName.metadata?.description?.[0]?.argument).toBe("a device name");
+    const revivedRpc = revived.operations.find(operation => operation.name === "get-device")!;
+    expect(revivedRpc.metadata?.description?.[0]?.argument).toBe("fetch the device");
+  });
+});

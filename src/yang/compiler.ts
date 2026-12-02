@@ -86,6 +86,8 @@ export interface CompiledSchemaNode {
   featureRequirements: readonly { module: string; expression: string }[];
   properties: Record<string, YangStatement[]>;
   deviations: YangStatement[];
+  /** RFC 7952: metadata substatements keyed by substatement keyword (source-linked). */
+  metadata?: Record<string, YangStatement[]>;
   /** RFC 7950 §9.6.4/§9.7.4: enum/bit values whose own `if-feature` is disabled. */
   featureDisabledValues?: readonly string[];
   source: YangStatement;
@@ -99,6 +101,8 @@ export interface CompiledOperation {
   path: string;
   schemaPath: readonly { module: string; name: string }[];
   source: YangStatement;
+  /** RFC 7952: metadata substatements keyed by substatement keyword (source-linked). */
+  metadata?: Record<string, YangStatement[]>;
   data: CompiledSchemaNode[];
   input: CompiledSchemaNode[];
   output: CompiledSchemaNode[];
@@ -141,6 +145,22 @@ export interface YangCompilerOptions {
 }
 
 const DATA_KINDS = new Set<SchemaNodeKind>(["container", "list", "leaf", "leaf-list", "choice", "case", "anydata", "anyxml"]);
+
+/**
+ * RFC 7952: collect the metadata substatements of a statement, keyed by
+ * substatement keyword (source-linked, like `properties`). Returns `undefined`
+ * when the statement carries no metadata statement.
+ */
+function metadataOf(statement: YangStatement): Record<string, YangStatement[]> | undefined {
+  const metadata: Record<string, YangStatement[]> = {};
+  for (const child of childrenOf(statement, "metadata")) {
+    for (const substatement of child.children) {
+      (metadata[substatement.keyword] ??= []).push(substatement);
+    }
+  }
+  return Object.keys(metadata).length ? metadata : undefined;
+}
+
 const revisionOf = (module: YangModule) => childOf(module, "revision")?.argument ?? "";
 const moduleId = (module: YangModule) => `${module.argument}@${revisionOf(module)}`;
 
@@ -669,6 +689,7 @@ export function compileYangModules(moduleSet: YangModuleSet, options: YangCompil
     const typeStatement = childOf(statement, "type");
     const resolvedType = typeStatement ? resolveType(sourceModule, typeStatement, [], groupingStack) : undefined;
     if (typeStatement && !resolvedType?.name) report("unresolved-type", `Type '${typeStatement.argument ?? ""}' could not be resolved`, owner, typeStatement);
+    const metadata = metadataOf(statement);
     const node: CompiledSchemaNode = {
       kind, name, module: instantiatingModule.argument, namespace: childOf(instantiatingModule, "namespace")?.argument ?? "",
       declaredIn: sourceModule.argument ?? "",
@@ -687,6 +708,7 @@ export function compileYangModules(moduleSet: YangModuleSet, options: YangCompil
         (properties[child.keyword] ??= []).push(child);
         return properties;
       }, {}),
+      ...(metadata ? { metadata } : {}),
       deviations: [],
       source: statement, children: [],
     };
@@ -921,9 +943,11 @@ export function compileYangModules(moduleSet: YangModuleSet, options: YangCompil
     const data = statement.keyword === "notification"
       ? dataChildren(statement).flatMap(child => makeNode(child, module, operationPath, false, operationScope, [], [], module, sourceModule))
       : [];
+    const operationMetadata = metadataOf(statement);
     operations.push({
       kind: statement.keyword, name: statement.argument ?? "", module: module.argument, path: operationPath, source: statement,
       schemaPath: [...parentSchemaPath, { module: module.argument, name: statement.argument ?? "" }],
+      ...(operationMetadata ? { metadata: operationMetadata } : {}),
       data,
       input: compileScope(childOf(statement, "input"), "input"), output: compileScope(childOf(statement, "output"), "output"),
     });
