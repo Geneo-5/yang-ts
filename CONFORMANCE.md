@@ -2,7 +2,7 @@
 
 Statuses: **implemented** (regression-tested, RFC-linked, no known defect), **partial** (works for a defined slice, gaps named), **planned** (roadmap item, intentionally absent), **untested** (exists without focused coverage). Every change to a row must tick the covering test or the row regresses to `untested`. A row with a known open defect is **partial**, never **implemented**.
 
-Last updated: 2026-11-26, after the Stage 7b closures, Stage 8 static-export example, RFC 7950 canonical-form/`deref()` review, and namespace-aware instance-identifier validation. The review's regressions live in `tests/stage7-*.test.ts`, `tests/stage7b-*.test.ts`, `tests/module-budgets.test.ts` and `tests/differential.test.ts`; every row below cites its covering test. A row returns to **implemented** only with a covering test — the same rule that downgraded rows during the review applies to upgrades.
+Last updated: 2026-12-02, after the Stage 7b closures, Stage 8 static-export example, RFC 7950 canonical-form/`deref()` review, and namespace-aware instance-identifier validation. The review's regressions live in `tests/stage7-*.test.ts`, `tests/stage7b-*.test.ts`, `tests/module-budgets.test.ts` and `tests/differential.test.ts`; every row below cites its covering test. A row returns to **implemented** only with a covering test — the same rule that downgraded rows during the review applies to upgrades.
 
 ## Parser (RFC 7950 §6)
 
@@ -93,6 +93,7 @@ Last updated: 2026-11-26, after the Stage 7b closures, Stage 8 static-export exa
 - **No built-in transport**: the engine sends RESTCONF requests only through the fetch implementation the host injects (`createRestconfClient({ fetchImpl })`); it never references `fetch` at import time.
 - **Untrusted-module resource limits**: loading budgets (module/submodule counts, source characters, deadline, import depth) plus a schema-node expansion budget for `uses`/grouping fan-out, pending-pattern guards against oversized or ReDoS-shaped regexes, a parser nesting-depth cap of 200, and cooperative `AbortSignal` cancellation in `resolveModuleSet`, `validateDataTree` and `evaluateCandidates`. Compiled XPath expressions live in a schema-scoped `WeakMap` (a reused module name in a second schema compiles its own paths) and the pattern text cache is bounded (cleared past 2048 entries). A single XPath expression cannot be interrupted mid-evaluation: long-running stores need worker isolation (worker + `terminate`), which is the host's responsibility.
 - **Real-browser testing**: `tests/real-browser.test.ts` (since 2026-11-26) loads `examples/standalone.html` in Playwright headless Chromium (dev-only dependency, clear skip when Chromium is absent) and drives `compileYangModules`/`validateDataTree` inside the page with the browser's native `DOMParser`. The Node suites keep `@xmldom/xmldom`.
+- **Differential oracle**: `tests/yanglint-oracle.test.ts` (since 2026-12-02) runs `yanglint` over every fixture in `tests/fixtures/yang/` and asserts the engine's `parseYang` verdict agrees with yanglint's — a development-only check, never a runtime requirement or a browser option; when yanglint is not on PATH the test skips visibly (`ctx.skip`), never silently passes.
 
 ## Migration and versioning policy
 
