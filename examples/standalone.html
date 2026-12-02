@@ -4511,6 +4511,16 @@ var YangEngine = (() => {
     return map;
   }
   var DATA_KINDS = /* @__PURE__ */ new Set(["container", "list", "leaf", "leaf-list", "choice", "case", "anydata", "anyxml"]);
+  function metadataOf(statement) {
+    var _a;
+    const metadata = {};
+    for (const child of childrenOf(statement, "metadata")) {
+      for (const substatement of child.children) {
+        (metadata[_a = substatement.keyword] ?? (metadata[_a] = [])).push(substatement);
+      }
+    }
+    return Object.keys(metadata).length ? metadata : void 0;
+  }
   var revisionOf2 = (module) => childOf(module, "revision")?.argument ?? "";
   var moduleId = (module) => `${module.argument}@${revisionOf2(module)}`;
   function importedModule(context, prefix, modules, submodules = []) {
@@ -4968,6 +4978,7 @@ var YangEngine = (() => {
       const typeStatement = childOf(statement, "type");
       const resolvedType = typeStatement ? resolveType2(sourceModule, typeStatement, [], groupingStack) : void 0;
       if (typeStatement && !resolvedType?.name) report("unresolved-type", `Type '${typeStatement.argument ?? ""}' could not be resolved`, owner, typeStatement);
+      const metadata = metadataOf(statement);
       const node = {
         kind,
         name: name2,
@@ -4992,6 +5003,7 @@ var YangEngine = (() => {
           (properties[_a = child.keyword] ?? (properties[_a] = [])).push(child);
           return properties;
         }, {}),
+        ...metadata ? { metadata } : {},
         deviations: [],
         source: statement,
         children: []
@@ -5228,6 +5240,7 @@ var YangEngine = (() => {
         sourceModule
       )) : [];
       const data = statement.keyword === "notification" ? dataChildren(statement).flatMap((child) => makeNode(child, module, operationPath, false, operationScope, [], [], module, sourceModule)) : [];
+      const operationMetadata = metadataOf(statement);
       operations.push({
         kind: statement.keyword,
         name: statement.argument ?? "",
@@ -5235,6 +5248,7 @@ var YangEngine = (() => {
         path: operationPath,
         source: statement,
         schemaPath: [...parentSchemaPath, { module: module.argument, name: statement.argument ?? "" }],
+        ...operationMetadata ? { metadata: operationMetadata } : {},
         data,
         input: compileScope(childOf(statement, "input"), "input"),
         output: compileScope(childOf(statement, "output"), "output")
@@ -5540,6 +5554,14 @@ var YangEngine = (() => {
     }
     return { offset: raw.offset, line: raw.line, column: raw.column };
   }
+  function metadataOf2(value, where) {
+    const raw = asPlainObject(value, where);
+    const metadata = {};
+    for (const key of Object.keys(raw)) {
+      metadata[key] = statementArrayOf(raw[key], `${where}.${key}`);
+    }
+    return metadata;
+  }
   function revStatement(value, where) {
     if (typeof value !== "object" || value === null || Array.isArray(value)) {
       return fail(`${where}: expected a statement object, got ${describeValue(value)}`);
@@ -5598,6 +5620,7 @@ var YangEngine = (() => {
         return properties;
       })(),
       deviations: statementArrayOf(raw.deviations, `${where}.deviations`),
+      ...raw.metadata !== void 0 ? { metadata: metadataOf2(raw.metadata, `${where}.metadata`) } : {},
       source: revStatement(raw.source, `${where}.source`),
       children: (() => {
         if (!Array.isArray(raw.children)) return fail(`${where}: children must be an array`);
@@ -5639,6 +5662,7 @@ var YangEngine = (() => {
         };
       }),
       source: revStatement(raw.source, `${where}.source`),
+      ...raw.metadata !== void 0 ? { metadata: metadataOf2(raw.metadata, `${where}.metadata`) } : {},
       data: revNodeArray(raw.data, `${where}.data`),
       input: revNodeArray(raw.input, `${where}.input`),
       output: revNodeArray(raw.output, `${where}.output`)
