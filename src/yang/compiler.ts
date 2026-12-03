@@ -90,6 +90,8 @@ export interface CompiledSchemaNode {
   metadata?: Record<string, YangStatement[]>;
   /** RFC 7950 §9.6.4/§9.7.4: enum/bit values whose own `if-feature` is disabled. */
   featureDisabledValues?: readonly string[];
+  /** RFC 8528: the `mount-point` extension statement (source-linked), when the node is a mount point. */
+  mountPoint?: YangStatement;
   source: YangStatement;
   children: CompiledSchemaNode[];
 }
@@ -120,7 +122,7 @@ export interface CompilerDiagnostic {
     "unresolved-feature" | "invalid-feature-expression" | "unresolved-deviation" | "invalid-deviation" |
     "unresolved-refine" | "invalid-refine" | "unresolved-identity" | "identity-cycle" |
     "invalid-augment-target" | "invalid-augment-child" | "invalid-statement-cardinality" |
-    "invalid-type-restriction" | "budget-exceeded" | "invalid-metadata";
+    "invalid-type-restriction" | "budget-exceeded" | "invalid-metadata" | "invalid-schema-mount";
   message: string;
   module: string;
   source: YangStatement;
@@ -285,6 +287,43 @@ export function compileYangModules(moduleSet: YangModuleSet, options: YangCompil
       }
     }
   };
+  // RFC 8528 §3.1: the mount-point extension statement may appear only as a
+  // substatement of container and list statements, at most once per
+  // container/list. Its argument is a YANG identifier (RFC 7950 §7.1.2). The
+  // statement MUST NOT be used in YANG version 1 modules.
+  const MOUNT_POINT_PARENTS = new Set(["container", "list"]);
+  const YANG_IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_.-]*$/;
+  const validateSchemaMount = (statement: YangStatement, root: YangModule): void => {
+    const mountPoints = childrenOf(statement, "mount-point");
+    if (mountPoints.length === 0) return;
+    const yangVersion = childOf(root, "yang-version")?.argument;
+    const isYangVersion1 = yangVersion === undefined || yangVersion === "1";
+    if (!MOUNT_POINT_PARENTS.has(statement.keyword)) {
+      for (const mountPoint of mountPoints) {
+        report("invalid-schema-mount", `Statement 'mount-point' is not allowed under '${statement.keyword}'`, root, mountPoint);
+      }
+      return;
+    }
+    if (mountPoints.length > 1) {
+      for (const duplicate of mountPoints.slice(1)) {
+        report("invalid-schema-mount", `Statement 'mount-point' may appear at most once under '${statement.keyword}'`, root, duplicate);
+      }
+    }
+    for (const mountPoint of mountPoints) {
+      if (isYangVersion1) {
+        report("invalid-schema-mount", `Statement 'mount-point' is not allowed in a YANG version 1 module`, root, mountPoint);
+        continue;
+      }
+      const label = mountPoint.argument?.trim();
+      if (!label) {
+        report("invalid-schema-mount", `Statement 'mount-point' requires a label argument`, root, mountPoint);
+        continue;
+      }
+      if (!YANG_IDENTIFIER.test(label)) {
+        report("invalid-schema-mount", `Statement 'mount-point' label '${label}' is not a valid YANG identifier`, root, mountPoint);
+      }
+    }
+  };
   const validateCardinality = (root: YangModule): void => {
     const visit = (statement: YangStatement, owner: YangModule): void => {
       for (const keyword of singletonChildren[statement.keyword] ?? []) {
@@ -333,6 +372,7 @@ export function compileYangModules(moduleSet: YangModuleSet, options: YangCompil
         }
       }
       if (statement.keyword === "metadata") validateMetadata(statement, root);
+      validateSchemaMount(statement, root);
       statement.children.forEach(child => {
         if (child.keyword === "metadata" && !METADATA_PARENTS.has(statement.keyword)) {
           report("invalid-metadata", `Statement 'metadata' is not allowed under '${statement.keyword}'`, root, child);
@@ -719,6 +759,7 @@ export function compileYangModules(moduleSet: YangModuleSet, options: YangCompil
         return properties;
       }, {}),
       ...(metadata ? { metadata } : {}),
+      ...(childOf(statement, "mount-point") ? { mountPoint: childOf(statement, "mount-point")! } : {}),
       deviations: [],
       source: statement, children: [],
     };
