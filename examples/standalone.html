@@ -4474,6 +4474,488 @@ var YangEngine = (() => {
     bit: /* @__PURE__ */ new Set(["bits"])
   };
 
+  // src/types/xsd-pattern.ts
+  var xsdPatternCache = /* @__PURE__ */ new Map();
+  var MAX_PATTERN_LENGTH = 256;
+  function compileXsdPattern(pattern) {
+    if (xsdPatternCache.size >= 2048) xsdPatternCache.clear();
+    if (xsdPatternCache.has(pattern)) return xsdPatternCache.get(pattern);
+    let compiled;
+    if (pattern.length <= MAX_PATTERN_LENGTH && !oversizedQuantifierBound(pattern) && !hasUnboundedNestedQuantifier(pattern)) {
+      const translated = translateXsdPattern(pattern);
+      if (translated !== void 0) {
+        try {
+          compiled = new RegExp(`^(?:${translated})$`, "u");
+        } catch {
+          compiled = void 0;
+        }
+      }
+    }
+    xsdPatternCache.set(pattern, compiled);
+    return compiled;
+  }
+  var NAME_START_CHAR_INNER = ":_A-Za-z\xC0-\xD6\xD8-\xF6\xF8-\u02FF\u0370-\u037D\u037F-\u1FFF\u200C-\u200D\u2070-\u218F\u2C00-\u2FEF\u3001-\uD7FF\uF900-\uFDCF\uFDF0-\uFFFD\u{10000}-\u{EFFFF}";
+  var NAME_CHAR_INNER = `${NAME_START_CHAR_INNER}-.0-9\xB7\u0300-\u036F\u203F-\u2040`;
+  function findClassClosing(pattern, from) {
+    let i = from;
+    let depth = 1;
+    while (i < pattern.length) {
+      if (pattern[i] === "\\") {
+        i += 2;
+        continue;
+      }
+      if (pattern[i] === "[") {
+        depth++;
+        i++;
+        continue;
+      }
+      if (pattern[i] === "]") {
+        depth--;
+        if (depth === 0) return i;
+        i++;
+        continue;
+      }
+      i++;
+    }
+    return -1;
+  }
+  function escapeRegexChar(char) {
+    return char.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  }
+  function parseClassItems(body) {
+    const items = [];
+    let i = 0;
+    while (i < body.length) {
+      const char = body[i];
+      if (char === "\\") {
+        const next = body[i + 1];
+        if (next === void 0) return void 0;
+        if (next === "p" || next === "P") {
+          const closing = body.indexOf("}", i);
+          if (closing < 0) return void 0;
+          const propBody = body.slice(i + 3, closing);
+          if (!/^[A-Za-z][A-Za-z0-9_]*(?:-[A-Za-z0-9_]+)*$/.test(propBody)) return void 0;
+          items.push({ kind: "escape", name: next, body: propBody });
+          i = closing + 1;
+          continue;
+        }
+        items.push({ kind: "escape", name: next });
+        i += 2;
+        continue;
+      }
+      if (char === "-") {
+        if (i === 0 || i === body.length - 1) {
+          items.push({ kind: "literal", char: "-" });
+          i++;
+          continue;
+        }
+        const prev = items[items.length - 1];
+        if (prev === void 0 || prev.kind !== "literal") return void 0;
+        let j = i + 1;
+        if (body[j] === "\\") {
+          const next = body[j + 1];
+          if (next === void 0) return void 0;
+          if (next === "p" || next === "P") return void 0;
+          items.pop();
+          items.push({ kind: "range", from: prev.char, to: `\\${next}` });
+          i = j + 2;
+          continue;
+        }
+        if (body[j] !== "]" && body[j] !== void 0) {
+          items.pop();
+          items.push({ kind: "range", from: prev.char, to: body[j] });
+          i = j + 1;
+          continue;
+        }
+        items.push({ kind: "literal", char: "-" });
+        i++;
+        continue;
+      }
+      items.push({ kind: "literal", char });
+      i++;
+    }
+    return items;
+  }
+  function translateClassItem(item) {
+    if (item.kind === "literal") return escapeRegexChar(item.char);
+    if (item.kind === "range") return `[${item.from}-${item.to}]`;
+    if (item.name === "p") return `\\p{${item.body}}`;
+    if (item.name === "P") return `[^\\p{${item.body}}]`;
+    if (item.name === "d") return "\\p{Nd}";
+    if (item.name === "D") return "[^\\p{Nd}]";
+    if (item.name === "s") return "[\\x20\\x09\\x0A\\x0D]";
+    if (item.name === "S") return "[^\\x20\\x09\\x0A\\x0D]";
+    if (item.name === "w") return "[^\\p{P}\\p{Z}\\p{C}]";
+    if (item.name === "W") return "[\\p{P}\\p{Z}\\p{C}]";
+    if (item.name === "i") return `[${NAME_START_CHAR_INNER}]`;
+    if (item.name === "I") return `[^${NAME_START_CHAR_INNER}]`;
+    if (item.name === "c") return `[${NAME_CHAR_INNER}]`;
+    if (item.name === "C") return `[^${NAME_CHAR_INNER}]`;
+    if (item.name === "n" || item.name === "r" || item.name === "t") return `\\${item.name}`;
+    if ("\\|.?*+(){}-[]^".includes(item.name)) return escapeRegexChar(item.name);
+    return void 0;
+  }
+  function hasClassEscape(body) {
+    for (let i = 0; i < body.length; i++) {
+      if (body[i] === "\\") {
+        const next = body[i + 1];
+        if (next === "d" || next === "D" || next === "s" || next === "S" || next === "w" || next === "W" || next === "i" || next === "I" || next === "c" || next === "C") return true;
+        if (next === "p" || next === "P") {
+          const closing = body.indexOf("}", i);
+          if (closing >= 0) return true;
+        }
+        i++;
+      }
+    }
+    return false;
+  }
+  function translateWholeClass(body) {
+    let negated = false;
+    let b = body;
+    if (b.startsWith("^")) {
+      negated = true;
+      b = b.slice(1);
+    }
+    if (b === "\\D") return negated ? "[\\p{Nd}]" : "[^\\p{Nd}]";
+    if (b === "\\S") return negated ? "[\\x20\\x09\\x0A\\x0D]" : "[^\\x20\\x09\\x0A\\x0D]";
+    if (b === "\\s") return negated ? "[^\\x20\\x09\\x0A\\x0D]" : "[\\x20\\x09\\x0A\\x0D]";
+    if (b === "\\w") return negated ? "[\\p{P}\\p{Z}\\p{C}]" : "[^\\p{P}\\p{Z}\\p{C}]";
+    if (b === "\\W") return negated ? "[^\\p{P}\\p{Z}\\p{C}]" : "[\\p{P}\\p{Z}\\p{C}]";
+    if (b === "\\d") return negated ? "[^\\p{Nd}]" : "[\\p{Nd}]";
+    if (b === "\\i") return negated ? `[^${NAME_START_CHAR_INNER}]` : `[${NAME_START_CHAR_INNER}]`;
+    if (b === "\\I") return negated ? `[${NAME_START_CHAR_INNER}]` : `[^${NAME_START_CHAR_INNER}]`;
+    if (b === "\\c") return negated ? `[^${NAME_CHAR_INNER}]` : `[${NAME_CHAR_INNER}]`;
+    if (b === "\\C") return negated ? `[${NAME_CHAR_INNER}]` : `[^${NAME_CHAR_INNER}]`;
+    if (b.startsWith("\\P{") && b.endsWith("}")) {
+      const prop = b.slice(3, -1);
+      if (!/^[A-Za-z][A-Za-z0-9_]*(?:-[A-Za-z0-9_]+)*$/.test(prop)) return void 0;
+      return negated ? `[\\p{${prop}}]` : `[^\\p{${prop}}]`;
+    }
+    return void 0;
+  }
+  function translateMixedClass(body, depth) {
+    if (depth > 4) return void 0;
+    let negated = false;
+    let b = body;
+    if (b.startsWith("^")) {
+      negated = true;
+      b = b.slice(1);
+    }
+    const items = parseClassItems(b);
+    if (items === void 0) return void 0;
+    const itemRegex = items.map((item) => translateClassItem(item));
+    if (itemRegex.some((r) => r === void 0)) return void 0;
+    const union = itemRegex.join("|");
+    if (negated) {
+      return `(?:(?!${union})[^])`;
+    }
+    return `(?:${union})`;
+  }
+  function translateNormalClass(body) {
+    let negated = false;
+    let b = body;
+    if (b.startsWith("^")) {
+      negated = true;
+      b = b.slice(1);
+    }
+    let inner = "";
+    for (let i = 0; i < b.length; i++) {
+      const char = b[i];
+      if (char === "\\") {
+        const next = b[i + 1];
+        if (next === void 0) return void 0;
+        if (next === "n" || next === "r" || next === "t") {
+          inner += `\\${next}`;
+          i++;
+          continue;
+        }
+        if ("\\|.?*+(){}-[]^".includes(next)) {
+          inner += escapeRegexChar(next);
+          i++;
+          continue;
+        }
+        return void 0;
+      }
+      if (char === "-" && i > 0 && i < b.length - 1) {
+        inner += "-";
+        continue;
+      }
+      inner += escapeRegexChar(char);
+    }
+    return `[${negated ? "^" : ""}${inner}]`;
+  }
+  function findSubtractionPoint(body) {
+    for (let i = 0; i < body.length - 1; i++) {
+      if (body[i] === "\\") {
+        i++;
+        continue;
+      }
+      if (body[i] === "-" && body[i + 1] === "[") return i;
+    }
+    return -1;
+  }
+  function translateClassExpr(expr, depth) {
+    if (depth > 4) return void 0;
+    if (!expr.startsWith("[") || !expr.endsWith("]")) return void 0;
+    const body = expr.slice(1, -1);
+    return translateClassBody(body, depth);
+  }
+  function translateGroup(group, negated, depth) {
+    if (depth > 4) return void 0;
+    const items = parseClassItems(group);
+    if (items === void 0) return void 0;
+    const itemRegex = items.map((item) => translateClassItem(item));
+    if (itemRegex.some((r) => r === void 0)) return void 0;
+    const union = itemRegex.join("|");
+    if (negated) {
+      return `(?:(?!${union})[^])`;
+    }
+    return `(?:${union})`;
+  }
+  function translateSubtraction(body, depth) {
+    const subIndex = findSubtractionPoint(body);
+    if (subIndex < 0) return void 0;
+    let group = body.slice(0, subIndex);
+    const subtractedOpen = subIndex + 1;
+    const subtractedClose = findClassClosing(body, subtractedOpen + 1);
+    if (subtractedClose < 0) return void 0;
+    const subtracted = body.slice(subtractedOpen, subtractedClose + 1);
+    const after = body.slice(subtractedClose + 1);
+    if (after !== "") return void 0;
+    let groupNegated = false;
+    if (group.startsWith("^")) {
+      groupNegated = true;
+      group = group.slice(1);
+    }
+    const subtractedRegex = translateClassExpr(subtracted, depth + 1);
+    if (subtractedRegex === void 0) return void 0;
+    const groupRegex = translateGroup(group, groupNegated, depth + 1);
+    if (groupRegex === void 0) return void 0;
+    return `(?:(?!${subtractedRegex})${groupRegex})`;
+  }
+  function translateClassBody(body, depth) {
+    if (depth > 4) return void 0;
+    const wholeClass = translateWholeClass(body);
+    if (wholeClass !== void 0) return wholeClass;
+    const sub = translateSubtraction(body, depth);
+    if (sub !== void 0) return sub;
+    if (hasClassEscape(body)) {
+      return translateMixedClass(body, depth);
+    }
+    return translateNormalClass(body);
+  }
+  function translateXsdPattern(pattern) {
+    let out = "";
+    let index = 0;
+    while (index < pattern.length) {
+      const char = pattern[index];
+      if (char === "\\") {
+        const next = pattern[index + 1];
+        if (next === void 0) return void 0;
+        if (next === "p" || next === "P") {
+          const closing = pattern.indexOf("}", index);
+          if (closing < 0) return void 0;
+          const body = pattern.slice(index + 3, closing);
+          if (!/^[A-Za-z][A-Za-z0-9_]*(?:-[A-Za-z0-9_]+)*$/.test(body)) return void 0;
+          out += next === "p" ? `\\p{${body}}` : `[^\\p{${body}}]`;
+          index = closing + 1;
+          continue;
+        }
+        if (next === "d") {
+          out += "\\p{Nd}";
+          index += 2;
+          continue;
+        }
+        if (next === "D") {
+          out += "[^\\p{Nd}]";
+          index += 2;
+          continue;
+        }
+        if (next === "s") {
+          out += "[\\x20\\x09\\x0A\\x0D]";
+          index += 2;
+          continue;
+        }
+        if (next === "S") {
+          out += "[^\\x20\\x09\\x0A\\x0D]";
+          index += 2;
+          continue;
+        }
+        if (next === "w") {
+          out += "[^\\p{P}\\p{Z}\\p{C}]";
+          index += 2;
+          continue;
+        }
+        if (next === "W") {
+          out += "[\\p{P}\\p{Z}\\p{C}]";
+          index += 2;
+          continue;
+        }
+        if (next === "i") {
+          out += `[${NAME_START_CHAR_INNER}]`;
+          index += 2;
+          continue;
+        }
+        if (next === "I") {
+          out += `[^${NAME_START_CHAR_INNER}]`;
+          index += 2;
+          continue;
+        }
+        if (next === "c") {
+          out += `[${NAME_CHAR_INNER}]`;
+          index += 2;
+          continue;
+        }
+        if (next === "C") {
+          out += `[^${NAME_CHAR_INNER}]`;
+          index += 2;
+          continue;
+        }
+        if (/[1-9]/.test(next)) return void 0;
+        if (next === "n" || next === "r" || next === "t") {
+          out += `\\${next}`;
+          index += 2;
+          continue;
+        }
+        if ("fvabe0xu".includes(next)) return void 0;
+        out += `\\${next}`;
+        index += 2;
+        continue;
+      }
+      if (char === ".") {
+        out += "[^\\n\\r]";
+        index++;
+        continue;
+      }
+      if (char === "^") {
+        out += "\\^";
+        index++;
+        continue;
+      }
+      if (char === "$") {
+        out += "\\$";
+        index++;
+        continue;
+      }
+      if (char === "(" && pattern[index + 1] === "?") return void 0;
+      if (char === "[") {
+        if (pattern[index + 1] === "]" || pattern[index + 1] === "^" && pattern[index + 2] === "]") return void 0;
+        const closing = findClassClosing(pattern, index + 1);
+        if (closing < 0) return void 0;
+        const body = pattern.slice(index + 1, closing);
+        const translated = translateClassBody(body, 0);
+        if (translated === void 0) return void 0;
+        out += translated;
+        index = closing + 1;
+        continue;
+      }
+      out += char;
+      index++;
+    }
+    return out;
+  }
+  function oversizedQuantifierBound(pattern) {
+    const bounds = pattern.matchAll(/\{(\d+)(?:\s*,\s*(\d*))?\}/g);
+    for (const match of bounds) {
+      if (match[1].length > 3) return true;
+      if (match[2] !== void 0 && match[2].length > 3) return true;
+    }
+    return false;
+  }
+  function hasUnboundedNestedQuantifier(pattern) {
+    const stack = [{ sawAtom: false, firstAtomCurrent: false, firstUnbounded: false, lastUnbounded: false }];
+    const startAtom = () => {
+      const state = stack[stack.length - 1];
+      state.firstAtomCurrent = !state.sawAtom;
+      state.sawAtom = true;
+      state.lastUnbounded = false;
+    };
+    const finalize = (unbounded) => {
+      const state = stack[stack.length - 1];
+      if (state.firstAtomCurrent) state.firstUnbounded = unbounded;
+      state.lastUnbounded = unbounded;
+    };
+    let index = 0;
+    while (index < pattern.length) {
+      const char = pattern[index];
+      if (char === "\\") {
+        if (pattern[index + 1] === "p" || pattern[index + 1] === "P") {
+          const closing = pattern.indexOf("}", index);
+          if (closing >= 0) {
+            index = closing + 1;
+            continue;
+          }
+        }
+        index += 2;
+        continue;
+      }
+      if (char === "[") {
+        startAtom();
+        index++;
+        if (pattern[index] === "^") index++;
+        if (pattern[index] === "]") index++;
+        while (index < pattern.length && pattern[index] !== "]") {
+          if (pattern[index] === "\\") index++;
+          index++;
+        }
+        index++;
+        continue;
+      }
+      if (char === "(") {
+        startAtom();
+        stack.push({ sawAtom: false, firstAtomCurrent: false, firstUnbounded: false, lastUnbounded: false });
+        index++;
+        continue;
+      }
+      if (char === ")") {
+        index++;
+        const state = stack.pop();
+        const quantifier = pattern[index];
+        let unbounded;
+        if (quantifier === "+" || quantifier === "*") {
+          unbounded = true;
+          index++;
+        } else if (quantifier === "{") {
+          const closing = pattern.indexOf("}", index);
+          unbounded = unboundedBrace(pattern, index, closing);
+          index = closing < 0 ? pattern.length : closing + 1;
+        } else unbounded = false;
+        if (unbounded && state.sawAtom && state.firstUnbounded && state.lastUnbounded) return true;
+        finalize(unbounded);
+        continue;
+      }
+      if (char === "+" || char === "*") {
+        finalize(true);
+        index++;
+        continue;
+      }
+      if (char === "?") {
+        finalize(false);
+        index++;
+        continue;
+      }
+      if (char === "{") {
+        const closing = pattern.indexOf("}", index);
+        finalize(unboundedBrace(pattern, index, closing));
+        index = closing < 0 ? pattern.length : closing + 1;
+        continue;
+      }
+      if (char === "|") {
+        stack[stack.length - 1].lastUnbounded = false;
+        index++;
+        continue;
+      }
+      startAtom();
+      index++;
+    }
+    return false;
+  }
+  function unboundedBrace(pattern, open, closing) {
+    if (closing < 0) return true;
+    const body = pattern.slice(open + 1, closing);
+    return !/^\d+\s*$/.test(body) && !/^\d+\s*,\s*\d+\s*$/.test(body);
+  }
+
   // src/yang/compiler.ts
   function documentOf(schema, documentName) {
     return schema.modules.find((module) => module.argument === documentName) ?? schema.submodules.find((submodule) => submodule.argument === documentName);
@@ -4685,6 +5167,10 @@ var YangEngine = (() => {
             if (!allowed || !builtinType) continue;
             if (!allowed.has(builtinType)) {
               report("invalid-type-restriction", `Restriction '${child.keyword}' is not valid for type '${typeName}' of kind '${builtinType}'`, root, child);
+            } else if (child.keyword === "pattern") {
+              if (!compileXsdPattern(child.argument ?? "")) {
+                report("pending-pattern", `Pattern '${child.argument ?? ""}' uses a construct that cannot be proven equivalent to XML Schema and stays pending`, root, child);
+              }
             } else if (child.keyword === "range" || child.keyword === "length") {
               for (const interval of (child.argument ?? "").split("|")) {
                 const [lowText = "", highText] = interval.trim().split("..");
@@ -6018,260 +6504,6 @@ var YangEngine = (() => {
       evaluateString: (options) => evaluate(options).stringValue(),
       select: (options) => parsed.select(evaluationOptions(options))
     };
-  }
-
-  // src/types/xsd-pattern.ts
-  var xsdPatternCache = /* @__PURE__ */ new Map();
-  var MAX_PATTERN_LENGTH = 256;
-  function compileXsdPattern(pattern) {
-    if (xsdPatternCache.size >= 2048) xsdPatternCache.clear();
-    if (xsdPatternCache.has(pattern)) return xsdPatternCache.get(pattern);
-    let compiled;
-    if (pattern.length <= MAX_PATTERN_LENGTH && !oversizedQuantifierBound(pattern) && !hasUnboundedNestedQuantifier(pattern)) {
-      const translated = translateXsdPattern(pattern);
-      if (translated !== void 0) {
-        try {
-          compiled = new RegExp(`^(?:${translated})$`, "u");
-        } catch {
-          compiled = void 0;
-        }
-      }
-    }
-    xsdPatternCache.set(pattern, compiled);
-    return compiled;
-  }
-  function findClassClosing(pattern, from) {
-    let i = from;
-    while (i < pattern.length) {
-      if (pattern[i] === "\\") {
-        i += 2;
-        continue;
-      }
-      if (pattern[i] === "]") return i;
-      i++;
-    }
-    return -1;
-  }
-  function translateWholeClass(body) {
-    if (body === "\\D") return "[^\\p{Nd}]";
-    if (body === "\\S") return "[^\\x20\\x09\\x0A\\x0D]";
-    if (body === "\\s") return "[\\x20\\x09\\x0A\\x0D]";
-    if (body === "\\I") return "[^\\p{L}_:]";
-    if (body.startsWith("\\P{") && body.endsWith("}")) {
-      const prop = body.slice(3, -1);
-      if (!/^[A-Za-z][A-Za-z0-9_]*(?:-[A-Za-z0-9_]+)*$/.test(prop)) return void 0;
-      return `[^\\p{${prop}}]`;
-    }
-    return void 0;
-  }
-  function translateXsdPattern(pattern) {
-    let out = "";
-    let index = 0;
-    let inClass = false;
-    while (index < pattern.length) {
-      const char = pattern[index];
-      if (char === "\\") {
-        const next = pattern[index + 1];
-        if (next === void 0) return void 0;
-        if (next === "p" || next === "P") {
-          const closing = pattern.indexOf("}", index);
-          if (closing < 0) return void 0;
-          const body = pattern.slice(index + 3, closing);
-          if (!/^[A-Za-z][A-Za-z0-9_]*(?:-[A-Za-z0-9_]+)*$/.test(body)) return void 0;
-          if (inClass && next === "P") return void 0;
-          out += next === "p" ? `\\p{${body}}` : `[^\\p{${body}}]`;
-          index = closing + 1;
-          continue;
-        }
-        if (next === "d") {
-          out += "\\p{Nd}";
-          index += 2;
-          continue;
-        }
-        if (next === "D") {
-          if (inClass) return void 0;
-          out += "[^\\p{Nd}]";
-          index += 2;
-          continue;
-        }
-        if (next === "s") {
-          if (inClass) return void 0;
-          out += "[\\x20\\x09\\x0A\\x0D]";
-          index += 2;
-          continue;
-        }
-        if (next === "S") {
-          if (inClass) return void 0;
-          out += "[^\\x20\\x09\\x0A\\x0D]";
-          index += 2;
-          continue;
-        }
-        if (/[1-9]/.test(next)) return void 0;
-        if (next === "n" || next === "r" || next === "t") {
-          out += `\\${next}`;
-          index += 2;
-          continue;
-        }
-        if (next === "i") {
-          if (inClass) {
-            out += "\\p{L}_:";
-            index += 2;
-            continue;
-          }
-          out += "[\\p{L}_:]";
-          index += 2;
-          continue;
-        }
-        if (next === "I") {
-          if (inClass) return void 0;
-          out += "[^\\p{L}_:]";
-          index += 2;
-          continue;
-        }
-        if ("fvabec0xuwW".includes(next)) return void 0;
-        out += `\\${next}`;
-        index += 2;
-        continue;
-      }
-      if (char === "^" && !inClass) {
-        out += "\\^";
-        index++;
-        continue;
-      }
-      if (char === "$" && !inClass) {
-        out += "\\$";
-        index++;
-        continue;
-      }
-      if (char === "(" && !inClass && pattern[index + 1] === "?") return void 0;
-      if (char === "[" && !inClass) {
-        if (pattern[index + 1] === "]" || pattern[index + 1] === "^" && pattern[index + 2] === "]") return void 0;
-        const closing = findClassClosing(pattern, index + 1);
-        if (closing < 0) return void 0;
-        const wholeClass = translateWholeClass(pattern.slice(index + 1, closing));
-        if (wholeClass !== void 0) {
-          out += wholeClass;
-          index = closing + 1;
-          continue;
-        }
-        inClass = true;
-        out += "[";
-        index++;
-        continue;
-      }
-      if (char === "[" && inClass && pattern[index + 1] === "]") return void 0;
-      if (char === "-" && inClass && pattern[index + 1] === "[") return void 0;
-      if (char === "]" && inClass) {
-        inClass = false;
-        out += "]";
-        index++;
-        continue;
-      }
-      out += char;
-      index++;
-    }
-    if (inClass) return void 0;
-    return out;
-  }
-  function oversizedQuantifierBound(pattern) {
-    const bounds = pattern.matchAll(/\{(\d+)(?:\s*,\s*(\d*))?\}/g);
-    for (const match of bounds) {
-      if (match[1].length > 3) return true;
-      if (match[2] !== void 0 && match[2].length > 3) return true;
-    }
-    return false;
-  }
-  function hasUnboundedNestedQuantifier(pattern) {
-    const stack = [{ sawAtom: false, firstAtomCurrent: false, firstUnbounded: false, lastUnbounded: false }];
-    const startAtom = () => {
-      const state = stack[stack.length - 1];
-      state.firstAtomCurrent = !state.sawAtom;
-      state.sawAtom = true;
-    };
-    const finalize = (unbounded) => {
-      const state = stack[stack.length - 1];
-      if (state.firstAtomCurrent) state.firstUnbounded = unbounded;
-      state.lastUnbounded = unbounded;
-    };
-    let index = 0;
-    while (index < pattern.length) {
-      const char = pattern[index];
-      if (char === "\\") {
-        if (pattern[index + 1] === "p" || pattern[index + 1] === "P") {
-          const closing = pattern.indexOf("}", index);
-          if (closing >= 0) {
-            index = closing + 1;
-            continue;
-          }
-        }
-        index += 2;
-        continue;
-      }
-      if (char === "[") {
-        startAtom();
-        index++;
-        if (pattern[index] === "^") index++;
-        if (pattern[index] === "]") index++;
-        while (index < pattern.length && pattern[index] !== "]") {
-          if (pattern[index] === "\\") index++;
-          index++;
-        }
-        index++;
-        continue;
-      }
-      if (char === "(") {
-        startAtom();
-        stack.push({ sawAtom: false, firstAtomCurrent: false, firstUnbounded: false, lastUnbounded: false });
-        index++;
-        continue;
-      }
-      if (char === ")") {
-        index++;
-        const state = stack.pop();
-        const quantifier = pattern[index];
-        let unbounded;
-        if (quantifier === "+" || quantifier === "*") {
-          unbounded = true;
-          index++;
-        } else if (quantifier === "{") {
-          const closing = pattern.indexOf("}", index);
-          unbounded = unboundedBrace(pattern, index, closing);
-          index = closing < 0 ? pattern.length : closing + 1;
-        } else unbounded = false;
-        if (unbounded && state.sawAtom && state.firstUnbounded && state.lastUnbounded) return true;
-        finalize(unbounded);
-        continue;
-      }
-      if (char === "+" || char === "*") {
-        finalize(true);
-        index++;
-        continue;
-      }
-      if (char === "?") {
-        finalize(false);
-        index++;
-        continue;
-      }
-      if (char === "{") {
-        const closing = pattern.indexOf("}", index);
-        finalize(unboundedBrace(pattern, index, closing));
-        index = closing < 0 ? pattern.length : closing + 1;
-        continue;
-      }
-      if (char === "|") {
-        stack[stack.length - 1].lastUnbounded = false;
-        index++;
-        continue;
-      }
-      startAtom();
-      index++;
-    }
-    return false;
-  }
-  function unboundedBrace(pattern, open, closing) {
-    if (closing < 0) return true;
-    const body = pattern.slice(open + 1, closing);
-    return !/^\d+\s*$/.test(body) && !/^\d+\s*,\s*\d+\s*$/.test(body);
   }
 
   // src/xpath/yang-functions.ts

@@ -74,9 +74,11 @@ describe("form helper", () => {
     expect(validateFormValue(fields[0]!, "mgmt-lan").status).toBe("valid");
     expect(validateFormValue(fields[0]!, "MGMT").errors[0]?.code).toBe("constraint.pattern");
     expect(validateFormValue(fields[0]!, "-lan").errors[0]?.code).toBe("constraint.pattern");
+    // The pattern [a-z]-[a-z-[aeiou]] (lowercase letter, dash, consonant) now compiles (R3).
     const subnet = validateFormValue(fields[1]!, "b-x");
-    expect(subnet.status).toBe("indeterminate");
-    expect(subnet.pending).toEqual([expect.objectContaining({ kind: "unsupported" })]);
+    expect(subnet.status).toBe("valid");
+    expect(validateFormValue(fields[1]!, "b-a").status).toBe("invalid"); // vowel after dash
+    expect(validateFormValue(fields[1]!, "b-1").status).toBe("invalid"); // digit after dash
   });
 
   it("validates decimal64 precision and declared ranges", () => {

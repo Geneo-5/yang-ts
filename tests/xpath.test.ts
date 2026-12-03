@@ -94,6 +94,6 @@ describe("browser-compatible YANG XPath 1.0 adapter", () => {
     expect(evaluate("yang:bit-is-set(interface/flags, 'broadcast') and yang:bit-is-set(interface/flags, 'up')")).toBe(true);
     expect(evaluate("yang:bit-is-set(interface/flags, 'multicast')")).toBe(false);
     // Unsupported patterns fail the expression instead of silently matching.
-    expect(() => evaluate("yang:re-match(interface/name, '[a-z-[aeiou]]')")).toThrow();
+    expect(() => evaluate("yang:re-match(interface/name, '\\f')")).toThrow();
   });
 });

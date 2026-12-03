@@ -2,6 +2,7 @@ import { YangModule, YangStatement } from "./ast.js";
 import { childOf, childrenOf } from "./parser.js";
 import { YangModuleSet } from "./module-set.js";
 import { BUILTIN_TYPES, RESTRICTION_BUILTINS } from "../types/builtins.js";
+import { compileXsdPattern } from "../types/xsd-pattern.js";
 
 /** The document (module or submodule) named `documentName`, or `undefined`. */
 export function documentOf(schema: CompiledYangSchema, documentName: string): YangModule | undefined {
@@ -122,7 +123,7 @@ export interface CompilerDiagnostic {
     "unresolved-feature" | "invalid-feature-expression" | "unresolved-deviation" | "invalid-deviation" |
     "unresolved-refine" | "invalid-refine" | "unresolved-identity" | "identity-cycle" |
     "invalid-augment-target" | "invalid-augment-child" | "invalid-statement-cardinality" |
-    "invalid-type-restriction" | "budget-exceeded" | "invalid-metadata" | "invalid-schema-mount";
+    "invalid-type-restriction" | "budget-exceeded" | "invalid-metadata" | "invalid-schema-mount" | "pending-pattern";
   message: string;
   module: string;
   source: YangStatement;
@@ -354,6 +355,13 @@ export function compileYangModules(moduleSet: YangModuleSet, options: YangCompil
           if (!allowed || !builtinType) continue;
           if (!allowed.has(builtinType)) {
             report("invalid-type-restriction", `Restriction '${child.keyword}' is not valid for type '${typeName}' of kind '${builtinType}'`, root, child);
+          } else if (child.keyword === "pattern") {
+            // RFC 7950 §9.4.6: a pattern that cannot be proven equivalent to
+            // the XML Schema grammar stays pending — report it so the author
+            // learns why validation is pending.
+            if (!compileXsdPattern(child.argument ?? "")) {
+              report("pending-pattern", `Pattern '${child.argument ?? ""}' uses a construct that cannot be proven equivalent to XML Schema and stays pending`, root, child);
+            }
           } else if (child.keyword === "range" || child.keyword === "length") {
             // RFC 7950 §9.2.4/§9.3.4/§9.4.4: every interval endpoint must be a
             // lexical bound of the restricted built-in (or min/max); an

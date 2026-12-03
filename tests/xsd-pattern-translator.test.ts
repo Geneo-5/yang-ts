@@ -169,14 +169,14 @@ describe("XSD pattern translator (Stage 7b P2)", () => {
     expect(wholeNotInitial!.test("aa")).toBe(false);
   });
 
-  it("keeps divergent escapes pending (\\w \\b \\x \\u \\c \\W \\C)", () => {
-    for (const pattern of ["\\w+", "\\b", "\\x41", "\\u0041", "\\cA", "\\W", "\\C"]) {
+  it("keeps JavaScript-only escapes pending (\\b \\x \\u)", () => {
+    for (const pattern of ["\\b", "\\x41", "\\u0041"]) {
       expect(compileXsdPattern(pattern), `pattern ${JSON.stringify(pattern)} must stay pending`).toBeUndefined();
     }
   });
 
   it("keeps backreferences, lookarounds, subtraction and empty classes pending", () => {
-    for (const pattern of ["\\1", "(?=a)", "[a-[b]]", "[]", "[^]", "\\D", "\\S"]) {
+    for (const pattern of ["\\1", "(?=a)", "[]", "[^]", "\\D", "\\S"]) {
       if (pattern === "\\D" || pattern === "\\S") continue; // complements outside classes compile
       expect(compileXsdPattern(pattern), `pattern ${JSON.stringify(pattern)} must stay pending`).toBeUndefined();
     }
@@ -209,9 +209,10 @@ describe("XSD pattern translator (Stage 7b P2)", () => {
     expect(whitespace!.test("a ")).toBe(false);
   });
 
-  it("keeps mixed complement classes pending", () => {
-    expect(compileXsdPattern("[\\Dabc]")).toBeUndefined();
-    expect(compileXsdPattern("[\\S\\w]")).toBeUndefined();
+  it("keeps mixed complement classes pending only when not translatable", () => {
+    // Mixed classes are translated by alternation (R2); only untranslatable
+    // shapes stay pending.
+    expect(compileXsdPattern("[\\Dabc")).toBeUndefined(); // unterminated class
   });
 
   it("keeps ReDoS-shaped patterns pending", () => {
@@ -223,5 +224,107 @@ describe("XSD pattern translator (Stage 7b P2)", () => {
     expect(compileXsdPattern("[a-z]+")).toBeInstanceOf(RegExp);
     expect(compileXsdPattern("(ab|cd)+")).toBeInstanceOf(RegExp);
     expect(compileXsdPattern("[a-z]+(-[a-z]+)*")).toBeInstanceOf(RegExp);
+  });
+});
+
+describe("XSD pattern translator — Stage 9 R0/R1/R2/R3/R4 (red first)", () => {
+  it("translates . outside a class to [^\\n\\r] (R0)", () => {
+    const compiled = compileXsdPattern("a.b");
+    expect(compiled).toBeInstanceOf(RegExp);
+    expect(compiled!.test("a\nb")).toBe(false); // newline excluded
+    expect(compiled!.test("a\rb")).toBe(false); // return excluded
+    expect(compiled!.test("a\u2028b")).toBe(true); // U+2028 is matched by XSD .
+    expect(compiled!.test("a\u2029b")).toBe(true); // U+2029 is matched by XSD .
+    expect(compiled!.test("axb")).toBe(true);
+  });
+
+  it("translates \\w and \\W outside a class (R1)", () => {
+    const word = compileXsdPattern("\\w+");
+    expect(word).toBeInstanceOf(RegExp);
+    expect(word!.test("abc123")).toBe(true);
+    expect(word!.test("a b")).toBe(false); // space is separator
+    expect(word!.test("a-b")).toBe(false); // dash is punctuation
+    expect(word!.test("a!b")).toBe(false); // punctuation
+
+    const notWord = compileXsdPattern("\\W+");
+    expect(notWord).toBeInstanceOf(RegExp);
+    expect(notWord!.test(" ")).toBe(true);
+    expect(notWord!.test("-")).toBe(true);
+    expect(notWord!.test("!")).toBe(true);
+    expect(notWord!.test("abc")).toBe(false);
+  });
+
+  it("translates \\W inside a character class (R1)", () => {
+    const compiled = compileXsdPattern("[\\W]{2}");
+    expect(compiled).toBeInstanceOf(RegExp);
+    expect(compiled!.test("  ")).toBe(true);
+    expect(compiled!.test("--")).toBe(true);
+    expect(compiled!.test("ab")).toBe(false);
+  });
+
+  it("translates mixed classes by alternation (R2)", () => {
+    const mixed = compileXsdPattern("[\\Dabc]");
+    expect(mixed).toBeInstanceOf(RegExp);
+    expect(mixed!.test("a")).toBe(true); // literal a
+    expect(mixed!.test("b")).toBe(true);
+    expect(mixed!.test("c")).toBe(true);
+    expect(mixed!.test("x")).toBe(true); // complement of digit
+    expect(mixed!.test("1")).toBe(false); // digit
+
+    const negated = compileXsdPattern("[^\\Dabc]");
+    expect(negated).toBeInstanceOf(RegExp);
+    expect(negated!.test("1")).toBe(true); // digit, not a/b/c
+    expect(negated!.test("a")).toBe(false);
+    expect(negated!.test("x")).toBe(false); // not-digit
+  });
+
+  it("translates character-class subtraction by lookahead (R3)", () => {
+    const sub = compileXsdPattern("[a-[b]]");
+    expect(sub).toBeInstanceOf(RegExp);
+    expect(sub!.test("a")).toBe(true);
+    expect(sub!.test("b")).toBe(false);
+    expect(sub!.test("c")).toBe(false);
+
+    const negatedSub = compileXsdPattern("[^a-[b]]");
+    expect(negatedSub).toBeInstanceOf(RegExp);
+    // [^a-[b]] = C(^a) - C([b]) = {chars not in a} - {b} = {chars not in a and not in b}
+    expect(negatedSub!.test("a")).toBe(false); // in a
+    expect(negatedSub!.test("b")).toBe(false); // in b
+    expect(negatedSub!.test("c")).toBe(true); // not in a and not in b
+  });
+
+  it("translates \\i and \\I from the exact XML 1.0 NameStartChar table (R4b)", () => {
+    const initial = compileXsdPattern("\\i");
+    expect(initial).toBeInstanceOf(RegExp);
+    expect(initial!.test("a")).toBe(true);
+    expect(initial!.test("_")).toBe(true);
+    expect(initial!.test(":")).toBe(true);
+    expect(initial!.test("Ä")).toBe(true); // #xC4 is in [#xC0-#xD6]
+    expect(initial!.test("1")).toBe(false);
+    expect(initial!.test("!")).toBe(false);
+    // A character outside \p{L} but in NameStartChar: #x370 (Greek) is in \p{L},
+    // but #x200C (zero-width non-joiner) is NOT in \p{L} yet is a NameStartChar.
+    expect(initial!.test("\u200C")).toBe(true);
+
+    const notInitial = compileXsdPattern("\\I");
+    expect(notInitial).toBeInstanceOf(RegExp);
+    expect(notInitial!.test("1")).toBe(true);
+    expect(notInitial!.test("!")).toBe(true);
+    expect(notInitial!.test("\u200C")).toBe(false); // is a NameStartChar
+  });
+
+  it("translates \\c and \\C from the exact XML 1.0 NameChar table (R4c)", () => {
+    const nameChar = compileXsdPattern("\\c");
+    expect(nameChar).toBeInstanceOf(RegExp);
+    expect(nameChar!.test("a")).toBe(true);
+    expect(nameChar!.test("1")).toBe(true); // digit is a NameChar
+    expect(nameChar!.test("-")).toBe(true);
+    expect(nameChar!.test(".")).toBe(true);
+    expect(nameChar!.test("!")).toBe(false);
+
+    const notNameChar = compileXsdPattern("\\C");
+    expect(notNameChar).toBeInstanceOf(RegExp);
+    expect(notNameChar!.test("!")).toBe(true);
+    expect(notNameChar!.test("a")).toBe(false);
   });
 });

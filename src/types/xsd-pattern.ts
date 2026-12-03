@@ -1,7 +1,8 @@
 /**
  * RFC 7950 section 9.4.6 / RFC 6991: YANG patterns are implicitly anchored
- * XML Schema regular expressions. JavaScript shares most of the concrete
- * syntax, but silently interprets several constructs differently. A pattern
+ * XSD 1.0 (XML Schema Part 2: Datatypes Second Edition, Appendix F) regular
+ * expressions. JavaScript shares most of the concrete syntax, but silently
+ * interprets several constructs differently. A pattern
  * is compiled only when the engine can prove the two interpretations agree;
  * anything else must stay pending rather than be validated with the wrong
  * semantics ("unknown is never valid").
@@ -10,11 +11,14 @@
  * JavaScript regex source that is semantically identical:
  * - `\d` → `\p{Nd}` (Unicode decimal digits), `\D` → `[^\p{Nd}]`;
  * - `\s` → `[\x20\x09\x0A\x0D]` (XML whitespace), `\S` → its complement;
- * - `\n`, `\r`, `\t` → the same characters (XML Schema 2.0 §F.1 single
+ * - `\w` → `[^\p{P}\p{Z}\p{C}]` (all characters except punctuation,
+ *   separator and other), `\W` → `[\p{P}\p{Z}\p{C}]` (its complement);
+ * - `\i` → the XML 1.0 NameStartChar class, `\I` → its complement;
+ * - `\c` → the XML 1.0 NameChar class, `\C` → its complement;
+ * - `\n`, `\r`, `\t` → the same characters (XML Schema §F.1 single
  *   character escapes: newline, return, tab);
- * - `\i` → `[\p{L}_:]` / `\p{L}_:` (XML Schema 2.0 §F.1 multi-character
- *   escape: Letter | '_' | ':', initial name characters), `\I` →
- *   `[^\p{L}_:]` (the complement);
+ * - `.` → `[^\n\r]` (XML Schema §F.1 WildcardEsc: any character except
+ *   newline and return);
  * - `\p{…}` / `\P{…}` → `\p{…}` / `[^\p{…}]` (property names are passed
  *   through and validated by the RegExp constructor);
  * - `^` and `$` outside a character class are ordinary characters in XML
@@ -22,18 +26,29 @@
  * - the regex is compiled with the `u` flag, so astral characters and
  *   `\p{…}` are handled as single code points.
  *
+ * Character classes are translated:
+ * - a class holding exactly one escape is translated whole (`[\D]` →
+ *   `[^\p{Nd}]`, `[\w]` → `[^\p{P}\p{Z}\p{C}]`, `[\i]` → the NameStartChar
+ *   class, `[\c]` → the NameChar class, `[\P{…}]` → `[^\p{…}]`, and their
+ *   negated forms);
+ * - a mixed class (a complement/class escape plus other items) is translated
+ *   by alternation (`[\Dabc]` → `(?:[^\p{Nd}]|a|b|c)`, `[^\Dabc]` →
+ *   `(?:(?![^\p{Nd}]|a|b|c)[^])`);
+ * - character-class subtraction is translated by lookahead
+ *   (`[a-[b]]` → `(?:(?![b])a)`, `[^a-[b]]` → `(?:(?![b])(?:(?!a)[^]))`),
+ *   with a nesting cap;
+ * - an ordinary class (literals and ranges) is translated per-character.
+ *
  * Patterns that cannot be proven equivalent stay pending:
- * - `\w`, `\W`, `\c`, `\C` (XML Schema multi-character escapes whose
- *   exact translations depend on the Unicode definitions that vary between
- *   XML Schema 1.0 and 2.0), and any escape whose JavaScript meaning differs
- *   from the XSD "backslash + character = character" rule
- *   (`\f \v \b \a \e \0 \x \u \c`), backreferences `\1…\9`, `(?`-prefixed
- *   groups, character-class subtraction `[a-[b]]` and `[]`/`[^]` forms, which
- *   XML Schema treats differently from JavaScript;
- * - `\D`, `\S` or `\P{…}` inside a character class are translated as a
- *   whole class (`[\D]` → `[^\p{Nd}]`, `[\S]` → `[^\x20\x09\x0A\x0D]`,
- *   `[\P{…}]` → `[^\p{…}]`), because a complement is not a valid class
- *   item. A mixed class (`[\Dabc]`, `[\S\w]`) stays pending.
+ * - `\f`, `\v`, `\b`, `\a`, `\e`, `\0`, `\x`, `\u` (JavaScript-only
+ *   escapes whose JavaScript meaning differs from the XSD
+ *   "backslash + character = character" rule);
+ * - backreferences `\1…\9`, `(?`-prefixed groups (lookarounds), lazy
+ *   quantifiers and `[]`/`[^]` forms, which XML Schema treats differently;
+ * - ranges inside a mixed class or a subtraction group (the range endpoints
+ *   must be literal characters or single-character escapes; a range whose
+ *   endpoints are multi-character escapes is rejected);
+ * - block escapes `\p{IsBasicLatin}` (JavaScript rejects block names).
  * Untrusted patterns also stay pending when they are oversized or carry
  * classic exponential-backtracking shapes (a quantifier over a group whose
  * last atom is itself unboundedly quantified), so module-supplied regexes
@@ -53,24 +68,17 @@ const MAX_QUANTIFIER_BOUND = 999;
  * proven-equivalent subset, or return `undefined` when the pattern stays
  * pending. The syntax elements that diverge (and are therefore rejected
  * here):
- * - `\d \D \s \S \p \P` — translated to their Unicode-wide equivalents;
- * - `\n \r \t` — translated to the same characters (XML Schema 2.0 §F.1
+ * - `\d \D \s \S \w \W \i \I \c \C \p \P` — translated to their
+ *   Unicode-wide equivalents;
+ * - `\n \r \t` — translated to the same characters (XML Schema §F.1
  *   single character escapes: newline, return, tab);
- * - `\i`, `\I` — translated to the XML Schema 2.0 §F.1 multi-character
- *   escapes (Letter | '_' | ':' and its complement);
- * - `\w`, `\W`, `\c`, `\C` — XML Schema multi-character escapes whose
- *   exact translations depend on the Unicode definitions that vary between
- *   XML Schema 1.0 and 2.0;
- * - `\f \v \b \a \e \0 \x \u \c` — JavaScript interprets these as
+ * - `.` — translated to `[^\n\r]` (XML Schema §F.1 WildcardEsc);
+ * - `\f \v \b \a \e \0 \x \u` — JavaScript interprets these as
  *   control characters or escapes, XML Schema treats them as the literal
  *   character;
  * - backreferences `\1…\9` and `(?`-prefixed groups — accepted or rejected
  *   differently, or regex-injection risk in JavaScript;
- * - character-class subtraction `[a-[b]]` and `[]`/`[^]` forms, which XML
- *   Schema treats differently from JavaScript;
- * - a mixed class containing `\D`, `\S` or `\P{…}` (e.g. `[\Dabc]`) —
- *   the complement is not a valid class item, so the class is not emitted;
- *   a class holding exactly one complement escape is translated whole.
+ * - `[]`/`[^]` forms and ranges inside a mixed class or a subtraction group;
  * - out-of-class `^` and `$` are translated to literals (`\^`, `\$`).
  * Untrusted patterns also stay pending when they are oversized or carry
  * classic exponential-backtracking shapes (a quantifier over a group whose
@@ -94,35 +102,307 @@ export function compileXsdPattern(pattern: string): RegExp | undefined {
 }
 
 /**
+ * XML 1.0 (Fifth Edition) §2.3 NameStartChar ranges, as a JS regex class
+ * inner content (without the outer brackets). Letter is approximated by
+ * the XML-defined ranges, not by \p{L}, so characters outside \p{L} that
+ * are valid NameStartChars (e.g. U+200C) are accepted.
+ */
+const NAME_START_CHAR_INNER =
+  ":_A-Za-z\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u02FF\u0370-\u037D\u037F-\u1FFF\u200C-\u200D\u2070-\u218F\u2C00-\u2FEF\u3001-\uD7FF\uF900-\uFDCF\uFDF0-\uFFFD\u{10000}-\u{EFFFF}";
+
+/**
+ * XML 1.0 (Fifth Edition) §2.3 NameChar = NameStartChar | "-" | "." | [0-9]
+ * | #xB7 | [#x0300-#x036F] | [#x203F-#x2040].
+ */
+const NAME_CHAR_INNER =
+  `${NAME_START_CHAR_INNER}\-.0-9\u00B7\u0300-\u036F\u203F-\u2040`;
+
+/**
  * Index of the `]` that closes the class opened at `open`, or -1 when the
- * class is unterminated. Backslash escapes inside the class are skipped.
+ * class is unterminated. Backslash escapes and nested classes are skipped.
  */
 function findClassClosing(pattern: string, from: number): number {
   let i = from;
+  let depth = 1;
   while (i < pattern.length) {
     if (pattern[i] === "\\") { i += 2; continue; }
-    if (pattern[i] === "]") return i;
+    if (pattern[i] === "[") { depth++; i++; continue; }
+    if (pattern[i] === "]") {
+      depth--;
+      if (depth === 0) return i;
+      i++;
+      continue;
+    }
     i++;
   }
   return -1;
 }
 
 /**
- * Translate a character-class body that is exactly one complement/whitespace
- * escape into a whole-class regex source. Returns `undefined` for any other
- * body, which falls through to the per-character path.
+ * Escape a literal character for use inside a JS regex class.
+ */
+function escapeRegexChar(char: string): string {
+  return char.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+interface ClassItem {
+  kind: "literal" | "range" | "escape";
+  char?: string;
+  from?: string;
+  to?: string;
+  name?: string;
+  body?: string;
+}
+
+/**
+ * Parse a class body (without outer brackets) into items. Ranges are
+ * supported when both endpoints are literal characters or single-character
+ * escapes; a range whose endpoints are multi-character escapes returns
+ * `undefined`.
+ */
+function parseClassItems(body: string): ClassItem[] | undefined {
+  const items: ClassItem[] = [];
+  let i = 0;
+  while (i < body.length) {
+    const char = body[i]!;
+    if (char === "\\") {
+      const next = body[i + 1];
+      if (next === undefined) return undefined;
+      if (next === "p" || next === "P") {
+        const closing = body.indexOf("}", i);
+        if (closing < 0) return undefined;
+        const propBody = body.slice(i + 3, closing);
+        if (!/^[A-Za-z][A-Za-z0-9_]*(?:-[A-Za-z0-9_]+)*$/.test(propBody)) return undefined;
+        items.push({ kind: "escape", name: next, body: propBody });
+        i = closing + 1;
+        continue;
+      }
+      items.push({ kind: "escape", name: next });
+      i += 2;
+      continue;
+    }
+    if (char === "-") {
+      if (i === 0 || i === body.length - 1) {
+        // - at the start or end — literal
+        items.push({ kind: "literal", char: "-" });
+        i++;
+        continue;
+      }
+      // Range separator — check if the previous item is a literal and the next char is a literal/escape
+      const prev = items[items.length - 1];
+      if (prev === undefined || prev.kind !== "literal") return undefined;
+      let j = i + 1;
+      if (body[j] === "\\") {
+        const next = body[j + 1];
+        if (next === undefined) return undefined;
+        if (next === "p" || next === "P") return undefined; // multi-char escape as range end
+        items.pop(); // remove the literal `from`
+        items.push({ kind: "range", from: prev.char!, to: `\\${next}` });
+        i = j + 2;
+        continue;
+      }
+      if (body[j] !== "]" && body[j] !== undefined) {
+        items.pop(); // remove the literal `from`
+        items.push({ kind: "range", from: prev.char!, to: body[j]! });
+        i = j + 1;
+        continue;
+      }
+      // - at the end — literal
+      items.push({ kind: "literal", char: "-" });
+      i++;
+      continue;
+    }
+    items.push({ kind: "literal", char });
+    i++;
+  }
+  return items;
+}
+
+/** Translate one class item to a regex source. */
+function translateClassItem(item: ClassItem): string | undefined {
+  if (item.kind === "literal") return escapeRegexChar(item.char!);
+  if (item.kind === "range") return `[${item.from}-${item.to}]`;
+  if (item.name === "p") return `\\p{${item.body}}`;
+  if (item.name === "P") return `[^\\p{${item.body}}]`;
+  if (item.name === "d") return "\\p{Nd}";
+  if (item.name === "D") return "[^\\p{Nd}]";
+  if (item.name === "s") return "[\\x20\\x09\\x0A\\x0D]";
+  if (item.name === "S") return "[^\\x20\\x09\\x0A\\x0D]";
+  if (item.name === "w") return "[^\\p{P}\\p{Z}\\p{C}]";
+  if (item.name === "W") return "[\\p{P}\\p{Z}\\p{C}]";
+  if (item.name === "i") return `[${NAME_START_CHAR_INNER}]`;
+  if (item.name === "I") return `[^${NAME_START_CHAR_INNER}]`;
+  if (item.name === "c") return `[${NAME_CHAR_INNER}]`;
+  if (item.name === "C") return `[^${NAME_CHAR_INNER}]`;
+  if (item.name === "n" || item.name === "r" || item.name === "t") return `\\${item.name}`;
+  // SingleCharEsc: backslash + character = character (XML Schema §F.1).
+  if ("\\|.?*+(){}-[]^".includes(item.name!)) return escapeRegexChar(item.name!);
+  return undefined;
+}
+
+/** True when the body contains a class escape (\d \D \s \S \w \W \i \I \c \C \p \P). */
+function hasClassEscape(body: string): boolean {
+  for (let i = 0; i < body.length; i++) {
+    if (body[i] === "\\") {
+      const next = body[i + 1];
+      if (next === "d" || next === "D" || next === "s" || next === "S" || next === "w" || next === "W" || next === "i" || next === "I" || next === "c" || next === "C") return true;
+      if (next === "p" || next === "P") {
+        const closing = body.indexOf("}", i);
+        if (closing >= 0) return true;
+      }
+      i++;
+    }
+  }
+  return false;
+}
+
+/**
+ * Translate a character-class body that is exactly one escape into a
+ * whole-class regex source. Returns `undefined` for any other body.
  */
 function translateWholeClass(body: string): string | undefined {
-  if (body === "\\D") return "[^\\p{Nd}]";
-  if (body === "\\S") return "[^\\x20\\x09\\x0A\\x0D]";
-  if (body === "\\s") return "[\\x20\\x09\\x0A\\x0D]";
-  if (body === "\\I") return "[^\\p{L}_:]";
-  if (body.startsWith("\\P{") && body.endsWith("}")) {
-    const prop = body.slice(3, -1);
+  let negated = false;
+  let b = body;
+  if (b.startsWith("^")) { negated = true; b = b.slice(1); }
+  if (b === "\\D") return negated ? "[\\p{Nd}]" : "[^\\p{Nd}]";
+  if (b === "\\S") return negated ? "[\\x20\\x09\\x0A\\x0D]" : "[^\\x20\\x09\\x0A\\x0D]";
+  if (b === "\\s") return negated ? "[^\\x20\\x09\\x0A\\x0D]" : "[\\x20\\x09\\x0A\\x0D]";
+  if (b === "\\w") return negated ? "[\\p{P}\\p{Z}\\p{C}]" : "[^\\p{P}\\p{Z}\\p{C}]";
+  if (b === "\\W") return negated ? "[^\\p{P}\\p{Z}\\p{C}]" : "[\\p{P}\\p{Z}\\p{C}]";
+  if (b === "\\d") return negated ? "[^\\p{Nd}]" : "[\\p{Nd}]";
+  if (b === "\\i") return negated ? `[^${NAME_START_CHAR_INNER}]` : `[${NAME_START_CHAR_INNER}]`;
+  if (b === "\\I") return negated ? `[${NAME_START_CHAR_INNER}]` : `[^${NAME_START_CHAR_INNER}]`;
+  if (b === "\\c") return negated ? `[^${NAME_CHAR_INNER}]` : `[${NAME_CHAR_INNER}]`;
+  if (b === "\\C") return negated ? `[${NAME_CHAR_INNER}]` : `[^${NAME_CHAR_INNER}]`;
+  if (b.startsWith("\\P{") && b.endsWith("}")) {
+    const prop = b.slice(3, -1);
     if (!/^[A-Za-z][A-Za-z0-9_]*(?:-[A-Za-z0-9_]+)*$/.test(prop)) return undefined;
-    return `[^\\p{${prop}}]`;
+    return negated ? `[\\p{${prop}}]` : `[^\\p{${prop}}]`;
   }
   return undefined;
+}
+
+/**
+ * Translate a mixed class (a class escape plus other items) by alternation.
+ * A negated mixed class becomes a negative lookahead over the union.
+ */
+function translateMixedClass(body: string, depth: number): string | undefined {
+  if (depth > 4) return undefined;
+  let negated = false;
+  let b = body;
+  if (b.startsWith("^")) { negated = true; b = b.slice(1); }
+  const items = parseClassItems(b);
+  if (items === undefined) return undefined;
+  const itemRegex = items.map(item => translateClassItem(item));
+  if (itemRegex.some(r => r === undefined)) return undefined;
+  const union = itemRegex.join("|");
+  if (negated) {
+    return `(?:(?!${union})[^])`;
+  }
+  return `(?:${union})`;
+}
+
+/**
+ * Translate an ordinary class (literals and ranges, no escapes).
+ */
+function translateNormalClass(body: string): string | undefined {
+  let negated = false;
+  let b = body;
+  if (b.startsWith("^")) { negated = true; b = b.slice(1); }
+  let inner = "";
+  for (let i = 0; i < b.length; i++) {
+    const char = b[i]!;
+    if (char === "\\") {
+      const next = b[i + 1];
+      if (next === undefined) return undefined;
+      if (next === "n" || next === "r" || next === "t") {
+        inner += `\\${next}`;
+        i++;
+        continue;
+      }
+      // SingleCharEsc: backslash + character = character (XML Schema §F.1).
+      if ("\\|.?*+(){}-[]^".includes(next)) {
+        inner += escapeRegexChar(next);
+        i++;
+        continue;
+      }
+      return undefined; // class escape in a normal class — should not happen
+    }
+    if (char === "-" && i > 0 && i < b.length - 1) {
+      inner += "-"; // range separator
+      continue;
+    }
+    inner += escapeRegexChar(char);
+  }
+  return `[${negated ? "^" : ""}${inner}]`;
+}
+
+/** Find the `-` that separates the group from the subtracted class. */
+function findSubtractionPoint(body: string): number {
+  for (let i = 0; i < body.length - 1; i++) {
+    if (body[i] === "\\") { i++; continue; }
+    if (body[i] === "-" && body[i + 1] === "[") return i;
+  }
+  return -1;
+}
+
+/** Translate a character class expression (a `[...]` group). */
+function translateClassExpr(expr: string, depth: number): string | undefined {
+  if (depth > 4) return undefined;
+  if (!expr.startsWith("[") || !expr.endsWith("]")) return undefined;
+  const body = expr.slice(1, -1);
+  return translateClassBody(body, depth);
+}
+
+/** Translate a positive or negative character group (no outer brackets). */
+function translateGroup(group: string, negated: boolean, depth: number): string | undefined {
+  if (depth > 4) return undefined;
+  const items = parseClassItems(group);
+  if (items === undefined) return undefined;
+  const itemRegex = items.map(item => translateClassItem(item));
+  if (itemRegex.some(r => r === undefined)) return undefined;
+  const union = itemRegex.join("|");
+  if (negated) {
+    return `(?:(?!${union})[^])`;
+  }
+  return `(?:${union})`;
+}
+
+/** Translate a character-class subtraction (G - C) by lookahead. */
+function translateSubtraction(body: string, depth: number): string | undefined {
+  const subIndex = findSubtractionPoint(body);
+  if (subIndex < 0) return undefined;
+  let group = body.slice(0, subIndex);
+  const subtractedOpen = subIndex + 1;
+  const subtractedClose = findClassClosing(body, subtractedOpen + 1);
+  if (subtractedClose < 0) return undefined;
+  const subtracted = body.slice(subtractedOpen, subtractedClose + 1);
+  const after = body.slice(subtractedClose + 1);
+  if (after !== "") return undefined; // trailing content — not valid
+  let groupNegated = false;
+  if (group.startsWith("^")) { groupNegated = true; group = group.slice(1); }
+  const subtractedRegex = translateClassExpr(subtracted, depth + 1);
+  if (subtractedRegex === undefined) return undefined;
+  const groupRegex = translateGroup(group, groupNegated, depth + 1);
+  if (groupRegex === undefined) return undefined;
+  return `(?:(?!${subtractedRegex})${groupRegex})`;
+}
+
+/** Translate a class body (without outer brackets) to a regex source. */
+function translateClassBody(body: string, depth: number): string | undefined {
+  if (depth > 4) return undefined;
+  // Whole-class fast path (single escape)
+  const wholeClass = translateWholeClass(body);
+  if (wholeClass !== undefined) return wholeClass;
+  // Subtraction
+  const sub = translateSubtraction(body, depth);
+  if (sub !== undefined) return sub;
+  // Mixed class (contains a class escape)
+  if (hasClassEscape(body)) {
+    return translateMixedClass(body, depth);
+  }
+  // Normal class (literals and ranges)
+  return translateNormalClass(body);
 }
 
 /**
@@ -133,7 +413,6 @@ function translateWholeClass(body: string): string | undefined {
 function translateXsdPattern(pattern: string): string | undefined {
   let out = "";
   let index = 0;
-  let inClass = false;
   while (index < pattern.length) {
     const char = pattern[index]!;
     if (char === "\\") {
@@ -146,90 +425,56 @@ function translateXsdPattern(pattern: string): string | undefined {
         if (closing < 0) return undefined;
         const body = pattern.slice(index + 3, closing);
         if (!/^[A-Za-z][A-Za-z0-9_]*(?:-[A-Za-z0-9_]+)*$/.test(body)) return undefined;
-        if (inClass && next === "P") return undefined; // complement is not a class item
         out += next === "p" ? `\\p{${body}}` : `[^\\p{${body}}]`;
         index = closing + 1;
         continue;
       }
-      if (next === "d") {
-        out += "\\p{Nd}";
-        index += 2;
-        continue;
-      }
-      if (next === "D") {
-        if (inClass) return undefined; // complement is not a class item
-        out += "[^\\p{Nd}]";
-        index += 2;
-        continue;
-      }
-      if (next === "s") {
-        if (inClass) return undefined; // XML whitespace is not a class item
-        out += "[\\x20\\x09\\x0A\\x0D]";
-        index += 2;
-        continue;
-      }
-      if (next === "S") {
-        if (inClass) return undefined; // complement is not a class item
-        out += "[^\\x20\\x09\\x0A\\x0D]";
-        index += 2;
-        continue;
-      }
+      if (next === "d") { out += "\\p{Nd}"; index += 2; continue; }
+      if (next === "D") { out += "[^\\p{Nd}]"; index += 2; continue; }
+      if (next === "s") { out += "[\\x20\\x09\\x0A\\x0D]"; index += 2; continue; }
+      if (next === "S") { out += "[^\\x20\\x09\\x0A\\x0D]"; index += 2; continue; }
+      if (next === "w") { out += "[^\\p{P}\\p{Z}\\p{C}]"; index += 2; continue; }
+      if (next === "W") { out += "[\\p{P}\\p{Z}\\p{C}]"; index += 2; continue; }
+      if (next === "i") { out += `[${NAME_START_CHAR_INNER}]`; index += 2; continue; }
+      if (next === "I") { out += `[^${NAME_START_CHAR_INNER}]`; index += 2; continue; }
+      if (next === "c") { out += `[${NAME_CHAR_INNER}]`; index += 2; continue; }
+      if (next === "C") { out += `[^${NAME_CHAR_INNER}]`; index += 2; continue; }
       if (/[1-9]/.test(next)) return undefined; // backreference
-      // XML Schema 2.0 §F.1 single character escapes: \n \r \t mean newline,
+      // XML Schema §F.1 single character escapes: \n \r \t mean newline,
       // return and tab — the same characters JavaScript's \n \r \t mean.
       if (next === "n" || next === "r" || next === "t") {
         out += `\\${next}`;
         index += 2;
         continue;
       }
-      // XML Schema 2.0 section F.1 multi-character escapes: \i = Letter | '_' | ':'
-      // (initial name characters), \I = [^\i]. Letter is a Unicode letter.
-      if (next === "i") {
-        if (inClass) { out += "\\p{L}_:"; index += 2; continue; }
-        out += "[\\p{L}_:]";
-        index += 2;
-        continue;
-      }
-      if (next === "I") {
-        if (inClass) return undefined; // complement is not a class item
-        out += "[^\\p{L}_:]";
-        index += 2;
-        continue;
-      }
       // Escapes whose JavaScript meaning differs from the XSD
       // "backslash + character = character" rule, and escapes XML Schema
       // does not define at all.
-      if ("fvabec0xuwW".includes(next)) return undefined;
+      if ("fvabe0xu".includes(next)) return undefined;
       // Any other escape is the character itself in both grammars.
       out += `\\${next}`;
       index += 2;
       continue;
     }
-    if (char === "^" && !inClass) { out += "\\^"; index++; continue; }
-    if (char === "$" && !inClass) { out += "\\$"; index++; continue; }
-    if (char === "(" && !inClass && pattern[index + 1] === "?") return undefined; // lookaround
-    if (char === "[" && !inClass) {
+    if (char === ".") { out += "[^\\n\\r]"; index++; continue; } // R0: WildcardEsc
+    if (char === "^") { out += "\\^"; index++; continue; }
+    if (char === "$") { out += "\\$"; index++; continue; }
+    if (char === "(" && pattern[index + 1] === "?") return undefined; // lookaround
+    if (char === "[") {
       // Empty class [] or negated empty class [^] are rejected outright.
       if (pattern[index + 1] === "]" || (pattern[index + 1] === "^" && pattern[index + 2] === "]")) return undefined;
-      // A class whose body is exactly one complement/whitespace escape is
-      // translated whole: the complement is not a valid class item.
       const closing = findClassClosing(pattern, index + 1);
       if (closing < 0) return undefined;
-      const wholeClass = translateWholeClass(pattern.slice(index + 1, closing));
-      if (wholeClass !== undefined) {
-        out += wholeClass;
-        index = closing + 1;
-        continue;
-      }
-      inClass = true; out += "["; index++; continue;
+      const body = pattern.slice(index + 1, closing);
+      const translated = translateClassBody(body, 0);
+      if (translated === undefined) return undefined;
+      out += translated;
+      index = closing + 1;
+      continue;
     }
-    if (char === "[" && inClass && pattern[index + 1] === "]") return undefined; // empty class
-    if (char === "-" && inClass && pattern[index + 1] === "[") return undefined; // subtraction
-    if (char === "]" && inClass) { inClass = false; out += "]"; index++; continue; }
     out += char;
     index++;
   }
-  if (inClass) return undefined; // unterminated class
   return out;
 }
 
@@ -260,6 +505,7 @@ function hasUnboundedNestedQuantifier(pattern: string): boolean {
     const state = stack[stack.length - 1]!;
     state.firstAtomCurrent = !state.sawAtom;
     state.sawAtom = true;
+    state.lastUnbounded = false; // the new atom is not yet known to be unbounded
   };
   const finalize = (unbounded: boolean): void => {
     const state = stack[stack.length - 1]!;

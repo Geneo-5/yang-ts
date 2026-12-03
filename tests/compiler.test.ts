@@ -591,3 +591,20 @@ describe("semantic compilation foundation", () => {
     expect(revisions.map(child => child.argument)).toEqual(["2024-01-01", "2025-06-15"]);
   });
 });
+
+describe("pending-pattern diagnostics (Stage 9 R6)", () => {
+  it("reports a pending-pattern diagnostic for patterns that stay pending", async () => {
+    const module = parseYang(`module pending {
+      yang-version 1.1;
+      namespace "urn:pending"; prefix p;
+      typedef bad { type string { pattern "(?=a)"; } }
+      typedef good { type string { pattern "[a-z]+"; } }
+    }`);
+    const moduleSet = await resolveModuleSet([module], { async loadModule() { return undefined; } });
+    const schema = compileYangModules(moduleSet);
+    const pendingPatterns = schema.diagnostics.filter(item => item.code === "pending-pattern");
+    expect(pendingPatterns).toHaveLength(1);
+    expect(pendingPatterns[0]!.source.keyword).toBe("pattern");
+    expect(pendingPatterns[0]!.source.argument).toBe("(?=a)");
+  });
+});
