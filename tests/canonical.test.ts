@@ -81,3 +81,23 @@ describe("canonical value representations", () => {
     expect(canonical(text, "/target", "/c:somewhere/c:node")).toBeUndefined();
   });
 });
+
+describe("localized numeric forms are not represented", () => {
+  it("rejects a localized decimal separator and thousands separators", () => {
+    const text = `module loc { yang-version 1.1;
+      namespace "urn:loc"; prefix l;
+      typedef price { type decimal64 { fraction-digits 2; } }
+      leaf amount { type price; }
+      leaf count { type uint32; }
+    }`;
+    // A locale-specific decimal separator (comma) is not a lexical form.
+    expect(canonical(text, "/amount", "1,5")).toBeUndefined();
+    // Thousands separators are not lexical forms either.
+    expect(canonical(text, "/amount", "1.000,50")).toBeUndefined();
+    expect(canonical(text, "/count", "1,000")).toBeUndefined();
+    expect(canonical(text, "/count", "1.000")).toBeUndefined();
+    // The canonical form is locale-independent: the same value renders identically.
+    expect(canonical(text, "/amount", "1.50")).toBe("1.50");
+    expect(canonical(text, "/count", "1000")).toBe("1000");
+  });
+});
