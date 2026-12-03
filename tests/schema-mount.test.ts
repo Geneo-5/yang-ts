@@ -161,3 +161,80 @@ describe("schema-mount mount-point index (RFC 8528 §3.3)", () => {
     expect(schema.diagnostics.filter(d => d.code === "invalid-schema-mount").length).toBeGreaterThanOrEqual(1);
   });
 });
+
+describe("schema-mount void/unavailable mount (RFC 8528 §3.3)", () => {
+  async function compileWithMountPoint(source: string) {
+    const module = parseYang(source);
+    const moduleSet = await resolveModuleSet([module], { async loadModule() { return undefined; } });
+    return compileYangModules(moduleSet);
+  }
+
+  const mountPointSchema = `module mounted {
+    yang-version 1.1;
+    namespace "urn:mounted"; prefix m;
+    container root {
+      mount-point "root";
+      leaf name { type string; }
+    }
+  }`;
+
+  it("reports indeterminate with pending.schema-mount-unavailable when no provider answers", async () => {
+    const { validateDataTree } = await import("../src/index.js");
+    const { parseXml } = await import("./dom.js");
+    const schema = await compileWithMountPoint(mountPointSchema);
+    const instance = parseXml(`<root xmlns="urn:mounted"><name>a</name><extra>b</extra></root>`);
+    const result = validateDataTree(schema, instance);
+    expect(result.status).toBe("indeterminate");
+    expect(result.issues.map(issue => issue.code)).toContain("pending.schema-mount-unavailable");
+    expect(result.issues.map(issue => issue.code)).not.toContain("schema-mount-void");
+  });
+
+  it("reports invalid with schema-mount-void when the provider says the schema is void", async () => {
+    const { validateDataTree } = await import("../src/index.js");
+    const { parseXml } = await import("./dom.js");
+    const schema = await compileWithMountPoint(mountPointSchema);
+    const instance = parseXml(`<root xmlns="urn:mounted"><name>a</name><extra>b</extra></root>`);
+    const result = validateDataTree(schema, instance, { mounts: { resolveMountedSchema: () => undefined } });
+    expect(result.status).toBe("invalid");
+    expect(result.issues.map(issue => issue.code)).toContain("schema-mount-void");
+  });
+
+  it("does not report unmatched data when the provider answers with a schema", async () => {
+    const { validateDataTree } = await import("../src/index.js");
+    const { parseXml } = await import("./dom.js");
+    const schema = await compileWithMountPoint(mountPointSchema);
+    const instance = parseXml(`<root xmlns="urn:mounted"><name>a</name><extra>b</extra></root>`);
+    const providerSchema = await compileWithMountPoint(`module mounted {
+      yang-version 1.1;
+      namespace "urn:mounted"; prefix m;
+      container root {
+        leaf extra { type string; }
+      }
+    }`);
+    const result = validateDataTree(schema, instance, { mounts: { resolveMountedSchema: () => providerSchema } });
+    expect(result.issues.map(issue => issue.code)).not.toContain("schema-mount-void");
+    expect(result.issues.map(issue => issue.code)).not.toContain("pending.schema-mount-unavailable");
+  });
+
+  it("does not report data defined in the parent schema", async () => {
+    const { validateDataTree } = await import("../src/index.js");
+    const { parseXml } = await import("./dom.js");
+    const schema = await compileWithMountPoint(mountPointSchema);
+    const instance = parseXml(`<root xmlns="urn:mounted"><name>a</name></root>`);
+    const result = validateDataTree(schema, instance);
+    expect(result.issues.map(issue => issue.code)).not.toContain("pending.schema-mount-unavailable");
+    expect(result.issues.map(issue => issue.code)).not.toContain("schema-mount-void");
+  });
+
+  it("treats an async provider as unavailable", async () => {
+    const { validateDataTree } = await import("../src/index.js");
+    const { parseXml } = await import("./dom.js");
+    const schema = await compileWithMountPoint(mountPointSchema);
+    const instance = parseXml(`<root xmlns="urn:mounted"><name>a</name><extra>b</extra></root>`);
+    const result = validateDataTree(schema, instance, {
+      mounts: { resolveMountedSchema: async () => undefined },
+    });
+    expect(result.status).toBe("indeterminate");
+    expect(result.issues.map(issue => issue.code)).toContain("pending.schema-mount-unavailable");
+  });
+});

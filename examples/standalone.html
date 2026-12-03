@@ -6899,11 +6899,61 @@ var YangEngine = (() => {
     const deadline = (options.deadlineMs ?? void 0) === void 0 ? void 0 : { startedAt: Date.now(), limit: options.deadlineMs };
     const cancelledNow = () => Boolean(options.signal?.aborted) || deadline !== void 0 && Date.now() - deadline.startedAt >= deadline.limit;
     const issues = [];
+    const pendingIssues = [];
     let indeterminate = false;
     let cancelled = false;
     const isElement2 = (node) => node !== null && node.nodeType === 1;
     const issue = (code, schemaNode, message) => {
       issues.push({ code, path: schemaNode.path, message });
+    };
+    const pendingIssue = (code, schemaNode, message) => {
+      pendingIssues.push({ code, path: schemaNode.path, message });
+    };
+    const isThenable = (value) => value !== null && typeof value === "object" && typeof value.then === "function";
+    const mountSchemaCache = /* @__PURE__ */ new WeakMap();
+    const resolveMountSchema = (mountPoint) => {
+      if (!options.mounts) return "unavailable";
+      const cached = mountSchemaCache.get(mountPoint);
+      if (cached !== void 0) return cached;
+      const result = options.mounts.resolveMountedSchema(mountPoint, instance);
+      if (isThenable(result)) {
+        mountSchemaCache.set(mountPoint, "unavailable");
+        return "unavailable";
+      }
+      mountSchemaCache.set(mountPoint, result);
+      return result;
+    };
+    const unmatchedMountPointChildren = (element, schemaNode) => {
+      const expected = /* @__PURE__ */ new Set();
+      const collectExpected = (node) => {
+        if (node.kind === "choice" || node.kind === "case") {
+          for (const child of node.children) collectExpected(child);
+          return;
+        }
+        expected.add(`${node.namespace}\0${node.name}`);
+      };
+      for (const child of schemaNode.children) collectExpected(child);
+      return Array.from(element.childNodes).filter((child) => isElement2(child)).filter((child) => !expected.has(`${child.namespaceURI}\0${child.localName}`));
+    };
+    const reportUnmatchedMountPointData = (mountPoint, unmatched) => {
+      const resolved = resolveMountSchema(mountPoint);
+      if (resolved === "unavailable") {
+        indeterminate = true;
+        pendingIssue(
+          "pending.schema-mount-unavailable",
+          mountPoint,
+          `data under mount point '${mountPoint.path}' is not defined in the parent schema and no provider answered`
+        );
+        return;
+      }
+      if (resolved === void 0) {
+        issue(
+          "schema-mount-void",
+          mountPoint,
+          `data under mount point '${mountPoint.path}' is not defined in the parent schema and the mounted schema is void`
+        );
+        return;
+      }
     };
     const elementsOf = (element, schemaNode) => Array.from(element.childNodes).filter((child) => isElement2(child) && child.localName === schemaNode.name && child.namespaceURI === schemaNode.namespace);
     const choiceMemberElements = (element, member) => member.kind === "choice" ? choiceEntries(element, member) : elementsOf(element, member);
@@ -7141,7 +7191,37 @@ var YangEngine = (() => {
         }
       }
     }
-    return cancelled ? { status: "indeterminate", issues: [...issues, { code: "cancelled", path: "/", message: "Validation was cancelled before completion." }] } : { status: issues.length ? "invalid" : indeterminate ? "indeterminate" : "valid", issues };
+    const walkMountPoints = (schemaNode, element) => {
+      if (schemaNode.mountPoint) {
+        const unmatched = unmatchedMountPointChildren(element, schemaNode);
+        if (unmatched.length) reportUnmatchedMountPointData(schemaNode, unmatched);
+      }
+      for (const child of schemaNode.children) {
+        if (child.kind === "choice" || child.kind === "case") {
+          for (const member of child.children) {
+            if (member.kind === "case") {
+              for (const caseMember of member.children) {
+                for (const entry of elementsOf(element, caseMember)) walkMountPoints(caseMember, entry);
+              }
+            } else {
+              for (const entry of elementsOf(element, member)) walkMountPoints(member, entry);
+            }
+          }
+          continue;
+        }
+        for (const entry of elementsOf(element, child)) walkMountPoints(child, entry);
+      }
+    };
+    if (!cancelled) {
+      const top = instance.documentElement;
+      if (top) {
+        for (const root of roots) {
+          const entries = top.localName === root.name && top.namespaceURI === root.namespace ? [top] : Array.from(top.childNodes).filter((child) => isElement2(child) && child.localName === root.name && child.namespaceURI === root.namespace);
+          for (const entry of entries) walkMountPoints(root, entry);
+        }
+      }
+    }
+    return cancelled ? { status: "indeterminate", issues: [...issues, ...pendingIssues, { code: "cancelled", path: "/", message: "Validation was cancelled before completion." }] } : { status: issues.length ? "invalid" : indeterminate ? "indeterminate" : "valid", issues: [...issues, ...pendingIssues] };
   }
   function parseInstanceIdentifier(value, context) {
     if (!value.startsWith("/")) return { ok: false, reason: "must start with '/'" };

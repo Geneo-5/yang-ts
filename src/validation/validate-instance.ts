@@ -17,6 +17,8 @@ export type ValidationIssueCode =
   | "instance-identifier-dangling"
   | "must-unmet"
   | "when-unexpected-node"
+  | "schema-mount-void"
+  | "pending.schema-mount-unavailable"
   | "cancelled";
 
 export interface ValidationIssue {
@@ -34,7 +36,9 @@ export interface InstanceValidationResult {
 /**
  * RFC 8528 §3.3: a host-injected provider that resolves the mounted schema
  * for a mount point. Returns the compiled mounted schema, or `undefined`
- * when the mount point is void/unavailable. No behaviour change when absent.
+ * when the mount point is void (§3.3: instances MUST NOT contain any data
+ * except those defined in the parent schema). No behaviour change when
+ * absent: without a provider the mount point is reported as unavailable.
  */
 export interface MountedSchemaProvider {
   /**
@@ -90,12 +94,69 @@ export function validateDataTree(
     Boolean(options.signal?.aborted)
     || (deadline !== undefined && Date.now() - deadline.startedAt >= deadline.limit);
   const issues: ValidationIssue[] = [];
+  // RFC 8528 §3.3: pending issues report an unavailable mount point without
+  // affecting the verdict — they keep the status `indeterminate`, never
+  // `invalid`.
+  const pendingIssues: ValidationIssue[] = [];
   let indeterminate = false;
   let cancelled = false;
 
   const isElement = (node: Node | null): node is Element => node !== null && node.nodeType === 1;
   const issue = (code: ValidationIssueCode, schemaNode: CompiledSchemaNode, message: string): void => {
     issues.push({ code, path: schemaNode.path, message });
+  };
+  const pendingIssue = (code: ValidationIssueCode, schemaNode: CompiledSchemaNode, message: string): void => {
+    pendingIssues.push({ code, path: schemaNode.path, message });
+  };
+
+  // RFC 8528 §3.3: the mounted schema is resolved lazily, once per mount-point
+  // node, by the host-injected provider. An async provider cannot be awaited
+  // by this synchronous validator, so it is treated as unavailable.
+  const isThenable = (value: unknown): value is Promise<unknown> =>
+    value !== null && typeof value === "object" && typeof (value as { then?: unknown }).then === "function";
+  const mountSchemaCache = new WeakMap<CompiledSchemaNode, CompiledYangSchema | undefined | "unavailable">();
+  const resolveMountSchema = (mountPoint: CompiledSchemaNode): CompiledYangSchema | undefined | "unavailable" => {
+    if (!options.mounts) return "unavailable";
+    const cached = mountSchemaCache.get(mountPoint);
+    if (cached !== undefined) return cached;
+    const result = options.mounts.resolveMountedSchema(mountPoint, instance);
+    if (isThenable(result)) {
+      mountSchemaCache.set(mountPoint, "unavailable");
+      return "unavailable";
+    }
+    mountSchemaCache.set(mountPoint, result);
+    return result;
+  };
+  // Instance children of a mount-point element that the parent schema does not
+  // define: the mounted schema owns them (or the mount is void/unavailable).
+  const unmatchedMountPointChildren = (element: Element, schemaNode: CompiledSchemaNode): Element[] => {
+    const expected = new Set<string>();
+    const collectExpected = (node: CompiledSchemaNode): void => {
+      if (node.kind === "choice" || node.kind === "case") {
+        for (const child of node.children) collectExpected(child);
+        return;
+      }
+      expected.add(`${node.namespace}\0${node.name}`);
+    };
+    for (const child of schemaNode.children) collectExpected(child);
+    return Array.from(element.childNodes)
+      .filter((child): child is Element => isElement(child))
+      .filter(child => !expected.has(`${child.namespaceURI}\0${child.localName}`));
+  };
+  const reportUnmatchedMountPointData = (mountPoint: CompiledSchemaNode, unmatched: Element[]): void => {
+    const resolved = resolveMountSchema(mountPoint);
+    if (resolved === "unavailable") {
+      indeterminate = true;
+      pendingIssue("pending.schema-mount-unavailable", mountPoint,
+        `data under mount point '${mountPoint.path}' is not defined in the parent schema and no provider answered`);
+      return;
+    }
+    if (resolved === undefined) {
+      issue("schema-mount-void", mountPoint,
+        `data under mount point '${mountPoint.path}' is not defined in the parent schema and the mounted schema is void`);
+      return;
+    }
+    // The mounted schema defines the data: jail validation lands in step 2.4.
   };
   const elementsOf = (element: Element, schemaNode: CompiledSchemaNode): Element[] =>
     Array.from(element.childNodes)
@@ -363,11 +424,48 @@ export function validateDataTree(
       }
     }
   }
+  // RFC 8528 §3.3: data under a mount point that the parent schema does not
+  // define is invisible to the accessible tree (it drops unmatched elements),
+  // so it is detected on the original instance document instead. The walk
+  // mirrors the schema tree, so nested mount points are covered.
+  const walkMountPoints = (schemaNode: CompiledSchemaNode, element: Element): void => {
+    if (schemaNode.mountPoint) {
+      const unmatched = unmatchedMountPointChildren(element, schemaNode);
+      if (unmatched.length) reportUnmatchedMountPointData(schemaNode, unmatched);
+    }
+    for (const child of schemaNode.children) {
+      if (child.kind === "choice" || child.kind === "case") {
+        for (const member of child.children) {
+          if (member.kind === "case") {
+            for (const caseMember of member.children) {
+              for (const entry of elementsOf(element, caseMember)) walkMountPoints(caseMember, entry);
+            }
+          } else {
+            for (const entry of elementsOf(element, member)) walkMountPoints(member, entry);
+          }
+        }
+        continue;
+      }
+      for (const entry of elementsOf(element, child)) walkMountPoints(child, entry);
+    }
+  };
+  if (!cancelled) {
+    const top = instance.documentElement;
+    if (top) {
+      for (const root of roots) {
+        const entries = top.localName === root.name && top.namespaceURI === root.namespace
+          ? [top]
+          : Array.from(top.childNodes).filter((child): child is Element =>
+            isElement(child) && child.localName === root.name && child.namespaceURI === root.namespace);
+        for (const entry of entries) walkMountPoints(root, entry);
+      }
+    }
+  }
   // Cancellation replaces the verdict: a partial tree walk says nothing about
   // the whole instance, so the status is indeterminate and `cancelled` says why.
   return cancelled
-    ? { status: "indeterminate", issues: [...issues, { code: "cancelled", path: "/", message: "Validation was cancelled before completion." }] }
-    : { status: issues.length ? "invalid" : indeterminate ? "indeterminate" : "valid", issues };
+    ? { status: "indeterminate", issues: [...issues, ...pendingIssues, { code: "cancelled", path: "/", message: "Validation was cancelled before completion." }] }
+    : { status: issues.length ? "invalid" : indeterminate ? "indeterminate" : "valid", issues: [...issues, ...pendingIssues] };
 }
 
 /** One node step of an RFC 7950 instance-identifier (section 9.13): a node
