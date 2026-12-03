@@ -10,6 +10,8 @@
  * JavaScript regex source that is semantically identical:
  * - `\d` → `\p{Nd}` (Unicode decimal digits), `\D` → `[^\p{Nd}]`;
  * - `\s` → `[\x20\x09\x0A\x0D]` (XML whitespace), `\S` → its complement;
+ * - `\n`, `\r`, `\t` → the same characters (XML Schema 2.0 §F.1 single
+ *   character escapes: newline, return, tab);
  * - `\p{…}` / `\P{…}` → `\p{…}` / `[^\p{…}]` (property names are passed
  *   through and validated by the RegExp constructor);
  * - `^` and `$` outside a character class are ordinary characters in XML
@@ -18,11 +20,13 @@
  *   `\p{…}` are handled as single code points.
  *
  * Patterns that cannot be proven equivalent stay pending:
- * - `\w`, `\i`, `\c`, `\C`, and any escape whose JavaScript meaning differs
- *   from the XSD "backslash + character = character" rule (`\n \t \r \f \v
- *   \b \a \e \0 \x \u \c`), backreferences `\1…\9`, `(?`-prefixed groups,
- *   character-class subtraction `[a-[b]]` and `[]`/`[^]` forms, which XML
- *   Schema treats differently from JavaScript;
+ * - `\w`, `\W`, `\i`, `\I`, `\c`, `\C` (XML Schema multi-character
+ *   escapes whose exact translations depend on the Unicode definitions that
+ *   vary between XML Schema 1.0 and 2.0), and any escape whose JavaScript
+ *   meaning differs from the XSD "backslash + character = character" rule
+ *   (`\f \v \b \a \e \0 \x \u \c`), backreferences `\1…\9`, `(?`-prefixed
+ *   groups, character-class subtraction `[a-[b]]` and `[]`/`[^]` forms, which
+ *   XML Schema treats differently from JavaScript;
  * - `\D`, `\S` or `\P{…}` inside a character class are translated as a
  *   whole class (`[\D]` → `[^\p{Nd}]`, `[\S]` → `[^\x20\x09\x0A\x0D]`,
  *   `[\P{…}]` → `[^\p{…}]`), because a complement is not a valid class
@@ -47,9 +51,12 @@ const MAX_QUANTIFIER_BOUND = 999;
  * pending. The syntax elements that diverge (and are therefore rejected
  * here):
  * - `\d \D \s \S \p \P` — translated to their Unicode-wide equivalents;
- * - `\w`, `\i`, `\c`, `\C` — not defined by XML Schema, or defined
- *   differently (XML name start/char);
- * - `\n \t \r \f \v \b \a \e \0 \x \u \c` — JavaScript interprets these as
+ * - `\n \r \t` — translated to the same characters (XML Schema 2.0 §F.1
+ *   single character escapes: newline, return, tab);
+ * - `\w`, `\W`, `\i`, `\I`, `\c`, `\C` — XML Schema multi-character
+ *   escapes whose exact translations depend on the Unicode definitions that
+ *   vary between XML Schema 1.0 and 2.0;
+ * - `\f \v \b \a \e \0 \x \u \c` — JavaScript interprets these as
  *   control characters or escapes, XML Schema treats them as the literal
  *   character;
  * - backreferences `\1…\9` and `(?`-prefixed groups — accepted or rejected
@@ -162,10 +169,17 @@ function translateXsdPattern(pattern: string): string | undefined {
         continue;
       }
       if (/[1-9]/.test(next)) return undefined; // backreference
+      // XML Schema 2.0 §F.1 single character escapes: \n \r \t mean newline,
+      // return and tab — the same characters JavaScript's \n \r \t mean.
+      if (next === "n" || next === "r" || next === "t") {
+        out += `\\${next}`;
+        index += 2;
+        continue;
+      }
       // Escapes whose JavaScript meaning differs from the XSD
       // "backslash + character = character" rule, and escapes XML Schema
       // does not define at all.
-      if ("ntrfvabec0xuwiW".includes(next)) return undefined;
+      if ("fvabec0xuwiW".includes(next)) return undefined;
       // Any other escape is the character itself in both grammars.
       out += `\\${next}`;
       index += 2;

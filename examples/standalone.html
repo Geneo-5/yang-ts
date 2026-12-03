@@ -6071,7 +6071,12 @@ var YangEngine = (() => {
           continue;
         }
         if (/[1-9]/.test(next)) return void 0;
-        if ("ntrfvabec0xuwiW".includes(next)) return void 0;
+        if (next === "n" || next === "r" || next === "t") {
+          out += `\\${next}`;
+          index += 2;
+          continue;
+        }
+        if ("fvabec0xuwiW".includes(next)) return void 0;
         out += `\\${next}`;
         index += 2;
         continue;

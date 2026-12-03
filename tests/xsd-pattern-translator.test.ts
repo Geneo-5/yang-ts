@@ -112,8 +112,30 @@ describe("XSD pattern translator (Stage 7b P2)", () => {
     expect(compiled!.test("192.168.0.1%")).toBe(false);
   });
 
-  it("keeps divergent escapes pending (\\w \\b \\n \\x \\u \\c \\i)", () => {
-    for (const pattern of ["\\w+", "\\b", "\\n", "\\x41", "\\u0041", "\\cA", "\\i", "\\W", "\\C"]) {
+  it("translates \\n \\r \\t to the XML Schema single character escapes", () => {
+    const newline = compileXsdPattern("\\n");
+    expect(newline).toBeInstanceOf(RegExp);
+    expect(newline!.test("\n")).toBe(true);
+    expect(newline!.test("n")).toBe(false);
+
+    const carriageReturn = compileXsdPattern("\\r");
+    expect(carriageReturn).toBeInstanceOf(RegExp);
+    expect(carriageReturn!.test("\r")).toBe(true);
+    expect(carriageReturn!.test("r")).toBe(false);
+
+    const tab = compileXsdPattern("\\t");
+    expect(tab).toBeInstanceOf(RegExp);
+    expect(tab!.test("\t")).toBe(true);
+    expect(tab!.test("t")).toBe(false);
+
+    const mixed = compileXsdPattern("a\\nb\\tc\\rd");
+    expect(mixed).toBeInstanceOf(RegExp);
+    expect(mixed!.test("a\nb\tc\rd")).toBe(true);
+    expect(mixed!.test("anbctrd")).toBe(false);
+  });
+
+  it("keeps divergent escapes pending (\\w \\b \\x \\u \\c \\i)", () => {
+    for (const pattern of ["\\w+", "\\b", "\\x41", "\\u0041", "\\cA", "\\i", "\\W", "\\C"]) {
       expect(compileXsdPattern(pattern), `pattern ${JSON.stringify(pattern)} must stay pending`).toBeUndefined();
     }
   });
