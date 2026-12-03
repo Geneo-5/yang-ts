@@ -11,3 +11,9 @@ Run every check the CI runs (`.github/workflows/ci.yml`), in order, and do not c
 5. `npm audit` — dependency audit; a finding is triaged, never ignored.
 
 The CI file is the source of truth: if it gains a check, the rule gains it too.
+
+- Do not re-evaluate a hypothesis or approach that has already been tested.
+- Never run the exact same shell command, search, or file edit twice with identical arguments.
+- After 2 failed attempts to fix the same error, stop immediately, summarize the blocker in 3 short bullet points, and ask the user for guidance.
+- Keep internal reasoning concise and action-oriented; avoid circular self-corrections and move directly to the next concrete step or final answer.
+
