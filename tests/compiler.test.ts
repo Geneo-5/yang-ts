@@ -570,4 +570,24 @@ describe("semantic compilation foundation", () => {
       ["invalid-type-restriction", "path"], ["invalid-type-restriction", "fraction-digits"],
     ]);
   });
+
+  it("accepts repeatable revision and linkage statements without cardinality diagnostics", async () => {
+    // RFC 7950 grammar (§14): `revision-stmts = *revision-stmt` and
+    // `linkage-stmts = *import-stmt *include-stmt` — both repeatable.
+    const module = parseYang(`module revisioned {
+      yang-version 1.1;
+      namespace "urn:revisioned"; prefix r;
+      revision 2024-01-01 { description "first"; }
+      revision 2025-06-15 { description "second"; }
+      import other { prefix o; }
+      import another { prefix a; }
+      container offered { leaf id { type string; } }
+    }`);
+    const moduleSet = await resolveModuleSet([module], { async loadModule() { return undefined; } });
+    const schema = compileYangModules(moduleSet);
+    expect(schema.diagnostics.filter(diagnostic => diagnostic.code === "invalid-statement-cardinality")).toEqual([]);
+    // Both revisions stay in the AST (only the first is read by the compiler).
+    const revisions = module.children.filter(child => child.keyword === "revision");
+    expect(revisions.map(child => child.argument)).toEqual(["2024-01-01", "2025-06-15"]);
+  });
 });
