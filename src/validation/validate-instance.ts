@@ -143,7 +143,32 @@ export function validateDataTree(
       .filter((child): child is Element => isElement(child))
       .filter(child => !expected.has(`${child.namespaceURI}\0${child.localName}`));
   };
-  const reportUnmatchedMountPointData = (mountPoint: CompiledSchemaNode, unmatched: Element[]): void => {
+  // RFC 8528 §4: the mounted schema works exactly as a top-level schema,
+  // confined to the mount jail. The synthetic instance document's document
+  // element is a copy of the mount-point instance element, so the mounted
+  // schema's roots are interpreted with the mount point as the root node and
+  // relative paths inside the mounted schema see the jail as their root.
+  const validateMountedInstance = (mountPoint: CompiledSchemaNode, element: Element, mountedSchema: CompiledYangSchema): void => {
+    const syntheticDoc = instance.implementation.createDocument(null, "", null);
+    const syntheticRoot = syntheticDoc.importNode(element, true);
+    syntheticDoc.appendChild(syntheticRoot);
+    const result = validateDataTree(mountedSchema, syntheticDoc, {
+      ...(options.signal !== undefined ? { signal: options.signal } : {}),
+      ...(options.deadlineMs !== undefined ? { deadlineMs: options.deadlineMs } : {}),
+    });
+    for (const resultIssue of result.issues) {
+      if (resultIssue.code === "pending.schema-mount-unavailable") {
+        pendingIssue(resultIssue.code, mountPoint, resultIssue.message);
+      } else if (resultIssue.code === "cancelled") {
+        // The parent's own cancellation logic reports the cancelled issue.
+        continue;
+      } else {
+        issues.push({ code: resultIssue.code, path: resultIssue.path, message: resultIssue.message });
+      }
+    }
+    if (result.status === "indeterminate") indeterminate = true;
+  };
+  const reportUnmatchedMountPointData = (mountPoint: CompiledSchemaNode, element: Element, unmatched: Element[]): void => {
     const resolved = resolveMountSchema(mountPoint);
     if (resolved === "unavailable") {
       indeterminate = true;
@@ -156,7 +181,7 @@ export function validateDataTree(
         `data under mount point '${mountPoint.path}' is not defined in the parent schema and the mounted schema is void`);
       return;
     }
-    // The mounted schema defines the data: jail validation lands in step 2.4.
+    validateMountedInstance(mountPoint, element, resolved);
   };
   const elementsOf = (element: Element, schemaNode: CompiledSchemaNode): Element[] =>
     Array.from(element.childNodes)
@@ -431,7 +456,7 @@ export function validateDataTree(
   const walkMountPoints = (schemaNode: CompiledSchemaNode, element: Element): void => {
     if (schemaNode.mountPoint) {
       const unmatched = unmatchedMountPointChildren(element, schemaNode);
-      if (unmatched.length) reportUnmatchedMountPointData(schemaNode, unmatched);
+      if (unmatched.length) reportUnmatchedMountPointData(schemaNode, element, unmatched);
     }
     for (const child of schemaNode.children) {
       if (child.kind === "choice" || child.kind === "case") {

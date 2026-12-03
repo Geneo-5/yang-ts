@@ -6935,7 +6935,26 @@ var YangEngine = (() => {
       for (const child of schemaNode.children) collectExpected(child);
       return Array.from(element.childNodes).filter((child) => isElement2(child)).filter((child) => !expected.has(`${child.namespaceURI}\0${child.localName}`));
     };
-    const reportUnmatchedMountPointData = (mountPoint, unmatched) => {
+    const validateMountedInstance = (mountPoint, element, mountedSchema) => {
+      const syntheticDoc = instance.implementation.createDocument(null, "", null);
+      const syntheticRoot = syntheticDoc.importNode(element, true);
+      syntheticDoc.appendChild(syntheticRoot);
+      const result = validateDataTree(mountedSchema, syntheticDoc, {
+        ...options.signal !== void 0 ? { signal: options.signal } : {},
+        ...options.deadlineMs !== void 0 ? { deadlineMs: options.deadlineMs } : {}
+      });
+      for (const resultIssue of result.issues) {
+        if (resultIssue.code === "pending.schema-mount-unavailable") {
+          pendingIssue(resultIssue.code, mountPoint, resultIssue.message);
+        } else if (resultIssue.code === "cancelled") {
+          continue;
+        } else {
+          issues.push({ code: resultIssue.code, path: resultIssue.path, message: resultIssue.message });
+        }
+      }
+      if (result.status === "indeterminate") indeterminate = true;
+    };
+    const reportUnmatchedMountPointData = (mountPoint, element, unmatched) => {
       const resolved = resolveMountSchema(mountPoint);
       if (resolved === "unavailable") {
         indeterminate = true;
@@ -6954,6 +6973,7 @@ var YangEngine = (() => {
         );
         return;
       }
+      validateMountedInstance(mountPoint, element, resolved);
     };
     const elementsOf = (element, schemaNode) => Array.from(element.childNodes).filter((child) => isElement2(child) && child.localName === schemaNode.name && child.namespaceURI === schemaNode.namespace);
     const choiceMemberElements = (element, member) => member.kind === "choice" ? choiceEntries(element, member) : elementsOf(element, member);
@@ -7194,7 +7214,7 @@ var YangEngine = (() => {
     const walkMountPoints = (schemaNode, element) => {
       if (schemaNode.mountPoint) {
         const unmatched = unmatchedMountPointChildren(element, schemaNode);
-        if (unmatched.length) reportUnmatchedMountPointData(schemaNode, unmatched);
+        if (unmatched.length) reportUnmatchedMountPointData(schemaNode, element, unmatched);
       }
       for (const child of schemaNode.children) {
         if (child.kind === "choice" || child.kind === "case") {

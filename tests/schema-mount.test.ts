@@ -238,3 +238,124 @@ describe("schema-mount void/unavailable mount (RFC 8528 §3.3)", () => {
     expect(result.issues.map(issue => issue.code)).toContain("pending.schema-mount-unavailable");
   });
 });
+
+describe("schema-mount jail validation (RFC 8528 §4)", () => {
+  async function compileWithMountPoint(source: string) {
+    const module = parseYang(source);
+    const moduleSet = await resolveModuleSet([module], { async loadModule() { return undefined; } });
+    return compileYangModules(moduleSet);
+  }
+
+  const mountPointSchema = `module mounted {
+    yang-version 1.1;
+    namespace "urn:mounted"; prefix m;
+    container root {
+      mount-point "root";
+      leaf name { type string; }
+    }
+  }`;
+
+  it("validates the mounted schema against the mount-point instance element (mandatory leaf)", async () => {
+    const { validateDataTree } = await import("../src/index.js");
+    const { parseXml } = await import("./dom.js");
+    const schema = await compileWithMountPoint(mountPointSchema);
+    const instance = parseXml(`<root xmlns="urn:mounted"><name>a</name><extra>b</extra></root>`);
+    const providerSchema = await compileWithMountPoint(`module mounted {
+      yang-version 1.1;
+      namespace "urn:mounted"; prefix m;
+      container root {
+        leaf extra { type string; }
+        leaf required { type string; mandatory true; }
+      }
+    }`);
+    const result = validateDataTree(schema, instance, { mounts: { resolveMountedSchema: () => providerSchema } });
+    expect(result.issues.map(issue => issue.code)).toContain("missing-mandatory");
+  });
+
+  it("validates the mounted schema against the mount-point instance element (must constraint)", async () => {
+    const { validateDataTree } = await import("../src/index.js");
+    const { parseXml } = await import("./dom.js");
+    const schema = await compileWithMountPoint(mountPointSchema);
+    const instance = parseXml(`<root xmlns="urn:mounted"><name>a</name><extra>b</extra></root>`);
+    const providerSchema = await compileWithMountPoint(`module mounted {
+      yang-version 1.1;
+      namespace "urn:mounted"; prefix m;
+      container root {
+        leaf extra { type string; }
+        must "extra = 'expected'";
+      }
+    }`);
+    const result = validateDataTree(schema, instance, { mounts: { resolveMountedSchema: () => providerSchema } });
+    expect(result.issues.map(issue => issue.code)).toContain("must-unmet");
+  });
+
+  it("reports valid when the mounted schema is satisfied", async () => {
+    const { validateDataTree } = await import("../src/index.js");
+    const { parseXml } = await import("./dom.js");
+    const schema = await compileWithMountPoint(mountPointSchema);
+    const instance = parseXml(`<root xmlns="urn:mounted"><name>a</name><extra>b</extra></root>`);
+    const providerSchema = await compileWithMountPoint(`module mounted {
+      yang-version 1.1;
+      namespace "urn:mounted"; prefix m;
+      container root {
+        leaf extra { type string; }
+      }
+    }`);
+    const result = validateDataTree(schema, instance, { mounts: { resolveMountedSchema: () => providerSchema } });
+    expect(result.issues.map(issue => issue.code)).not.toContain("missing-mandatory");
+    expect(result.issues.map(issue => issue.code)).not.toContain("must-unmet");
+    expect(result.issues.map(issue => issue.code)).not.toContain("schema-mount-void");
+    expect(result.issues.map(issue => issue.code)).not.toContain("pending.schema-mount-unavailable");
+  });
+});
+
+describe("schema-mount jail validation (RFC 8528 §4) — leafref", () => {
+  async function compileWithMountPoint(source: string) {
+    const module = parseYang(source);
+    const moduleSet = await resolveModuleSet([module], { async loadModule() { return undefined; } });
+    return compileYangModules(moduleSet);
+  }
+
+  const mountPointSchema = `module mounted {
+    yang-version 1.1;
+    namespace "urn:mounted"; prefix m;
+    container root {
+      mount-point "root";
+      leaf name { type string; }
+    }
+  }`;
+
+  it("reports a dangling leafref when the path leaves the jail", async () => {
+    const { validateDataTree } = await import("../src/index.js");
+    const { parseXml } = await import("./dom.js");
+    const schema = await compileWithMountPoint(mountPointSchema);
+    const instance = parseXml(`<root xmlns="urn:mounted"><name>a</name><extra>b</extra><ref>b</ref></root>`);
+    const providerSchema = await compileWithMountPoint(`module mounted {
+      yang-version 1.1;
+      namespace "urn:mounted"; prefix m;
+      container root {
+        leaf extra { type string; }
+        leaf ref { type leafref { path "/missing"; } }
+      }
+    }`);
+    const result = validateDataTree(schema, instance, { mounts: { resolveMountedSchema: () => providerSchema } });
+    expect(result.issues.map(issue => issue.code)).toContain("leafref-dangling");
+  });
+
+  it("resolves a leafref that points inside the jail", async () => {
+    const { validateDataTree } = await import("../src/index.js");
+    const { parseXml } = await import("./dom.js");
+    const schema = await compileWithMountPoint(mountPointSchema);
+    const instance = parseXml(`<root xmlns="urn:mounted"><name>a</name><extra>b</extra><ref>b</ref></root>`);
+    const providerSchema = await compileWithMountPoint(`module mounted {
+      yang-version 1.1;
+      namespace "urn:mounted"; prefix m;
+      container root {
+        leaf extra { type string; }
+        leaf ref { type leafref { path "../extra"; } }
+      }
+    }`);
+    const result = validateDataTree(schema, instance, { mounts: { resolveMountedSchema: () => providerSchema } });
+    expect(result.issues.map(issue => issue.code)).not.toContain("leafref-dangling");
+  });
+});
