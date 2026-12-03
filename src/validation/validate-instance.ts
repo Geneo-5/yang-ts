@@ -31,9 +31,25 @@ export interface InstanceValidationResult {
   issues: ValidationIssue[];
 }
 
+/**
+ * RFC 8528 §3.3: a host-injected provider that resolves the mounted schema
+ * for a mount point. Returns the compiled mounted schema, or `undefined`
+ * when the mount point is void/unavailable. No behaviour change when absent.
+ */
+export interface MountedSchemaProvider {
+  /**
+   * Resolve the mounted schema for a mount point. The `mountPoint` is the
+   * compiled schema node carrying the `mount-point` statement; the `instance`
+   * is the document being validated.
+   */
+  resolveMountedSchema(mountPoint: CompiledSchemaNode, instance: Document): Promise<CompiledYangSchema | undefined> | CompiledYangSchema | undefined;
+}
+
 export interface InstanceValidationOptions {
   /** Default true: state `config false` data participates in validation. */
   includeState?: boolean;
+  /** RFC 8528 §3.3: host-injected provider for mounted schemas. Absent = no mount-point resolution. */
+  mounts?: MountedSchemaProvider;
   /**
    * Cooperative cancellation: checked at every element visit; an aborted
    * signal yields a `cancelled` issue and an `indeterminate` status instead of

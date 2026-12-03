@@ -90,7 +90,7 @@ export type { CompiledSchemaNode, CompiledYangSchema } from "./yang/compiler.js"
 export type { CompiledSchemaJson } from "./yang/serialization.js";
 export type { YangModule, YangStatement } from "./yang/ast.js";
 export type { FormField, FormControlKind, FormValidationStatus, FormRpcOperation } from "./forms/form-model.js";
-export type { InstanceValidationResult, ValidationIssue, ValidationIssueCode } from "./validation/validate-instance.js";
+export type { InstanceValidationResult, ValidationIssue, ValidationIssueCode, MountedSchemaProvider } from "./validation/validate-instance.js";
 export type { CandidateEvaluation } from "./validation/candidates.js";
 export type { ConstraintEvaluation, ConstraintEvaluator } from "./xpath/evaluate-constraints.js";
 export type { RestconfDataRequest, RestconfRpcRequest, RestconfQueryParameters, RestconfDatastore, YangPathSegment, YangPathKey, RestconfScalar } from "./restconf/paths.js";
