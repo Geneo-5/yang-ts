@@ -6056,6 +6056,7 @@ var YangEngine = (() => {
     if (body === "\\D") return "[^\\p{Nd}]";
     if (body === "\\S") return "[^\\x20\\x09\\x0A\\x0D]";
     if (body === "\\s") return "[\\x20\\x09\\x0A\\x0D]";
+    if (body === "\\I") return "[^\\p{L}_:]";
     if (body.startsWith("\\P{") && body.endsWith("}")) {
       const prop = body.slice(3, -1);
       if (!/^[A-Za-z][A-Za-z0-9_]*(?:-[A-Za-z0-9_]+)*$/.test(prop)) return void 0;
@@ -6111,7 +6112,23 @@ var YangEngine = (() => {
           index += 2;
           continue;
         }
-        if ("fvabec0xuwiW".includes(next)) return void 0;
+        if (next === "i") {
+          if (inClass) {
+            out += "\\p{L}_:";
+            index += 2;
+            continue;
+          }
+          out += "[\\p{L}_:]";
+          index += 2;
+          continue;
+        }
+        if (next === "I") {
+          if (inClass) return void 0;
+          out += "[^\\p{L}_:]";
+          index += 2;
+          continue;
+        }
+        if ("fvabec0xuwW".includes(next)) return void 0;
         out += `\\${next}`;
         index += 2;
         continue;

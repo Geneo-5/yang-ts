@@ -134,8 +134,43 @@ describe("XSD pattern translator (Stage 7b P2)", () => {
     expect(mixed!.test("anbctrd")).toBe(false);
   });
 
-  it("keeps divergent escapes pending (\\w \\b \\x \\u \\c \\i)", () => {
-    for (const pattern of ["\\w+", "\\b", "\\x41", "\\u0041", "\\cA", "\\i", "\\W", "\\C"]) {
+  it("translates \\i and \\I to the XML Schema initial-name character class", () => {
+    // XML Schema 2.0 section F.1: \i = Letter | '_' | ':' (initial name
+    // characters), \I = [^\i]. Letter is a Unicode letter (\p{L}).
+    const initial = compileXsdPattern("\\i");
+    expect(initial).toBeInstanceOf(RegExp);
+    expect(initial!.test("a")).toBe(true);
+    expect(initial!.test("_")).toBe(true);
+    expect(initial!.test(":")).toBe(true);
+    expect(initial!.test("Ä")).toBe(true);
+    expect(initial!.test("1")).toBe(false);
+    expect(initial!.test("!")).toBe(false);
+    expect(initial!.test(" ")).toBe(false);
+
+    const notInitial = compileXsdPattern("\\I");
+    expect(notInitial).toBeInstanceOf(RegExp);
+    expect(notInitial!.test("1")).toBe(true);
+    expect(notInitial!.test("!")).toBe(true);
+    expect(notInitial!.test(" ")).toBe(true);
+    expect(notInitial!.test("a")).toBe(false);
+    expect(notInitial!.test("_")).toBe(false);
+    expect(notInitial!.test(":")).toBe(false);
+
+    // \i inside a character class is a positive class item.
+    const inClass = compileXsdPattern("[\\i]{2}");
+    expect(inClass).toBeInstanceOf(RegExp);
+    expect(inClass!.test("a_")).toBe(true);
+    expect(inClass!.test("1a")).toBe(false);
+
+    // \I inside a character class is a complement, translated whole.
+    const wholeNotInitial = compileXsdPattern("[\\I]{2}");
+    expect(wholeNotInitial).toBeInstanceOf(RegExp);
+    expect(wholeNotInitial!.test("12")).toBe(true);
+    expect(wholeNotInitial!.test("aa")).toBe(false);
+  });
+
+  it("keeps divergent escapes pending (\\w \\b \\x \\u \\c \\W \\C)", () => {
+    for (const pattern of ["\\w+", "\\b", "\\x41", "\\u0041", "\\cA", "\\W", "\\C"]) {
       expect(compileXsdPattern(pattern), `pattern ${JSON.stringify(pattern)} must stay pending`).toBeUndefined();
     }
   });

@@ -12,6 +12,9 @@
  * - `\s` → `[\x20\x09\x0A\x0D]` (XML whitespace), `\S` → its complement;
  * - `\n`, `\r`, `\t` → the same characters (XML Schema 2.0 §F.1 single
  *   character escapes: newline, return, tab);
+ * - `\i` → `[\p{L}_:]` / `\p{L}_:` (XML Schema 2.0 §F.1 multi-character
+ *   escape: Letter | '_' | ':', initial name characters), `\I` →
+ *   `[^\p{L}_:]` (the complement);
  * - `\p{…}` / `\P{…}` → `\p{…}` / `[^\p{…}]` (property names are passed
  *   through and validated by the RegExp constructor);
  * - `^` and `$` outside a character class are ordinary characters in XML
@@ -20,10 +23,10 @@
  *   `\p{…}` are handled as single code points.
  *
  * Patterns that cannot be proven equivalent stay pending:
- * - `\w`, `\W`, `\i`, `\I`, `\c`, `\C` (XML Schema multi-character
- *   escapes whose exact translations depend on the Unicode definitions that
- *   vary between XML Schema 1.0 and 2.0), and any escape whose JavaScript
- *   meaning differs from the XSD "backslash + character = character" rule
+ * - `\w`, `\W`, `\c`, `\C` (XML Schema multi-character escapes whose
+ *   exact translations depend on the Unicode definitions that vary between
+ *   XML Schema 1.0 and 2.0), and any escape whose JavaScript meaning differs
+ *   from the XSD "backslash + character = character" rule
  *   (`\f \v \b \a \e \0 \x \u \c`), backreferences `\1…\9`, `(?`-prefixed
  *   groups, character-class subtraction `[a-[b]]` and `[]`/`[^]` forms, which
  *   XML Schema treats differently from JavaScript;
@@ -53,9 +56,11 @@ const MAX_QUANTIFIER_BOUND = 999;
  * - `\d \D \s \S \p \P` — translated to their Unicode-wide equivalents;
  * - `\n \r \t` — translated to the same characters (XML Schema 2.0 §F.1
  *   single character escapes: newline, return, tab);
- * - `\w`, `\W`, `\i`, `\I`, `\c`, `\C` — XML Schema multi-character
- *   escapes whose exact translations depend on the Unicode definitions that
- *   vary between XML Schema 1.0 and 2.0;
+ * - `\i`, `\I` — translated to the XML Schema 2.0 §F.1 multi-character
+ *   escapes (Letter | '_' | ':' and its complement);
+ * - `\w`, `\W`, `\c`, `\C` — XML Schema multi-character escapes whose
+ *   exact translations depend on the Unicode definitions that vary between
+ *   XML Schema 1.0 and 2.0;
  * - `\f \v \b \a \e \0 \x \u \c` — JavaScript interprets these as
  *   control characters or escapes, XML Schema treats them as the literal
  *   character;
@@ -111,6 +116,7 @@ function translateWholeClass(body: string): string | undefined {
   if (body === "\\D") return "[^\\p{Nd}]";
   if (body === "\\S") return "[^\\x20\\x09\\x0A\\x0D]";
   if (body === "\\s") return "[\\x20\\x09\\x0A\\x0D]";
+  if (body === "\\I") return "[^\\p{L}_:]";
   if (body.startsWith("\\P{") && body.endsWith("}")) {
     const prop = body.slice(3, -1);
     if (!/^[A-Za-z][A-Za-z0-9_]*(?:-[A-Za-z0-9_]+)*$/.test(prop)) return undefined;
@@ -176,10 +182,24 @@ function translateXsdPattern(pattern: string): string | undefined {
         index += 2;
         continue;
       }
+      // XML Schema 2.0 section F.1 multi-character escapes: \i = Letter | '_' | ':'
+      // (initial name characters), \I = [^\i]. Letter is a Unicode letter.
+      if (next === "i") {
+        if (inClass) { out += "\\p{L}_:"; index += 2; continue; }
+        out += "[\\p{L}_:]";
+        index += 2;
+        continue;
+      }
+      if (next === "I") {
+        if (inClass) return undefined; // complement is not a class item
+        out += "[^\\p{L}_:]";
+        index += 2;
+        continue;
+      }
       // Escapes whose JavaScript meaning differs from the XSD
       // "backslash + character = character" rule, and escapes XML Schema
       // does not define at all.
-      if ("fvabec0xuwiW".includes(next)) return undefined;
+      if ("fvabec0xuwW".includes(next)) return undefined;
       // Any other escape is the character itself in both grammars.
       out += `\\${next}`;
       index += 2;
