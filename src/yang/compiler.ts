@@ -135,6 +135,8 @@ export interface CompiledYangSchema {
   diagnostics: CompilerDiagnostic[];
   modules: readonly YangModule[];
   submodules: readonly YangModule[];
+  /** RFC 8528 §3.3: mount-point index keyed by `module:label` (the module where a grouping is USED binds the label). */
+  mountPoints: Readonly<Record<string, readonly CompiledSchemaNode[]>>;
 }
 
 export interface YangCompilerOptions {
@@ -196,6 +198,22 @@ function dataChildren(node: YangStatement): YangStatement[] {
 /** Compile data trees and apply schema-node augments; type and expression statements remain source-linked for later passes. */
 export function compileYangModules(moduleSet: YangModuleSet, options: YangCompilerOptions = {}): CompiledYangSchema {
   const diagnostics: CompilerDiagnostic[] = [];
+  // RFC 8528 §3.3: mount-point index keyed by `module:label`. The module where
+  // a grouping is USED binds the label (per the extension's description).
+  const mountPoints: Record<string, CompiledSchemaNode[]> = {};
+  const addMountPoint = (node: CompiledSchemaNode): void => {
+    if (!node.mountPoint) return;
+    const label = node.mountPoint.argument?.trim();
+    if (!label) return;
+    const key = `${node.module}:${label}`;
+    (mountPoints[key] ??= []).push(node);
+  };
+  const walkMountPoints = (nodes: readonly CompiledSchemaNode[]): void => {
+    for (const node of nodes) {
+      addMountPoint(node);
+      walkMountPoints(node.children);
+    }
+  };
   // RFC 7950 section 5.6.5: differently pinned imports may pull several
   // revisions of one module into the closure, but every reference binds by
   // module name here, so compilation keeps one revision per name — the
@@ -294,6 +312,15 @@ export function compileYangModules(moduleSet: YangModuleSet, options: YangCompil
   // statement MUST NOT be used in YANG version 1 modules.
   const MOUNT_POINT_PARENTS = new Set(["container", "list"]);
   const YANG_IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_.-]*$/;
+  // RFC 8528 §3.1: a YANG 1 module must not reach a mount-point, neither
+  // explicitly nor via uses. Recursively check a statement tree.
+  const containsMountPoint = (statement: YangStatement): boolean => {
+    if (childrenOf(statement, "mount-point").length > 0) return true;
+    for (const child of statement.children) {
+      if (containsMountPoint(child)) return true;
+    }
+    return false;
+  };
   const validateSchemaMount = (statement: YangStatement, root: YangModule): void => {
     const mountPoints = childrenOf(statement, "mount-point");
     if (mountPoints.length === 0) return;
@@ -638,6 +665,15 @@ export function compileYangModules(moduleSet: YangModuleSet, options: YangCompil
         })()
         : findSymbol("grouping", groupingStack, sourceModule, rawName);
       if (!entry) { report("unresolved-grouping", `Grouping '${rawName}' was not found`, owner, statement); return []; }
+      // RFC 8528 §3.1: a YANG 1 module must not reach a mount-point, neither
+      // explicitly nor via uses.
+      const ownerYangVersion = childOf(owner, "yang-version")?.argument;
+      if (ownerYangVersion === undefined || ownerYangVersion === "1") {
+        if (containsMountPoint(entry.statement)) {
+          report("invalid-schema-mount", `Grouping '${rawName}' contains a mount-point, which is not allowed in a YANG version 1 module`, owner, statement);
+          return [];
+        }
+      }
       if (groupingStack.some(level => level.statement === entry.statement)) {
         report("uses-cycle", `Grouping uses cycle: ${[...groupingStack.map(level => level.statement.argument ?? ""), rawName].join(" -> ")}`, owner, statement);
         return [];
@@ -1172,7 +1208,8 @@ export function compileYangModules(moduleSet: YangModuleSet, options: YangCompil
     visited.add(id);
   };
   for (const identity of identities) checkIdentityCycle(identity);
-  return { roots, operations, identities, diagnostics, modules, submodules };
+  walkMountPoints(roots);
+  return { roots, operations, identities, diagnostics, modules, submodules, mountPoints };
 }
 
 /** Test transitive identity derivation using module-qualified `module:name` identities. */

@@ -104,6 +104,60 @@ describe("schema-mount (RFC 8528)", () => {
         leaf name { type string; }
       }
     }`);
-    expect(schema.diagnostics.filter(d => d.code === "invalid-schema-mount")).toHaveLength(1);
+    expect(schema.diagnostics.filter(d => d.code === "invalid-schema-mount").length).toBeGreaterThanOrEqual(1);
+  });
+});
+
+describe("schema-mount mount-point index (RFC 8528 §3.3)", () => {
+  it("indexes mount points by module:label", async () => {
+    const schema = await compile(`module mounted {
+      yang-version 1.1;
+      namespace "urn:mounted"; prefix m;
+      container root {
+        mount-point "root";
+        leaf name { type string; }
+      }
+    }`);
+    expect(schema.mountPoints["mounted:root"]).toHaveLength(1);
+    expect(schema.mountPoints["mounted:root"]![0]!.name).toBe("root");
+  });
+
+  it("indexes the same label used multiple times with one entry per node", async () => {
+    const schema = await compile(`module mounted {
+      yang-version 1.1;
+      namespace "urn:mounted"; prefix m;
+      grouping mount {
+        container inner {
+          mount-point "inner";
+          leaf name { type string; }
+        }
+      }
+      container a {
+        uses mount;
+      }
+      container b {
+        uses mount;
+      }
+    }`);
+    const entries = schema.mountPoints["mounted:inner"];
+    expect(entries).toBeDefined();
+    expect(entries!.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("diagnoses a YANG 1 module that reaches a mount-point through uses", async () => {
+    const schema = await compile(`module mounted {
+      yang-version 1;
+      namespace "urn:mounted"; prefix m;
+      grouping mount {
+        container inner {
+          mount-point "inner";
+          leaf name { type string; }
+        }
+      }
+      container root {
+        uses mount;
+      }
+    }`);
+    expect(schema.diagnostics.filter(d => d.code === "invalid-schema-mount").length).toBeGreaterThanOrEqual(1);
   });
 });

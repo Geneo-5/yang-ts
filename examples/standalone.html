@@ -5030,6 +5030,20 @@ var YangEngine = (() => {
   }
   function compileYangModules(moduleSet, options = {}) {
     const diagnostics = [];
+    const mountPoints = {};
+    const addMountPoint = (node) => {
+      if (!node.mountPoint) return;
+      const label = node.mountPoint.argument?.trim();
+      if (!label) return;
+      const key = `${node.module}:${label}`;
+      (mountPoints[key] ?? (mountPoints[key] = [])).push(node);
+    };
+    const walkMountPoints = (nodes) => {
+      for (const node of nodes) {
+        addMountPoint(node);
+        walkMountPoints(node.children);
+      }
+    };
     const newestPerName = (nodes) => {
       const byName = /* @__PURE__ */ new Map();
       for (const node of nodes) {
@@ -5113,23 +5127,30 @@ var YangEngine = (() => {
     };
     const MOUNT_POINT_PARENTS = /* @__PURE__ */ new Set(["container", "list"]);
     const YANG_IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_.-]*$/;
+    const containsMountPoint = (statement) => {
+      if (childrenOf(statement, "mount-point").length > 0) return true;
+      for (const child of statement.children) {
+        if (containsMountPoint(child)) return true;
+      }
+      return false;
+    };
     const validateSchemaMount = (statement, root) => {
-      const mountPoints = childrenOf(statement, "mount-point");
-      if (mountPoints.length === 0) return;
+      const mountPoints2 = childrenOf(statement, "mount-point");
+      if (mountPoints2.length === 0) return;
       const yangVersion = childOf(root, "yang-version")?.argument;
       const isYangVersion1 = yangVersion === void 0 || yangVersion === "1";
       if (!MOUNT_POINT_PARENTS.has(statement.keyword)) {
-        for (const mountPoint of mountPoints) {
+        for (const mountPoint of mountPoints2) {
           report("invalid-schema-mount", `Statement 'mount-point' is not allowed under '${statement.keyword}'`, root, mountPoint);
         }
         return;
       }
-      if (mountPoints.length > 1) {
-        for (const duplicate of mountPoints.slice(1)) {
+      if (mountPoints2.length > 1) {
+        for (const duplicate of mountPoints2.slice(1)) {
           report("invalid-schema-mount", `Statement 'mount-point' may appear at most once under '${statement.keyword}'`, root, duplicate);
         }
       }
-      for (const mountPoint of mountPoints) {
+      for (const mountPoint of mountPoints2) {
         if (isYangVersion1) {
           report("invalid-schema-mount", `Statement 'mount-point' is not allowed in a YANG version 1 module`, root, mountPoint);
           continue;
@@ -5403,6 +5424,13 @@ var YangEngine = (() => {
         if (!entry) {
           report("unresolved-grouping", `Grouping '${rawName}' was not found`, owner, statement);
           return [];
+        }
+        const ownerYangVersion = childOf(owner, "yang-version")?.argument;
+        if (ownerYangVersion === void 0 || ownerYangVersion === "1") {
+          if (containsMountPoint(entry.statement)) {
+            report("invalid-schema-mount", `Grouping '${rawName}' contains a mount-point, which is not allowed in a YANG version 1 module`, owner, statement);
+            return [];
+          }
         }
         if (groupingStack.some((level) => level.statement === entry.statement)) {
           report("uses-cycle", `Grouping uses cycle: ${[...groupingStack.map((level) => level.statement.argument ?? ""), rawName].join(" -> ")}`, owner, statement);
@@ -5946,7 +5974,8 @@ var YangEngine = (() => {
       visited.add(id);
     };
     for (const identity of identities) checkIdentityCycle(identity);
-    return { roots, operations, identities, diagnostics, modules, submodules };
+    walkMountPoints(roots);
+    return { roots, operations, identities, diagnostics, modules, submodules, mountPoints };
   }
   function isIdentityDerivedFrom(schema, identityRef, baseRef) {
     const toIdentityId = (value) => {
@@ -6160,6 +6189,7 @@ var YangEngine = (() => {
     };
     if (raw.type !== void 0) node.type = revStatement(raw.type, `${where}.type`);
     if (raw.resolvedType !== void 0) node.resolvedType = stringOf(raw.resolvedType, `${where}.resolvedType`);
+    if (raw.mountPoint !== void 0) node.mountPoint = revStatement(raw.mountPoint, `${where}.mountPoint`);
     if (raw.featureDisabledValues !== void 0) {
       node.featureDisabledValues = stringArrayOf(raw.featureDisabledValues, `${where}.featureDisabledValues`);
     }
@@ -6259,7 +6289,16 @@ var YangEngine = (() => {
       identities,
       diagnostics,
       modules: rawSchema.modules.map((entry, index) => revModule(entry, `schema.modules[${index}]`)),
-      submodules: rawSchema.submodules.map((entry, index) => revModule(entry, `schema.submodules[${index}]`))
+      submodules: rawSchema.submodules.map((entry, index) => revModule(entry, `schema.submodules[${index}]`)),
+      mountPoints: (() => {
+        if (rawSchema.mountPoints === void 0) return {};
+        const rawMountPoints = asPlainObject(rawSchema.mountPoints, "schema.mountPoints");
+        const mountPoints = {};
+        for (const key of Object.keys(rawMountPoints)) {
+          mountPoints[key] = revNodeArray(rawMountPoints[key], `schema.mountPoints.${key}`);
+        }
+        return mountPoints;
+      })()
     };
   }
 

@@ -235,6 +235,7 @@ function revNode(value: unknown, where: string): CompiledSchemaNode {
   };
   if (raw.type !== undefined) node.type = revStatement(raw.type, `${where}.type`);
   if (raw.resolvedType !== undefined) node.resolvedType = stringOf(raw.resolvedType, `${where}.resolvedType`);
+  if (raw.mountPoint !== undefined) node.mountPoint = revStatement(raw.mountPoint, `${where}.mountPoint`);
   if (raw.featureDisabledValues !== undefined) {
     node.featureDisabledValues = stringArrayOf(raw.featureDisabledValues, `${where}.featureDisabledValues`);
   }
@@ -351,5 +352,14 @@ export function deserializeCompiledSchema(payload: unknown): CompiledYangSchema 
     diagnostics,
     modules: rawSchema.modules.map((entry, index) => revModule(entry, `schema.modules[${index}]`)),
     submodules: rawSchema.submodules.map((entry, index) => revModule(entry, `schema.submodules[${index}]`)),
+    mountPoints: (() => {
+      if (rawSchema.mountPoints === undefined) return {};
+      const rawMountPoints = asPlainObject(rawSchema.mountPoints, "schema.mountPoints");
+      const mountPoints: Record<string, CompiledSchemaNode[]> = {};
+      for (const key of Object.keys(rawMountPoints)) {
+        mountPoints[key] = revNodeArray(rawMountPoints[key], `schema.mountPoints.${key}`);
+      }
+      return mountPoints;
+    })(),
   };
 }
