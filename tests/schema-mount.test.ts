@@ -211,7 +211,7 @@ describe("schema-mount void/unavailable mount (RFC 8528 §3.3)", () => {
         leaf extra { type string; }
       }
     }`);
-    const result = validateDataTree(schema, instance, { mounts: { resolveMountedSchema: () => providerSchema } });
+    const result = validateDataTree(schema, instance, { mounts: { resolveMountedSchema: () => ({ schema: providerSchema }) } });
     expect(result.issues.map(issue => issue.code)).not.toContain("schema-mount-void");
     expect(result.issues.map(issue => issue.code)).not.toContain("pending.schema-mount-unavailable");
   });
@@ -268,7 +268,7 @@ describe("schema-mount jail validation (RFC 8528 §4)", () => {
         leaf required { type string; mandatory true; }
       }
     }`);
-    const result = validateDataTree(schema, instance, { mounts: { resolveMountedSchema: () => providerSchema } });
+    const result = validateDataTree(schema, instance, { mounts: { resolveMountedSchema: () => ({ schema: providerSchema }) } });
     expect(result.issues.map(issue => issue.code)).toContain("missing-mandatory");
   });
 
@@ -285,7 +285,7 @@ describe("schema-mount jail validation (RFC 8528 §4)", () => {
         must "extra = 'expected'";
       }
     }`);
-    const result = validateDataTree(schema, instance, { mounts: { resolveMountedSchema: () => providerSchema } });
+    const result = validateDataTree(schema, instance, { mounts: { resolveMountedSchema: () => ({ schema: providerSchema }) } });
     expect(result.issues.map(issue => issue.code)).toContain("must-unmet");
   });
 
@@ -301,7 +301,7 @@ describe("schema-mount jail validation (RFC 8528 §4)", () => {
         leaf extra { type string; }
       }
     }`);
-    const result = validateDataTree(schema, instance, { mounts: { resolveMountedSchema: () => providerSchema } });
+    const result = validateDataTree(schema, instance, { mounts: { resolveMountedSchema: () => ({ schema: providerSchema }) } });
     expect(result.issues.map(issue => issue.code)).not.toContain("missing-mandatory");
     expect(result.issues.map(issue => issue.code)).not.toContain("must-unmet");
     expect(result.issues.map(issue => issue.code)).not.toContain("schema-mount-void");
@@ -338,7 +338,7 @@ describe("schema-mount jail validation (RFC 8528 §4) — leafref", () => {
         leaf ref { type leafref { path "/missing"; } }
       }
     }`);
-    const result = validateDataTree(schema, instance, { mounts: { resolveMountedSchema: () => providerSchema } });
+    const result = validateDataTree(schema, instance, { mounts: { resolveMountedSchema: () => ({ schema: providerSchema }) } });
     expect(result.issues.map(issue => issue.code)).toContain("leafref-dangling");
   });
 
@@ -355,7 +355,73 @@ describe("schema-mount jail validation (RFC 8528 §4) — leafref", () => {
         leaf ref { type leafref { path "../extra"; } }
       }
     }`);
-    const result = validateDataTree(schema, instance, { mounts: { resolveMountedSchema: () => providerSchema } });
+    const result = validateDataTree(schema, instance, { mounts: { resolveMountedSchema: () => ({ schema: providerSchema }) } });
     expect(result.issues.map(issue => issue.code)).not.toContain("leafref-dangling");
+  });
+});
+
+describe("schema-mount config override (RFC 8528 §3.3)", () => {
+  async function compileWithMountPoint(source: string) {
+    const module = parseYang(source);
+    const moduleSet = await resolveModuleSet([module], { async loadModule() { return undefined; } });
+    return compileYangModules(moduleSet);
+  }
+
+  const mountPointSchema = `module mounted {
+    yang-version 1.1;
+    namespace "urn:mounted"; prefix m;
+    container root {
+      mount-point "root";
+      leaf name { type string; }
+    }
+  }`;
+
+  const configFalseMountPointSchema = `module mounted {
+    yang-version 1.1;
+    namespace "urn:mounted"; prefix m;
+    container root {
+      mount-point "root";
+      config false;
+      leaf name { type string; }
+    }
+  }`;
+
+  const providerSchemaSource = `module mounted {
+    yang-version 1.1;
+    namespace "urn:mounted"; prefix m;
+    container root {
+      leaf extra { type string; }
+      leaf required { type string; mandatory true; }
+    }
+  }`;
+
+  it("hides the mounted subtree and enforces no mandatory requirement when the mount point is config false", async () => {
+    const { validateDataTree } = await import("../src/index.js");
+    const { parseXml } = await import("./dom.js");
+    const schema = await compileWithMountPoint(configFalseMountPointSchema);
+    const instance = parseXml(`<root xmlns="urn:mounted"><name>a</name><extra>b</extra></root>`);
+    const providerSchema = await compileWithMountPoint(providerSchemaSource);
+    const result = validateDataTree(schema, instance, { mounts: { resolveMountedSchema: () => ({ schema: providerSchema }) } });
+    expect(result.issues.map(issue => issue.code)).not.toContain("missing-mandatory");
+  });
+
+  it("hides the mounted subtree and enforces no mandatory requirement when the provider reports config false", async () => {
+    const { validateDataTree } = await import("../src/index.js");
+    const { parseXml } = await import("./dom.js");
+    const schema = await compileWithMountPoint(mountPointSchema);
+    const instance = parseXml(`<root xmlns="urn:mounted"><name>a</name><extra>b</extra></root>`);
+    const providerSchema = await compileWithMountPoint(providerSchemaSource);
+    const result = validateDataTree(schema, instance, { mounts: { resolveMountedSchema: () => ({ schema: providerSchema, config: false }) } });
+    expect(result.issues.map(issue => issue.code)).not.toContain("missing-mandatory");
+  });
+
+  it("validates the mounted subtree normally when neither condition applies", async () => {
+    const { validateDataTree } = await import("../src/index.js");
+    const { parseXml } = await import("./dom.js");
+    const schema = await compileWithMountPoint(mountPointSchema);
+    const instance = parseXml(`<root xmlns="urn:mounted"><name>a</name><extra>b</extra></root>`);
+    const providerSchema = await compileWithMountPoint(providerSchemaSource);
+    const result = validateDataTree(schema, instance, { mounts: { resolveMountedSchema: () => ({ schema: providerSchema }) } });
+    expect(result.issues.map(issue => issue.code)).toContain("missing-mandatory");
   });
 });

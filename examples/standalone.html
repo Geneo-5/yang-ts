@@ -6935,11 +6935,23 @@ var YangEngine = (() => {
       for (const child of schemaNode.children) collectExpected(child);
       return Array.from(element.childNodes).filter((child) => isElement2(child)).filter((child) => !expected.has(`${child.namespaceURI}\0${child.localName}`));
     };
-    const validateMountedInstance = (mountPoint, element, mountedSchema) => {
+    const forceConfigFalseNode = (node) => {
+      const forced = { ...node, config: false, children: node.children.map(forceConfigFalseNode) };
+      delete forced.mountPoint;
+      return forced;
+    };
+    const forceConfigFalse = (schema2) => ({
+      ...schema2,
+      roots: schema2.roots.map(forceConfigFalseNode)
+    });
+    const validateMountedInstance = (mountPoint, element, resolved) => {
+      const forceOverride = mountPoint.config === false || resolved.config === false;
+      const mountedSchema = forceOverride ? forceConfigFalse(resolved.schema) : resolved.schema;
       const syntheticDoc = instance.implementation.createDocument(null, "", null);
       const syntheticRoot = syntheticDoc.importNode(element, true);
       syntheticDoc.appendChild(syntheticRoot);
       const result = validateDataTree(mountedSchema, syntheticDoc, {
+        includeState: forceOverride ? false : options.includeState ?? true,
         ...options.signal !== void 0 ? { signal: options.signal } : {},
         ...options.deadlineMs !== void 0 ? { deadlineMs: options.deadlineMs } : {}
       });

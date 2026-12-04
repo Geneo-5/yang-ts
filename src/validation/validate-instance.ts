@@ -40,13 +40,27 @@ export interface InstanceValidationResult {
  * except those defined in the parent schema). No behaviour change when
  * absent: without a provider the mount point is reported as unavailable.
  */
+/**
+ * RFC 8528 §3.3: the mounted schema as resolved by the host-injected provider.
+ * The `config` flag is the "config" leaf of the corresponding /schema-mounts
+ * list entry; when it is false (or the mount point itself is config false),
+ * every node in the mounted schema is forced read-only (config false).
+ */
+export interface MountedSchemaResult {
+  /** The compiled mounted schema. */
+  schema: CompiledYangSchema;
+  /** RFC 8528 §3.3: the "config" leaf of the corresponding /schema-mounts list entry. Absent = true. */
+  config?: boolean;
+}
+
 export interface MountedSchemaProvider {
   /**
    * Resolve the mounted schema for a mount point. The `mountPoint` is the
    * compiled schema node carrying the `mount-point` statement; the `instance`
-   * is the document being validated.
+   * is the document being validated. Returns the mounted schema result, or
+   * `undefined` when the mount point is void (§3.3).
    */
-  resolveMountedSchema(mountPoint: CompiledSchemaNode, instance: Document): Promise<CompiledYangSchema | undefined> | CompiledYangSchema | undefined;
+  resolveMountedSchema(mountPoint: CompiledSchemaNode, instance: Document): Promise<MountedSchemaResult | undefined> | MountedSchemaResult | undefined;
 }
 
 export interface InstanceValidationOptions {
@@ -114,8 +128,8 @@ export function validateDataTree(
   // by this synchronous validator, so it is treated as unavailable.
   const isThenable = (value: unknown): value is Promise<unknown> =>
     value !== null && typeof value === "object" && typeof (value as { then?: unknown }).then === "function";
-  const mountSchemaCache = new WeakMap<CompiledSchemaNode, CompiledYangSchema | undefined | "unavailable">();
-  const resolveMountSchema = (mountPoint: CompiledSchemaNode): CompiledYangSchema | undefined | "unavailable" => {
+  const mountSchemaCache = new WeakMap<CompiledSchemaNode, MountedSchemaResult | undefined | "unavailable">();
+  const resolveMountSchema = (mountPoint: CompiledSchemaNode): MountedSchemaResult | undefined | "unavailable" => {
     if (!options.mounts) return "unavailable";
     const cached = mountSchemaCache.get(mountPoint);
     if (cached !== undefined) return cached;
@@ -143,16 +157,32 @@ export function validateDataTree(
       .filter((child): child is Element => isElement(child))
       .filter(child => !expected.has(`${child.namespaceURI}\0${child.localName}`));
   };
+  // RFC 8528 §3.3: when the config override applies, every node of the mounted
+  // schema is forced read-only (config false) and invisible to the validation.
+  // The forced copy also strips `mountPoint` so the recursive walk never
+  // re-enters the jail through nested mount points.
+  const forceConfigFalseNode = (node: CompiledSchemaNode): CompiledSchemaNode => {
+    const forced: CompiledSchemaNode = { ...node, config: false, children: node.children.map(forceConfigFalseNode) };
+    delete forced.mountPoint;
+    return forced;
+  };
+  const forceConfigFalse = (schema: CompiledYangSchema): CompiledYangSchema => ({
+    ...schema,
+    roots: schema.roots.map(forceConfigFalseNode),
+  });
   // RFC 8528 §4: the mounted schema works exactly as a top-level schema,
   // confined to the mount jail. The synthetic instance document's document
   // element is a copy of the mount-point instance element, so the mounted
   // schema's roots are interpreted with the mount point as the root node and
   // relative paths inside the mounted schema see the jail as their root.
-  const validateMountedInstance = (mountPoint: CompiledSchemaNode, element: Element, mountedSchema: CompiledYangSchema): void => {
+  const validateMountedInstance = (mountPoint: CompiledSchemaNode, element: Element, resolved: MountedSchemaResult): void => {
+    const forceOverride = mountPoint.config === false || resolved.config === false;
+    const mountedSchema = forceOverride ? forceConfigFalse(resolved.schema) : resolved.schema;
     const syntheticDoc = instance.implementation.createDocument(null, "", null);
     const syntheticRoot = syntheticDoc.importNode(element, true);
     syntheticDoc.appendChild(syntheticRoot);
     const result = validateDataTree(mountedSchema, syntheticDoc, {
+      includeState: forceOverride ? false : (options.includeState ?? true),
       ...(options.signal !== undefined ? { signal: options.signal } : {}),
       ...(options.deadlineMs !== undefined ? { deadlineMs: options.deadlineMs } : {}),
     });
