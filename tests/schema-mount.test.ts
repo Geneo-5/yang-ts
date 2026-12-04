@@ -425,3 +425,87 @@ describe("schema-mount config override (RFC 8528 §3.3)", () => {
     expect(result.issues.map(issue => issue.code)).toContain("missing-mandatory");
   });
 });
+
+describe("schema-mount nested mounts (RFC 8528 §3.4)", () => {
+  async function compileWithMountPoint(source: string) {
+    const module = parseYang(source);
+    const moduleSet = await resolveModuleSet([module], { async loadModule() { return undefined; } });
+    return compileYangModules(moduleSet);
+  }
+
+  const parentSchema = `module mounted {
+    yang-version 1.1;
+    namespace "urn:mounted"; prefix m;
+    container root {
+      mount-point "root";
+      leaf name { type string; }
+    }
+  }`;
+
+  const outerMountedSchema = `module mounted {
+    yang-version 1.1;
+    namespace "urn:mounted"; prefix m;
+    container root {
+      container inner {
+        mount-point "inner";
+        leaf extra { type string; }
+      }
+    }
+  }`;
+
+  const nestedMountedSchema = `module mounted {
+    yang-version 1.1;
+    namespace "urn:mounted"; prefix m;
+    container inner {
+      leaf leaf { type string; mandatory true; }
+    }
+  }`;
+
+  it("recurses into a nested mount point and validates the nested jail", async () => {
+    const { validateDataTree } = await import("../src/index.js");
+    const { parseXml } = await import("./dom.js");
+    const schema = await compileWithMountPoint(parentSchema);
+    const outer = await compileWithMountPoint(outerMountedSchema);
+    const nested = await compileWithMountPoint(nestedMountedSchema);
+    const instance = parseXml(`<root xmlns="urn:mounted"><name>a</name><inner><leaf>x</leaf></inner></root>`);
+    const result = validateDataTree(schema, instance, {
+      mounts: {
+        resolveMountedSchema: (mountPoint) => mountPoint.name === "root"
+          ? { schema: outer }
+          : { schema: nested },
+      },
+    });
+    expect(result.issues.map(issue => issue.code)).not.toContain("missing-mandatory");
+    expect(result.issues.map(issue => issue.code)).not.toContain("schema-mount-void");
+    expect(result.issues.map(issue => issue.code)).not.toContain("pending.schema-mount-unavailable");
+  });
+
+  it("propagates hard issues from the nested jail", async () => {
+    const { validateDataTree } = await import("../src/index.js");
+    const { parseXml } = await import("./dom.js");
+    const schema = await compileWithMountPoint(parentSchema);
+    const outer = await compileWithMountPoint(outerMountedSchema);
+    const nested = await compileWithMountPoint(nestedMountedSchema);
+    const instance = parseXml(`<root xmlns="urn:mounted"><name>a</name><inner><unknown>x</unknown></inner></root>`);
+    const result = validateDataTree(schema, instance, {
+      mounts: {
+        resolveMountedSchema: (mountPoint) => mountPoint.name === "root"
+          ? { schema: outer }
+          : { schema: nested },
+      },
+    });
+    expect(result.issues.map(issue => issue.code)).toContain("missing-mandatory");
+  });
+
+  it("stops a nested mount cycle with pending.schema-mount-cycle", async () => {
+    const { validateDataTree } = await import("../src/index.js");
+    const { parseXml } = await import("./dom.js");
+    const schema = await compileWithMountPoint(parentSchema);
+    const instance = parseXml(`<root xmlns="urn:mounted"><name>a</name><extra>b</extra></root>`);
+    const result = validateDataTree(schema, instance, {
+      mounts: { resolveMountedSchema: () => ({ schema }) },
+    });
+    expect(result.issues.map(issue => issue.code)).toContain("pending.schema-mount-cycle");
+    expect(result.status).toBe("indeterminate");
+  });
+});

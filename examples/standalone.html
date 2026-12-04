@@ -6896,8 +6896,8 @@ var YangEngine = (() => {
     const includeState = options.includeState ?? true;
     const evaluator = createConstraintEvaluator(schema);
     const resolveLeafref = createLeafrefResolver(schema);
-    const deadline = (options.deadlineMs ?? void 0) === void 0 ? void 0 : { startedAt: Date.now(), limit: options.deadlineMs };
-    const cancelledNow = () => Boolean(options.signal?.aborted) || deadline !== void 0 && Date.now() - deadline.startedAt >= deadline.limit;
+    const deadlineAt = options.deadlineAt ?? (options.deadlineMs !== void 0 ? Date.now() + options.deadlineMs : void 0);
+    const cancelledNow = () => Boolean(options.signal?.aborted) || deadlineAt !== void 0 && Date.now() >= deadlineAt;
     const issues = [];
     const pendingIssues = [];
     let indeterminate = false;
@@ -6945,18 +6945,30 @@ var YangEngine = (() => {
       roots: schema2.roots.map(forceConfigFalseNode)
     });
     const validateMountedInstance = (mountPoint, element, resolved) => {
+      const chain = options.mountChain ?? [];
+      if (chain.includes(mountPoint)) {
+        indeterminate = true;
+        pendingIssue(
+          "pending.schema-mount-cycle",
+          mountPoint,
+          `mount point '${mountPoint.path}' is re-entered through a nested mount; the recursion is stopped`
+        );
+        return;
+      }
       const forceOverride = mountPoint.config === false || resolved.config === false;
       const mountedSchema = forceOverride ? forceConfigFalse(resolved.schema) : resolved.schema;
       const syntheticDoc = instance.implementation.createDocument(null, "", null);
       const syntheticRoot = syntheticDoc.importNode(element, true);
       syntheticDoc.appendChild(syntheticRoot);
       const result = validateDataTree(mountedSchema, syntheticDoc, {
+        ...options.mounts !== void 0 ? { mounts: options.mounts } : {},
+        mountChain: [...chain, mountPoint],
         includeState: forceOverride ? false : options.includeState ?? true,
         ...options.signal !== void 0 ? { signal: options.signal } : {},
-        ...options.deadlineMs !== void 0 ? { deadlineMs: options.deadlineMs } : {}
+        ...deadlineAt !== void 0 ? { deadlineAt } : {}
       });
       for (const resultIssue of result.issues) {
-        if (resultIssue.code === "pending.schema-mount-unavailable") {
+        if (resultIssue.code.startsWith("pending.")) {
           pendingIssue(resultIssue.code, mountPoint, resultIssue.message);
         } else if (resultIssue.code === "cancelled") {
           continue;

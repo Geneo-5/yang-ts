@@ -19,6 +19,7 @@ export type ValidationIssueCode =
   | "when-unexpected-node"
   | "schema-mount-void"
   | "pending.schema-mount-unavailable"
+  | "pending.schema-mount-cycle"
   | "cancelled";
 
 export interface ValidationIssue {
@@ -82,6 +83,20 @@ export interface InstanceValidationOptions {
    * verdict becomes `indeterminate` with a `cancelled` issue.
    */
   deadlineMs?: number;
+  /**
+   * Internal recursion plumbing for nested mounts (RFC 8528 §3.4): the mount
+   * points on the current ancestor chain. Callers must not set this; it is
+   * threaded by the validator so a cycle stops the recursion instead of
+   * re-entering the same mount point forever.
+   */
+  mountChain?: readonly CompiledSchemaNode[];
+  /**
+   * Internal recursion plumbing for nested mounts: the absolute wall-clock
+   * budget shared across the whole recursion. Callers must not set this; it
+   * is computed once per top-level call and threaded into the recursive
+   * calls.
+   */
+  deadlineAt?: number;
 }
 
 /**
@@ -100,13 +115,11 @@ export function validateDataTree(
   const includeState = options.includeState ?? true;
   const evaluator = createConstraintEvaluator(schema);
   const resolveLeafref = createLeafrefResolver(schema);
-  const deadline = (options.deadlineMs ?? undefined) === undefined
-    ? undefined
-    : { startedAt: Date.now(), limit: options.deadlineMs! };
+  const deadlineAt = options.deadlineAt ?? (options.deadlineMs !== undefined ? Date.now() + options.deadlineMs : undefined);
   /** A spent wall-clock budget behaves like an aborted signal at every check. */
   const cancelledNow = (): boolean =>
     Boolean(options.signal?.aborted)
-    || (deadline !== undefined && Date.now() - deadline.startedAt >= deadline.limit);
+    || (deadlineAt !== undefined && Date.now() >= deadlineAt);
   const issues: ValidationIssue[] = [];
   // RFC 8528 §3.3: pending issues report an unavailable mount point without
   // affecting the verdict — they keep the status `indeterminate`, never
@@ -176,18 +189,30 @@ export function validateDataTree(
   // schema's roots are interpreted with the mount point as the root node and
   // relative paths inside the mounted schema see the jail as their root.
   const validateMountedInstance = (mountPoint: CompiledSchemaNode, element: Element, resolved: MountedSchemaResult): void => {
+    const chain = options.mountChain ?? [];
+    if (chain.includes(mountPoint)) {
+      // RFC 8528 §3.4: a cycle of mount points cannot be walked indefinitely.
+      // The nested mount is reported as pending (never invalid) and the
+      // recursion stops here.
+      indeterminate = true;
+      pendingIssue("pending.schema-mount-cycle", mountPoint,
+        `mount point '${mountPoint.path}' is re-entered through a nested mount; the recursion is stopped`);
+      return;
+    }
     const forceOverride = mountPoint.config === false || resolved.config === false;
     const mountedSchema = forceOverride ? forceConfigFalse(resolved.schema) : resolved.schema;
     const syntheticDoc = instance.implementation.createDocument(null, "", null);
     const syntheticRoot = syntheticDoc.importNode(element, true);
     syntheticDoc.appendChild(syntheticRoot);
     const result = validateDataTree(mountedSchema, syntheticDoc, {
+      ...(options.mounts !== undefined ? { mounts: options.mounts } : {}),
+      mountChain: [...chain, mountPoint],
       includeState: forceOverride ? false : (options.includeState ?? true),
       ...(options.signal !== undefined ? { signal: options.signal } : {}),
-      ...(options.deadlineMs !== undefined ? { deadlineMs: options.deadlineMs } : {}),
+      ...(deadlineAt !== undefined ? { deadlineAt } : {}),
     });
     for (const resultIssue of result.issues) {
-      if (resultIssue.code === "pending.schema-mount-unavailable") {
+      if (resultIssue.code.startsWith("pending.")) {
         pendingIssue(resultIssue.code, mountPoint, resultIssue.message);
       } else if (resultIssue.code === "cancelled") {
         // The parent's own cancellation logic reports the cancelled issue.
