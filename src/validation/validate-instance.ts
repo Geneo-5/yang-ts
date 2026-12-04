@@ -1,7 +1,8 @@
+import { parse } from "xpath";
 import { CompiledSchemaNode, CompiledYangSchema, documentNamespacePrefixes } from "../yang/compiler.js";
 import { childOf } from "../yang/parser.js";
 import { createConstraintEvaluator } from "../xpath/evaluate-constraints.js";
-import { createLeafrefResolver, leafrefPathStatementOf } from "../xpath/yang-functions.js";
+import { createLeafrefResolver, createYangFunctionLibrary, leafrefPathStatementOf } from "../xpath/yang-functions.js";
 import { buildAccessibleTree } from "../xpath/accessible-tree.js";
 
 export type ValidationIssueCode =
@@ -52,6 +53,20 @@ export interface MountedSchemaResult {
   schema: CompiledYangSchema;
   /** RFC 8528 §3.3: the "config" leaf of the corresponding /schema-mounts list entry. Absent = true. */
   config?: boolean;
+  /**
+   * RFC 8528 §4 (shared-schema case): XPath 1.0 expressions from the
+   * "parent-reference" leaf-list of the /schema-mounts entry. Each expression
+   * is evaluated with the node of the parent data tree where the mount point
+   * is defined as the context node; the union of the resulting node-sets
+   * (together with their ancestors) is added to the mounted accessible tree
+   * for XPath evaluation only. Absent or empty = no graft.
+   */
+  parentReferences?: readonly string[];
+  /**
+   * RFC 8528 §4: prefix → URI map from the "namespace" list under
+   * /schema-mounts, used to evaluate the parent-reference expressions.
+   */
+  parentReferenceNamespaces?: Readonly<Record<string, string>>;
 }
 
 export interface MountedSchemaProvider {
@@ -97,6 +112,214 @@ export interface InstanceValidationOptions {
    * calls.
    */
   deadlineAt?: number;
+  /**
+   * Internal recursion plumbing for parent-reference grafts (RFC 8528 §4).
+   * A synthetic element wrapping the grafted top-level nodes, injected into
+   * the accessible tree for XPath evaluation only. Callers must not set this;
+   * it is threaded by the validator.
+   */
+  parentReferenceGraft?: Element;
+}
+
+function elementChildrenOf(element: Element, schemaNode: CompiledSchemaNode): Element[] {
+  return Array.from(element.childNodes).filter((child): child is Element =>
+    child !== null && child.nodeType === 1 && (child as Element).localName === schemaNode.name && (child as Element).namespaceURI === schemaNode.namespace);
+}
+
+/**
+ * RFC 8528 §4: the accessible tree used to evaluate parent-reference
+ * expressions is the parent data tree without any nodes defined in modules
+ * that are mounted inside the parent schema. Walks the copied parent document
+ * in parallel with the parent schema tree and strips the children of every
+ * mount-point element (the mount-point element itself stays — it is the
+ * context node of the evaluation).
+ */
+function stripMountPointSubtrees(rootElement: Element, schema: CompiledYangSchema): void {
+  const visit = (node: CompiledSchemaNode, element: Element): void => {
+    if (node.mountPoint) {
+      // xmldom has no replaceChildren(): remove children one by one.
+      while (element.firstChild) element.removeChild(element.firstChild);
+      return;
+    }
+    for (const child of node.children) {
+      if (child.kind === "choice" || child.kind === "case") {
+        for (const member of child.children) {
+          if (member.kind === "case") {
+            for (const caseMember of member.children) {
+              for (const entry of elementChildrenOf(element, caseMember)) visit(caseMember, entry);
+            }
+          } else {
+            for (const entry of elementChildrenOf(element, member)) visit(member, entry);
+          }
+        }
+        continue;
+      }
+      for (const entry of elementChildrenOf(element, child)) visit(child, entry);
+    }
+  };
+  for (const root of schema.roots) {
+    if (root.kind === "choice" || root.kind === "case") continue;
+    // The document element is the root itself (single-root datastores), or a
+    // transport wrapper carrying root-shaped children (RFC 7950 §5.3).
+    const sameAsRoot = rootElement.localName === root.name && rootElement.namespaceURI === root.namespace;
+    if (sameAsRoot) visit(root, rootElement);
+    else for (const entry of elementChildrenOf(rootElement, root)) visit(root, entry);
+  }
+}
+
+/** Path of the copied element within the copied parent tree, for replay. */
+function copiedElementPath(element: Element): { name: string; namespace: string; index: number }[] {
+  const path: { name: string; namespace: string; index: number }[] = [];
+  let node: Element | null = element;
+  while (node && node.parentNode && node.parentNode.nodeType === 1) {
+    const parent = node.parentNode as Element;
+    const siblings = Array.from(parent.children).filter(child =>
+      child.localName === node!.localName && child.namespaceURI === node!.namespaceURI);
+    path.unshift({ name: node.localName, namespace: node.namespaceURI ?? "", index: siblings.indexOf(node) });
+    node = parent;
+  }
+  if (node) path.unshift({ name: node.localName, namespace: node.namespaceURI ?? "", index: 0 });
+  return path;
+}
+
+/** Replay a copiedElementPath against a document to locate the copied element. */
+function locateCopy(document: Document, path: { name: string; namespace: string; index: number }[]): Element | null {
+  let current: Element | null = document.documentElement;
+  for (let index = 1; index < path.length; index++) {
+    const segment = path[index]!;
+    const siblings: Element[] = Array.from(current ? current.children : []).filter(child =>
+      child.localName === segment.name && child.namespaceURI === segment.namespace);
+    current = siblings[segment.index] ?? null;
+    if (!current) return null;
+  }
+  return current;
+}
+
+function copyNamespaceDeclarations(source: Element, copy: Element): void {
+  const attributes = source.attributes;
+  for (let index = 0; attributes && index < attributes.length; index++) {
+    const attribute = attributes[index]!;
+    if (attribute.name === "xmlns" || attribute.name.startsWith("xmlns:")) {
+      copy.setAttributeNS("http://www.w3.org/2000/xmlns/", attribute.name, attribute.value);
+    }
+  }
+}
+
+/**
+ * Add a selected node and its ancestor shells to `graft`, merging shared
+ * ancestors. The selected node is copied verbatim (its full subtree is
+ * visible to the mounted schema's XPath); ancestors are shells carrying only
+ * the path down. The graft starts at the top level of the parent data tree,
+ * excluding the parent document itself.
+ */
+function mergeGraftChain(graft: Element, chain: Element[], index: number): void {
+  if (index >= chain.length) return;
+  const source = chain[index]!;
+  if (index === chain.length - 1) {
+    graft.appendChild(graft.ownerDocument.importNode(source, true));
+    return;
+  }
+  const shell = Array.from(graft.children).find(child =>
+    child.localName === source.localName && child.namespaceURI === source.namespaceURI);
+  if (shell) {
+    mergeGraftChain(shell, chain, index + 1);
+    return;
+  }
+  const created = graft.ownerDocument.createElementNS(source.namespaceURI ?? "", source.localName);
+  copyNamespaceDeclarations(source, created);
+  graft.appendChild(created);
+  mergeGraftChain(created, chain, index + 1);
+}
+
+/**
+ * RFC 8528 §4: evaluate every parent-reference expression with the node in
+ * the parent data tree where the mount point is defined as the context node,
+ * and build the graft (union of the node-sets and their ancestors) for XPath
+ * evaluation only. `indeterminate` is set when an expression cannot be
+ * evaluated (uncompilable syntax, evaluation error, ambiguous context) — the
+ * run stays conservative and never guesses.
+ */
+function buildParentReferenceGraft(
+  parentDocument: Document,
+  mountPointElement: Element,
+  enclosingSchema: CompiledYangSchema,
+  mountPoint: CompiledSchemaNode,
+  expressions: readonly string[],
+  namespaces: Readonly<Record<string, string>>,
+  outerGraft: Element | null,
+  indeterminate: () => void,
+): Element | null {
+  // The parent-reference evaluation sees the parent data tree without the
+  // mounted-module nodes; for nested mounts, the enclosing graft is part of
+  // the parent tree (the RFC note: a parent-reference in the mounted module
+  // may refer to nodes brought in by a parent-reference of the parent schema).
+  const copy = parentDocument.documentElement
+    ? parentDocument.importNode(parentDocument.documentElement, true)
+    : null;
+  if (!copy) return null;
+  const tree = parentDocument.implementation.createDocument(null, "", null);
+  tree.appendChild(tree.importNode(copy, true));
+  if (outerGraft) {
+    for (const child of Array.from(outerGraft.children)) {
+      tree.appendChild(tree.importNode(child, true));
+    }
+  }
+  stripMountPointSubtrees(tree.documentElement!, enclosingSchema);
+  const jailCopy = locateCopy(tree, copiedElementPath(mountPointElement));
+  if (!jailCopy) {
+    indeterminate();
+    return null;
+  }
+  const library = createYangFunctionLibrary({ schema: enclosingSchema, module: mountPoint.module });
+  const selected: Element[] = [];
+  const seen = new Set<Element>();
+  for (const expression of expressions) {
+    if (!expression.trim()) continue;
+    let compiled: ReturnType<typeof parse>;
+    try {
+      compiled = parse(expression);
+    } catch {
+      indeterminate();
+      continue;
+    }
+    try {
+      const nodeSet = compiled.select({
+        node: jailCopy,
+        namespaces,
+        functions: {
+          // RFC 7950 §10.1: current() returns the original context node even
+          // inside predicates or arguments.
+          current: () => jailCopy,
+          ...library,
+        },
+        position: 1,
+        size: 1,
+      });
+      for (const node of nodeSet) {
+        if (node.nodeType !== 1) continue;
+        const element = node as Element;
+        if (seen.has(element)) continue;
+        seen.add(element);
+        selected.push(element);
+      }
+    } catch {
+      indeterminate();
+    }
+  }
+  if (selected.length === 0) return null;
+  const graft = tree.implementation.createDocument(null, "", null).createElementNS("urn:graft", "graft");
+  for (const node of selected) {
+    // Ancestor chain from the top of the parent data tree down to the node.
+    const chain: Element[] = [];
+    let current: Node | null = node;
+    while (current && current !== tree.documentElement && current.nodeType === 1) {
+      chain.unshift(current as Element);
+      current = current.parentNode;
+    }
+    if (!chain.length) continue;
+    mergeGraftChain(graft, chain, 0);
+  }
+  return graft.children.length ? graft : null;
 }
 
 /**
@@ -204,12 +427,25 @@ export function validateDataTree(
     const syntheticDoc = instance.implementation.createDocument(null, "", null);
     const syntheticRoot = syntheticDoc.importNode(element, true);
     syntheticDoc.appendChild(syntheticRoot);
+    // RFC 8528 §4: a shared-schema entry's parent-reference leaf-list adds the
+    // union of the node-sets (and their ancestors) to the mounted accessible
+    // tree — XPath only, never structural validation. Absent = no graft.
+    const parentReferences = resolved.parentReferences;
+    let graft: Element | null = null;
+    if (!forceOverride && parentReferences && parentReferences.length > 0) {
+      graft = buildParentReferenceGraft(
+        instance, element, schema, mountPoint, parentReferences,
+        resolved.parentReferenceNamespaces ?? {}, options.parentReferenceGraft ?? null,
+        () => { indeterminate = true; },
+      );
+    }
     const result = validateDataTree(mountedSchema, syntheticDoc, {
       ...(options.mounts !== undefined ? { mounts: options.mounts } : {}),
       mountChain: [...chain, mountPoint],
       includeState: forceOverride ? false : (options.includeState ?? true),
       ...(options.signal !== undefined ? { signal: options.signal } : {}),
       ...(deadlineAt !== undefined ? { deadlineAt } : {}),
+      ...(graft !== null ? { parentReferenceGraft: graft } : {}),
     });
     for (const resultIssue of result.issues) {
       if (resultIssue.code.startsWith("pending.")) {
@@ -490,7 +726,23 @@ export function validateDataTree(
   const hasDataRoot = roots.some(root => rawTop.localName === root.name && rawTop.namespaceURI === root.namespace || elementsOf(rawTop, root).length > 0);
   if (!cancelled && hasDataRoot) {
     const accessible = buildAccessibleTree(schema, instance, { context: includeState ? "datastore-state" : "datastore-config" });
-    const accessibleTop = accessible.document.documentElement!;
+    let accessibleTop: Element = accessible.document.documentElement!;
+    const graft = options.parentReferenceGraft;
+    if (graft && graft.children.length > 0) {
+      // RFC 8528 §4: the graft is injected as top-level nodes next to the
+      // jail root under a synthetic transport wrapper (the same pattern as
+      // RFC 7950 §5.3), so relative paths reach the grafted nodes through
+      // the jail's parent steps while structural validation still only walks
+      // the jail. Grafted nodes are never structurally validated.
+      const wrapper = accessible.document.createElementNS("urn:ietf:params:xml:ns:netconf:base:1.0", "data");
+      accessible.document.removeChild(accessibleTop);
+      wrapper.appendChild(accessibleTop);
+      for (const child of Array.from(graft.children)) {
+        wrapper.appendChild(accessible.document.importNode(child, true));
+      }
+      accessible.document.appendChild(wrapper);
+      accessibleTop = wrapper;
+    }
     for (const root of roots) {
       if (cancelled) break;
       const present = accessibleTop.localName === root.name && accessibleTop.namespaceURI === root.namespace

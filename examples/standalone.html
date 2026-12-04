@@ -3779,7 +3779,7 @@ var YangEngine = (() => {
               return this.select(options)[0];
             }
           };
-          function parse2(xpath2) {
+          function parse3(xpath2) {
             var parsed = parser.parse(xpath2);
             return Object.create(evaluatorPrototype, {
               expression: {
@@ -3787,7 +3787,7 @@ var YangEngine = (() => {
               }
             });
           }
-          exports2.parse = parse2;
+          exports2.parse = parse3;
         })();
         assign(
           exports2,
@@ -6892,6 +6892,153 @@ var YangEngine = (() => {
   }
 
   // src/validation/validate-instance.ts
+  var import_xpath4 = __toESM(require_xpath(), 1);
+  function elementChildrenOf(element, schemaNode) {
+    return Array.from(element.childNodes).filter((child) => child !== null && child.nodeType === 1 && child.localName === schemaNode.name && child.namespaceURI === schemaNode.namespace);
+  }
+  function stripMountPointSubtrees(rootElement, schema) {
+    const visit = (node, element) => {
+      if (node.mountPoint) {
+        while (element.firstChild) element.removeChild(element.firstChild);
+        return;
+      }
+      for (const child of node.children) {
+        if (child.kind === "choice" || child.kind === "case") {
+          for (const member of child.children) {
+            if (member.kind === "case") {
+              for (const caseMember of member.children) {
+                for (const entry of elementChildrenOf(element, caseMember)) visit(caseMember, entry);
+              }
+            } else {
+              for (const entry of elementChildrenOf(element, member)) visit(member, entry);
+            }
+          }
+          continue;
+        }
+        for (const entry of elementChildrenOf(element, child)) visit(child, entry);
+      }
+    };
+    for (const root of schema.roots) {
+      if (root.kind === "choice" || root.kind === "case") continue;
+      const sameAsRoot = rootElement.localName === root.name && rootElement.namespaceURI === root.namespace;
+      if (sameAsRoot) visit(root, rootElement);
+      else for (const entry of elementChildrenOf(rootElement, root)) visit(root, entry);
+    }
+  }
+  function copiedElementPath(element) {
+    const path = [];
+    let node = element;
+    while (node && node.parentNode && node.parentNode.nodeType === 1) {
+      const parent = node.parentNode;
+      const siblings = Array.from(parent.children).filter((child) => child.localName === node.localName && child.namespaceURI === node.namespaceURI);
+      path.unshift({ name: node.localName, namespace: node.namespaceURI ?? "", index: siblings.indexOf(node) });
+      node = parent;
+    }
+    if (node) path.unshift({ name: node.localName, namespace: node.namespaceURI ?? "", index: 0 });
+    return path;
+  }
+  function locateCopy(document2, path) {
+    let current = document2.documentElement;
+    for (let index = 1; index < path.length; index++) {
+      const segment = path[index];
+      const siblings = Array.from(current ? current.children : []).filter((child) => child.localName === segment.name && child.namespaceURI === segment.namespace);
+      current = siblings[segment.index] ?? null;
+      if (!current) return null;
+    }
+    return current;
+  }
+  function copyNamespaceDeclarations2(source, copy) {
+    const attributes = source.attributes;
+    for (let index = 0; attributes && index < attributes.length; index++) {
+      const attribute = attributes[index];
+      if (attribute.name === "xmlns" || attribute.name.startsWith("xmlns:")) {
+        copy.setAttributeNS("http://www.w3.org/2000/xmlns/", attribute.name, attribute.value);
+      }
+    }
+  }
+  function mergeGraftChain(graft, chain, index) {
+    if (index >= chain.length) return;
+    const source = chain[index];
+    if (index === chain.length - 1) {
+      graft.appendChild(graft.ownerDocument.importNode(source, true));
+      return;
+    }
+    const shell = Array.from(graft.children).find((child) => child.localName === source.localName && child.namespaceURI === source.namespaceURI);
+    if (shell) {
+      mergeGraftChain(shell, chain, index + 1);
+      return;
+    }
+    const created = graft.ownerDocument.createElementNS(source.namespaceURI ?? "", source.localName);
+    copyNamespaceDeclarations2(source, created);
+    graft.appendChild(created);
+    mergeGraftChain(created, chain, index + 1);
+  }
+  function buildParentReferenceGraft(parentDocument, mountPointElement, enclosingSchema, mountPoint, expressions, namespaces, outerGraft, indeterminate) {
+    const copy = parentDocument.documentElement ? parentDocument.importNode(parentDocument.documentElement, true) : null;
+    if (!copy) return null;
+    const tree = parentDocument.implementation.createDocument(null, "", null);
+    tree.appendChild(tree.importNode(copy, true));
+    if (outerGraft) {
+      for (const child of Array.from(outerGraft.children)) {
+        tree.appendChild(tree.importNode(child, true));
+      }
+    }
+    stripMountPointSubtrees(tree.documentElement, enclosingSchema);
+    const jailCopy = locateCopy(tree, copiedElementPath(mountPointElement));
+    if (!jailCopy) {
+      indeterminate();
+      return null;
+    }
+    const library = createYangFunctionLibrary({ schema: enclosingSchema, module: mountPoint.module });
+    const selected = [];
+    const seen = /* @__PURE__ */ new Set();
+    for (const expression of expressions) {
+      if (!expression.trim()) continue;
+      let compiled;
+      try {
+        compiled = (0, import_xpath4.parse)(expression);
+      } catch {
+        indeterminate();
+        continue;
+      }
+      try {
+        const nodeSet = compiled.select({
+          node: jailCopy,
+          namespaces,
+          functions: {
+            // RFC 7950 §10.1: current() returns the original context node even
+            // inside predicates or arguments.
+            current: () => jailCopy,
+            ...library
+          },
+          position: 1,
+          size: 1
+        });
+        for (const node of nodeSet) {
+          if (node.nodeType !== 1) continue;
+          const element = node;
+          if (seen.has(element)) continue;
+          seen.add(element);
+          selected.push(element);
+        }
+      } catch {
+        indeterminate();
+      }
+    }
+    if (selected.length === 0) return null;
+    const graft = tree.implementation.createDocument(null, "", null).createElementNS("urn:graft", "graft");
+    for (const node of selected) {
+      const chain = [];
+      let current = node;
+      while (current && current !== tree.documentElement && current.nodeType === 1) {
+        chain.unshift(current);
+        current = current.parentNode;
+      }
+      if (!chain.length) continue;
+      mergeGraftChain(graft, chain, 0);
+    }
+    return graft.children.length ? graft : null;
+  }
   function validateDataTree(schema, instance, options = {}) {
     const includeState = options.includeState ?? true;
     const evaluator = createConstraintEvaluator(schema);
@@ -6960,12 +7107,29 @@ var YangEngine = (() => {
       const syntheticDoc = instance.implementation.createDocument(null, "", null);
       const syntheticRoot = syntheticDoc.importNode(element, true);
       syntheticDoc.appendChild(syntheticRoot);
+      const parentReferences = resolved.parentReferences;
+      let graft = null;
+      if (!forceOverride && parentReferences && parentReferences.length > 0) {
+        graft = buildParentReferenceGraft(
+          instance,
+          element,
+          schema,
+          mountPoint,
+          parentReferences,
+          resolved.parentReferenceNamespaces ?? {},
+          options.parentReferenceGraft ?? null,
+          () => {
+            indeterminate = true;
+          }
+        );
+      }
       const result = validateDataTree(mountedSchema, syntheticDoc, {
         ...options.mounts !== void 0 ? { mounts: options.mounts } : {},
         mountChain: [...chain, mountPoint],
         includeState: forceOverride ? false : options.includeState ?? true,
         ...options.signal !== void 0 ? { signal: options.signal } : {},
-        ...deadlineAt !== void 0 ? { deadlineAt } : {}
+        ...deadlineAt !== void 0 ? { deadlineAt } : {},
+        ...graft !== null ? { parentReferenceGraft: graft } : {}
       });
       for (const resultIssue of result.issues) {
         if (resultIssue.code.startsWith("pending.")) {
@@ -7223,7 +7387,18 @@ var YangEngine = (() => {
     const hasDataRoot = roots.some((root) => rawTop.localName === root.name && rawTop.namespaceURI === root.namespace || elementsOf(rawTop, root).length > 0);
     if (!cancelled && hasDataRoot) {
       const accessible = buildAccessibleTree(schema, instance, { context: includeState ? "datastore-state" : "datastore-config" });
-      const accessibleTop = accessible.document.documentElement;
+      let accessibleTop = accessible.document.documentElement;
+      const graft = options.parentReferenceGraft;
+      if (graft && graft.children.length > 0) {
+        const wrapper = accessible.document.createElementNS("urn:ietf:params:xml:ns:netconf:base:1.0", "data");
+        accessible.document.removeChild(accessibleTop);
+        wrapper.appendChild(accessibleTop);
+        for (const child of Array.from(graft.children)) {
+          wrapper.appendChild(accessible.document.importNode(child, true));
+        }
+        accessible.document.appendChild(wrapper);
+        accessibleTop = wrapper;
+      }
       for (const root of roots) {
         if (cancelled) break;
         const present = accessibleTop.localName === root.name && accessibleTop.namespaceURI === root.namespace ? [accessibleTop] : elementsOf(accessibleTop, root);
@@ -8002,7 +8177,7 @@ var YangEngine = (() => {
     let inheritedMinimum = minimum;
     let inheritedMaximum = maximum;
     const constraints = [];
-    const parse2 = (endpoint) => {
+    const parse3 = (endpoint) => {
       if (endpoint === "min") return inheritedMinimum;
       if (endpoint === "max") return inheritedMaximum;
       return decimalDigits === void 0 ? /^[+-]?\d+$/.test(endpoint) ? BigInt(endpoint) : void 0 : decimalScaled(endpoint, decimalDigits);
@@ -8013,7 +8188,7 @@ var YangEngine = (() => {
       const intervals = expression.split("|").map((part) => {
         const [lowText = "", highText] = part.trim().split("..");
         const highTrimmed = (highText ?? lowText).trim();
-        return [parse2(lowText.trim()), parse2(highTrimmed)];
+        return [parse3(lowText.trim()), parse3(highTrimmed)];
       });
       if (intervals.some((interval, index) => {
         const endpoints = expression.split("|")[index].trim().split("..");
@@ -8034,16 +8209,16 @@ var YangEngine = (() => {
       const [lowText = "", highText] = part.trim().split("..");
       const low = lowText.trim();
       const high = (highText ?? low).trim();
-      const parse2 = (endpoint) => {
+      const parse3 = (endpoint) => {
         if (endpoint === "min") return bounds?.[0];
         if (endpoint === "max") return bounds?.[1];
         return decimalDigits === void 0 ? /^[+-]?\d+$/.test(endpoint) ? BigInt(endpoint) : void 0 : decimalScaled(endpoint, decimalDigits);
       };
-      if (low !== "min" && low !== "max" && parse2(low) === void 0 || high !== "min" && high !== "max" && parse2(high) === void 0) {
+      if (low !== "min" && low !== "max" && parse3(low) === void 0 || high !== "min" && high !== "max" && parse3(high) === void 0) {
         return false;
       }
-      const lo = parse2(low);
-      const hi = parse2(high);
+      const lo = parse3(low);
+      const hi = parse3(high);
       return (lo === void 0 || value >= lo) && (hi === void 0 || value <= hi);
     });
   }

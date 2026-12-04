@@ -509,3 +509,126 @@ describe("schema-mount nested mounts (RFC 8528 §3.4)", () => {
     expect(result.status).toBe("indeterminate");
   });
 });
+
+describe("schema-mount parent-reference graft (RFC 8528 §4)", () => {
+  async function compileWithMountPoint(source: string) {
+    const module = parseYang(source);
+    const moduleSet = await resolveModuleSet([module], { async loadModule() { return undefined; } });
+    return compileYangModules(moduleSet);
+  }
+
+  const parentSchemaSource = `module parent {
+    yang-version 1.1;
+    namespace "urn:mounted"; prefix p;
+    container device {
+      container interfaces {
+        list interface {
+          key "name";
+          leaf name { type string; }
+          leaf bind-network-instance-name { type string; }
+        }
+      }
+      container network-instances {
+        list network-instance {
+          key "name";
+          leaf name { type string; }
+          container root {
+            mount-point "root";
+          }
+        }
+      }
+    }
+  }`;
+
+  const parentInstanceSource = `<device xmlns="urn:mounted">
+    <interfaces>
+      <interface>
+        <name>eth0</name>
+        <bind-network-instance-name>ni1</bind-network-instance-name>
+      </interface>
+    </interfaces>
+    <network-instances>
+      <network-instance>
+        <name>ni1</name>
+        <root><extra>b</extra></root>
+      </network-instance>
+    </network-instances>
+  </device>`;
+
+  const mountedSchemaSource = `module mounted {
+    yang-version 1.1;
+    namespace "urn:mounted"; prefix m;
+    container root {
+      leaf extra { type string; }
+      must "../interfaces/interface[name = 'eth0']/bind-network-instance-name = 'ni1'";
+    }
+  }`;
+
+  // RFC 8528 Appendix A.3: the parent-reference selects the interfaces bound
+  // to this network instance — evaluated with the mount-point node as context.
+  const parentReferences = [
+    "/p:device/p:interfaces/p:interface[p:bind-network-instance-name = current()/../p:name]",
+  ];
+  const parentReferenceNamespaces = { p: "urn:mounted" };
+
+  it("grafts the parent-reference node into the mounted accessible tree (Appendix A.3)", async () => {
+    const { validateDataTree } = await import("../src/index.js");
+    const { parseXml } = await import("./dom.js");
+    const schema = await compileWithMountPoint(parentSchemaSource);
+    const mounted = await compileWithMountPoint(mountedSchemaSource);
+    const result = validateDataTree(schema, parseXml(parentInstanceSource), {
+      mounts: {
+        resolveMountedSchema: () => ({
+          schema: mounted,
+          parentReferences,
+          parentReferenceNamespaces,
+        }),
+      },
+    });
+    expect(result.status).toBe("valid");
+    expect(result.issues.map(issue => issue.code)).not.toContain("must-unmet");
+    expect(result.issues.map(issue => issue.code)).not.toContain("leafref-dangling");
+  });
+
+  it("fails the mounted must when the grafted interface is not the one the parent-reference selected", async () => {
+    const { validateDataTree } = await import("../src/index.js");
+    const { parseXml } = await import("./dom.js");
+    const schema = await compileWithMountPoint(parentSchemaSource);
+    const mounted = await compileWithMountPoint(mountedSchemaSource);
+    // The must still sees exactly one interface (eth0) — the graft is small,
+    // and the expression below selects a different (absent) interface, so no
+    // graft is built and the must reports the grafted node as missing.
+    const result = validateDataTree(schema, parseXml(parentInstanceSource), {
+      mounts: {
+        resolveMountedSchema: () => ({
+          schema: mounted,
+          parentReferences: [
+            "/p:device/p:interfaces/p:interface[p:bind-network-instance-name = 'not-ni1']",
+          ],
+          parentReferenceNamespaces,
+        }),
+      },
+    });
+    expect(result.issues.map(issue => issue.code)).toContain("must-unmet");
+  });
+
+  it("runs the mounted schema unchanged when no parent-reference is provided", async () => {
+    const { validateDataTree } = await import("../src/index.js");
+    const { parseXml } = await import("./dom.js");
+    const schema = await compileWithMountPoint(parentSchemaSource);
+    const mounted = await compileWithMountPoint(`module mounted {
+      yang-version 1.1;
+      namespace "urn:mounted"; prefix m;
+      container root {
+        leaf extra { type string; }
+      }
+    }`);
+    const result = validateDataTree(schema, parseXml(parentInstanceSource), {
+      mounts: {
+        resolveMountedSchema: () => ({ schema: mounted }),
+      },
+    });
+    expect(result.status).toBe("valid");
+    expect(result.issues.map(issue => issue.code)).not.toContain("must-unmet");
+  });
+});
