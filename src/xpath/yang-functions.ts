@@ -44,8 +44,8 @@ export function leafrefPathStatementOf(schemaNode: CompiledSchemaNode): YangStat
   return layer ? childOf(layer, "path") : undefined;
 }
 
-/** Build a leafref resolver sharing one compiled-path cache across deref and validation. */
-export function createLeafrefResolver(schema: CompiledYangSchema): LeafrefResolver {
+/** Build a leafref resolver sharing one compiled-path cache across deref and validation. `options.virtualRoot` (RFC 8528 §4) anchors absolute leafref paths at the jail wrapper when set. */
+export function createLeafrefResolver(schema: CompiledYangSchema, options?: { virtualRoot?: Element }): LeafrefResolver {
   const compiledCache = new Map<string, ReturnType<typeof compileYangXPath>>();
   return (schemaNode, element) => {
     const chosen = leafrefPathLayerOf(schemaNode);
@@ -75,7 +75,7 @@ export function createLeafrefResolver(schema: CompiledYangSchema): LeafrefResolv
     }
     const value = element.textContent ?? "";
     try {
-      return compiled.select({ node: element })
+      return compiled.select({ node: element, ...(options?.virtualRoot ? { virtualRoot: options.virtualRoot } : {}) })
         .filter((child): child is Element => child.nodeType === 1 && (child as unknown as Element).textContent === value);
     } catch {
       return undefined;
@@ -99,6 +99,12 @@ export interface YangXPathFunctionOptions {
    * never be visible to instance-identifier resolution or deref().
    */
   instanceIdentifierStore?: Document;
+  /**
+   * RFC 8528 §4 (option 1): the synthetic transport wrapper injected around a
+   * jail plus its graft. When present, leafref paths evaluated during jail
+   * passes anchor at it — absolute leafref paths see the graft too.
+   */
+  virtualRoot?: Element;
 }
 
 type Argument = XPathResult;
@@ -228,7 +234,7 @@ export function createYangFunctionLibrary(options: YangXPathFunctionOptions): Re
     return nativeModule(prefix) ? value : undefined;
   };
   const positions = collectOptionPositions(schema.modules);
-  const resolveLeafref = createLeafrefResolver(schema);
+  const resolveLeafref = createLeafrefResolver(schema, options);
   const instanceIdentifierCache = new Map<string, ReturnType<typeof compileYangXPath>>();
   const instanceIdentifierDocument = options.instanceIdentifierStore;
   // Note: `current` cannot live here. RFC 7950 section 10.1 requires the

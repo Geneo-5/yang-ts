@@ -1057,3 +1057,253 @@ describe("schema-mount deref() at the graft boundary (RFC 8528 §4, decision (c)
     expect(result.status).toBe("valid");
   });
 });
+
+describe("schema-mount parent-side instance-identifier at the jail boundary (RFC 8528 §4, decision (c))", () => {
+  async function compileWithMountPoint(source: string) {
+    const module = parseYang(source);
+    const moduleSet = await resolveModuleSet([module], { async loadModule() { return undefined; } });
+    return compileYangModules(moduleSet);
+  }
+
+  // T1/T2/T3 share this shape: a parent-side instance-identifier leaf living
+  // on the device, naming jail content. The mounted jail carries one leaf.
+  const parentSchemaSource = `module parent {
+    yang-version 1.1;
+    namespace "urn:mounted"; prefix p;
+    container device {
+      leaf ref { type instance-identifier; }
+      container network-instances {
+        list network-instance {
+          key "name";
+          leaf name { type string; }
+          container root {
+            mount-point "root";
+          }
+        }
+      }
+    }
+  }`;
+
+  const mountedSchemaSource = `module mounted {
+    yang-version 1.1;
+    namespace "urn:mounted"; prefix m;
+    container root {
+      leaf extra { type string; }
+    }
+  }`;
+
+  const jailInstance = (refValue: string) => `<device xmlns="urn:mounted" xmlns:p="urn:mounted">
+    <ref>${refValue}</ref>
+    <network-instances>
+      <network-instance>
+        <name>ni1</name>
+        <root><extra>b</extra></root>
+      </network-instance>
+    </network-instances>
+  </device>`;
+
+  it("T1: rejects a parent-side instance-identifier that names jail content at schema level", async () => {
+    const { validateDataTree } = await import("../src/index.js");
+    const { parseXml } = await import("./dom.js");
+    const schema = await compileWithMountPoint(parentSchemaSource);
+    const mounted = await compileWithMountPoint(mountedSchemaSource);
+    const result = validateDataTree(schema, parseXml(jailInstance("/p:root/p:extra")), {
+      mounts: { resolveMountedSchema: () => ({ schema: mounted }) },
+    });
+    const invalid = result.issues.filter(issue => issue.code === "instance-identifier-invalid");
+    expect(invalid.length).toBeGreaterThan(0);
+    // Code + node name, not the full message (directive T1).
+    expect(invalid[0]!.path).toContain("ref");
+  });
+
+  it("T2: still rejects jail content with require-instance false (path compilation is unconditional)", async () => {
+    const { validateDataTree } = await import("../src/index.js");
+    const { parseXml } = await import("./dom.js");
+    const schema = await compileWithMountPoint(`module parent {
+      yang-version 1.1;
+      namespace "urn:mounted"; prefix p;
+      container device {
+        leaf ref {
+          type instance-identifier {
+            require-instance false;
+          }
+        }
+        container network-instances {
+          list network-instance {
+            key "name";
+            leaf name { type string; }
+            container root {
+              mount-point "root";
+            }
+          }
+        }
+      }
+    }`);
+    const mounted = await compileWithMountPoint(mountedSchemaSource);
+    const result = validateDataTree(schema, parseXml(jailInstance("/p:root/p:extra")), {
+      mounts: { resolveMountedSchema: () => ({ schema: mounted }) },
+    });
+    const invalid = result.issues.filter(issue => issue.code === "instance-identifier-invalid");
+    expect(invalid.length).toBeGreaterThan(0);
+    expect(invalid[0]!.path).toContain("ref");
+  });
+
+  it("T3: reports instance-identifier-invalid AND must-unmet, never pending.schema-mount-boundary", async () => {
+    const { validateDataTree } = await import("../src/index.js");
+    const { parseXml } = await import("./dom.js");
+    const schema = await compileWithMountPoint(`module parent {
+      yang-version 1.1;
+      namespace "urn:mounted"; prefix p;
+      container device {
+        leaf ref { type instance-identifier; }
+        must "count(deref(ref)) = 1";
+        container network-instances {
+          list network-instance {
+            key "name";
+            leaf name { type string; }
+            container root {
+              mount-point "root";
+            }
+          }
+        }
+      }
+    }`);
+    const mounted = await compileWithMountPoint(mountedSchemaSource);
+    const result = validateDataTree(schema, parseXml(jailInstance("/p:root/p:extra")), {
+      mounts: { resolveMountedSchema: () => ({ schema: mounted }) },
+    });
+    const codes = result.issues.map(issue => issue.code);
+    expect(codes).toContain("instance-identifier-invalid");
+    expect(codes).toContain("must-unmet");
+    expect(codes).not.toContain("pending.schema-mount-boundary");
+  });
+
+  it("T4: accepts a parent-side instance-identifier targeting the parent-side node when the module is shared", async () => {
+    const { validateDataTree } = await import("../src/index.js");
+    const { parseXml } = await import("./dom.js");
+    // The SAME module name backs both the parent and the mounted schema — the
+    // engine must not reject the value by module name alone.
+    const sharedParent = `module shared {
+      yang-version 1.1;
+      namespace "urn:shared"; prefix s;
+      container device {
+        leaf ref { type instance-identifier; }
+        must "count(deref(ref)) = 1";
+        container target {
+          leaf marker { type string; }
+        }
+        container network-instances {
+          list network-instance {
+            key "name";
+            leaf name { type string; }
+            container root {
+              mount-point "root";
+            }
+          }
+        }
+      }
+    }`;
+    const sharedMounted = `module shared {
+      yang-version 1.1;
+      namespace "urn:shared"; prefix s;
+      container root {
+        leaf extra { type string; }
+        leaf ref { type instance-identifier; }
+      }
+    }`;
+    const schema = await compileWithMountPoint(sharedParent);
+    const mounted = await compileWithMountPoint(sharedMounted);
+    const instance = `<device xmlns="urn:shared" xmlns:s="urn:shared">
+      <ref>/s:device/s:target/s:marker</ref>
+      <target><marker>x</marker></target>
+      <network-instances>
+        <network-instance>
+          <name>ni1</name>
+          <root><extra>b</extra><ref>/s:root/s:extra</ref></root>
+        </network-instance>
+      </network-instances>
+    </device>`;
+    const result = validateDataTree(schema, parseXml(instance), {
+      mounts: { resolveMountedSchema: () => ({ schema: mounted }) },
+    });
+    const codes = result.issues.map(issue => issue.code);
+    expect(codes).not.toContain("instance-identifier-invalid");
+    expect(codes).not.toContain("instance-identifier-dangling");
+    expect(codes).not.toContain("must-unmet");
+    expect(result.status).toBe("valid");
+  });
+});
+
+describe("schema-mount in-jail relative path on the chosen injection (RFC 8528 §4, option 1)", () => {
+  async function compileWithMountPoint(source: string) {
+    const module = parseYang(source);
+    const moduleSet = await resolveModuleSet([module], { async loadModule() { return undefined; } });
+    return compileYangModules(moduleSet);
+  }
+
+  it("evaluates an in-jail relative path against the jail while the wrapper carries the graft", async () => {
+    const { validateDataTree } = await import("../src/index.js");
+    const { parseXml } = await import("./dom.js");
+    const parentSchema = `module parent {
+      yang-version 1.1;
+      namespace "urn:mounted"; prefix p;
+      container device {
+        container interfaces {
+          list interface {
+            key "name";
+            leaf name { type string; }
+            leaf bind-network-instance-name { type string; }
+          }
+        }
+        container network-instances {
+          list network-instance {
+            key "name";
+            leaf name { type string; }
+            container root {
+              mount-point "root";
+            }
+          }
+        }
+      }
+    }`;
+    const mounted = await compileWithMountPoint(`module mounted {
+      yang-version 1.1;
+      namespace "urn:mounted"; prefix m;
+      container root {
+        leaf extra { type string; }
+        leaf ref { type instance-identifier; }
+        must "count(deref(ref)) = 1";
+      }
+    }`);
+    const schema = await compileWithMountPoint(parentSchema);
+    const instance = `<device xmlns="urn:mounted" xmlns:p="urn:mounted">
+      <interfaces>
+        <interface>
+          <name>eth0</name>
+          <bind-network-instance-name>ni1</bind-network-instance-name>
+        </interface>
+      </interfaces>
+      <network-instances>
+        <network-instance>
+          <name>ni1</name>
+          <root><extra>b</extra><ref>/p:root/p:extra</ref></root>
+        </network-instance>
+      </network-instances>
+    </device>`;
+    const result = validateDataTree(schema, parseXml(instance), {
+      mounts: {
+        resolveMountedSchema: () => ({
+          schema: mounted,
+          parentReferences: [
+            "/p:device/p:interfaces/p:interface[p:bind-network-instance-name = current()/../p:name]",
+          ],
+          parentReferenceNamespaces: { p: "urn:mounted" },
+        }),
+      },
+    });
+    const codes = result.issues.map(issue => issue.code);
+    expect(codes).not.toContain("must-unmet");
+    expect(codes).not.toContain("instance-identifier-dangling");
+    expect(result.status).toBe("valid");
+  });
+});

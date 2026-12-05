@@ -361,9 +361,11 @@ export function validateDataTree(
   options: InstanceValidationOptions = {},
 ): InstanceValidationResult {
   const includeState = options.includeState ?? true;
-  const evaluatorOptions: { instanceIdentifierStore?: Document } = {};
+  const evaluatorOptions: { instanceIdentifierStore?: Document; virtualRoot?: Element } = {};
   const evaluator = createConstraintEvaluator(schema, evaluatorOptions);
-  const resolveLeafref = createLeafrefResolver(schema);
+  // Reads evaluatorOptions lazily per call — the graft block below sets both
+  // the twin store and the wrapper before the walk runs.
+  const resolveLeafref = createLeafrefResolver(schema, evaluatorOptions);
   const deadlineAt = options.deadlineAt ?? (options.deadlineMs !== undefined ? Date.now() + options.deadlineMs : undefined);
   /** A spent wall-clock budget behaves like an aborted signal at every check. */
   const cancelledNow = (): boolean =>
@@ -784,6 +786,9 @@ export function validateDataTree(
         wrapper.appendChild(accessible.document.importNode(child, true));
       }
       accessible.document.appendChild(wrapper);
+      // RFC 8528 §4 (option 1): jail evaluations anchor at the wrapper — absolute
+      // paths see jail + graft as top-level nodes; upward steps traverse it.
+      evaluatorOptions.virtualRoot = wrapper;
       accessibleTop = wrapper;
     }
     for (const root of roots) {

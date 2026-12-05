@@ -143,7 +143,7 @@ var YangEngine = (() => {
         };
         var prototypeConcat = Array.prototype.concat;
         var sortNodes = function(nodes, reverse) {
-          var ns = new XNodeSet();
+          var ns = new XNodeSet2();
           ns.addArray(nodes);
           var sorted = ns.toArray();
           return reverse ? sorted.reverse() : sorted;
@@ -266,10 +266,10 @@ var YangEngine = (() => {
             return rhs[1];
           };
           this.reduceActions[33] = function(rhs) {
-            return new XString(rhs[0]);
+            return new XString2(rhs[0]);
           };
           this.reduceActions[34] = function(rhs) {
-            return new XNumber(rhs[0]);
+            return new XNumber2(rhs[0]);
           };
           this.reduceActions[36] = function(rhs) {
             return new FunctionCall(rhs[0], []);
@@ -1840,7 +1840,7 @@ var YangEngine = (() => {
             return { nodes: [c.contextNode] };
           }
           var ns = this.filter.evaluate(c);
-          if (!Utilities.instance_of(ns, XNodeSet)) {
+          if (!Utilities.instance_of(ns, XNodeSet2)) {
             if (this.filterPredicates != null && this.filterPredicates.length > 0 || this.locationPath != null) {
               throw new Error("Path expression filter must evaluate to a nodeset if predicates or location path are used");
             }
@@ -1869,13 +1869,13 @@ var YangEngine = (() => {
           if ("nonNodes" in filterResult) {
             return filterResult.nonNodes;
           }
-          var ns = new XNodeSet();
+          var ns = new XNodeSet2();
           ns.addArray(PathExpr.applyLocationPath(this.locationPath, xpc, filterResult.nodes));
           return ns;
         };
         PathExpr.predicateMatches = function(pred, c) {
           var res = pred.evaluate(c);
-          return Utilities.instance_of(res, XNumber) ? c.contextPosition === res.numberValue() : res.booleanValue();
+          return Utilities.instance_of(res, XNumber2) ? c.contextPosition === res.numberValue() : res.booleanValue();
         };
         PathExpr.predicateString = function(predicate) {
           return wrap("[", "]", predicate.toString());
@@ -1889,7 +1889,7 @@ var YangEngine = (() => {
         PathExpr.prototype.toString = function() {
           if (this.filter != void 0) {
             var filterStr = toString(this.filter);
-            if (Utilities.instance_of(this.filter, XString)) {
+            if (Utilities.instance_of(this.filter, XString2)) {
               return wrap("'", "'", filterStr);
             }
             if (this.filterPredicates != void 0 && this.filterPredicates.length) {
@@ -2194,7 +2194,7 @@ var YangEngine = (() => {
           return s + ")";
         };
         FunctionCall.prototype.evaluate = function(c) {
-          var f = FunctionResolver.getFunctionFromContext(this.functionName, c);
+          var f = FunctionResolver2.getFunctionFromContext(this.functionName, c);
           if (!f) {
             throw new Error("Unknown function " + this.functionName);
           }
@@ -2220,93 +2220,93 @@ var YangEngine = (() => {
         Operators.greaterthanorequal = function(l, r) {
           return l.greaterthanorequal(r);
         };
-        XString.prototype = new Expression();
-        XString.prototype.constructor = XString;
-        XString.superclass = Expression.prototype;
-        function XString(s) {
+        XString2.prototype = new Expression();
+        XString2.prototype.constructor = XString2;
+        XString2.superclass = Expression.prototype;
+        function XString2(s) {
           if (arguments.length > 0) {
             this.init(s);
           }
         }
-        XString.prototype.init = function(s) {
+        XString2.prototype.init = function(s) {
           this.str = String(s);
         };
-        XString.prototype.toString = function() {
+        XString2.prototype.toString = function() {
           return this.str;
         };
-        XString.prototype.evaluate = function(c) {
+        XString2.prototype.evaluate = function(c) {
           return this;
         };
-        XString.prototype.string = function() {
+        XString2.prototype.string = function() {
           return this;
         };
-        XString.prototype.number = function() {
-          return new XNumber(this.str);
+        XString2.prototype.number = function() {
+          return new XNumber2(this.str);
         };
-        XString.prototype.bool = function() {
-          return new XBoolean(this.str);
+        XString2.prototype.bool = function() {
+          return new XBoolean2(this.str);
         };
-        XString.prototype.nodeset = function() {
+        XString2.prototype.nodeset = function() {
           throw new Error("Cannot convert string to nodeset");
         };
-        XString.prototype.stringValue = function() {
+        XString2.prototype.stringValue = function() {
           return this.str;
         };
-        XString.prototype.numberValue = function() {
+        XString2.prototype.numberValue = function() {
           return this.number().numberValue();
         };
-        XString.prototype.booleanValue = function() {
+        XString2.prototype.booleanValue = function() {
           return this.bool().booleanValue();
         };
-        XString.prototype.equals = function(r) {
-          if (Utilities.instance_of(r, XBoolean)) {
+        XString2.prototype.equals = function(r) {
+          if (Utilities.instance_of(r, XBoolean2)) {
             return this.bool().equals(r);
           }
-          if (Utilities.instance_of(r, XNumber)) {
+          if (Utilities.instance_of(r, XNumber2)) {
             return this.number().equals(r);
           }
-          if (Utilities.instance_of(r, XNodeSet)) {
+          if (Utilities.instance_of(r, XNodeSet2)) {
             return r.compareWithString(this, Operators.equals);
           }
-          return new XBoolean(this.str == r.str);
+          return new XBoolean2(this.str == r.str);
         };
-        XString.prototype.notequal = function(r) {
-          if (Utilities.instance_of(r, XBoolean)) {
+        XString2.prototype.notequal = function(r) {
+          if (Utilities.instance_of(r, XBoolean2)) {
             return this.bool().notequal(r);
           }
-          if (Utilities.instance_of(r, XNumber)) {
+          if (Utilities.instance_of(r, XNumber2)) {
             return this.number().notequal(r);
           }
-          if (Utilities.instance_of(r, XNodeSet)) {
+          if (Utilities.instance_of(r, XNodeSet2)) {
             return r.compareWithString(this, Operators.notequal);
           }
-          return new XBoolean(this.str != r.str);
+          return new XBoolean2(this.str != r.str);
         };
-        XString.prototype.lessthan = function(r) {
+        XString2.prototype.lessthan = function(r) {
           return this.number().lessthan(r);
         };
-        XString.prototype.greaterthan = function(r) {
+        XString2.prototype.greaterthan = function(r) {
           return this.number().greaterthan(r);
         };
-        XString.prototype.lessthanorequal = function(r) {
+        XString2.prototype.lessthanorequal = function(r) {
           return this.number().lessthanorequal(r);
         };
-        XString.prototype.greaterthanorequal = function(r) {
+        XString2.prototype.greaterthanorequal = function(r) {
           return this.number().greaterthanorequal(r);
         };
-        XNumber.prototype = new Expression();
-        XNumber.prototype.constructor = XNumber;
-        XNumber.superclass = Expression.prototype;
-        function XNumber(n) {
+        XNumber2.prototype = new Expression();
+        XNumber2.prototype.constructor = XNumber2;
+        XNumber2.superclass = Expression.prototype;
+        function XNumber2(n) {
           if (arguments.length > 0) {
             this.init(n);
           }
         }
-        XNumber.prototype.init = function(n) {
+        XNumber2.prototype.init = function(n) {
           this.num = typeof n === "string" ? this.parse(n) : Number(n);
         };
-        XNumber.prototype.numberFormat = /^\s*-?[0-9]*\.?[0-9]+\s*$/;
-        XNumber.prototype.parse = function(s) {
+        XNumber2.prototype.numberFormat = /^\s*-?[0-9]*\.?[0-9]+\s*$/;
+        XNumber2.prototype.parse = function(s) {
           return this.numberFormat.test(s) ? parseFloat(s) : Number.NaN;
         };
         function padSmallNumber(numberStr) {
@@ -2328,7 +2328,7 @@ var YangEngine = (() => {
           }
           return base;
         }
-        XNumber.prototype.toString = function() {
+        XNumber2.prototype.toString = function() {
           var strValue = this.num.toString();
           if (strValue.indexOf("e-") !== -1) {
             return padSmallNumber(strValue);
@@ -2338,181 +2338,181 @@ var YangEngine = (() => {
           }
           return strValue;
         };
-        XNumber.prototype.evaluate = function(c) {
+        XNumber2.prototype.evaluate = function(c) {
           return this;
         };
-        XNumber.prototype.string = function() {
-          return new XString(this.toString());
+        XNumber2.prototype.string = function() {
+          return new XString2(this.toString());
         };
-        XNumber.prototype.number = function() {
+        XNumber2.prototype.number = function() {
           return this;
         };
-        XNumber.prototype.bool = function() {
-          return new XBoolean(this.num);
+        XNumber2.prototype.bool = function() {
+          return new XBoolean2(this.num);
         };
-        XNumber.prototype.nodeset = function() {
+        XNumber2.prototype.nodeset = function() {
           throw new Error("Cannot convert number to nodeset");
         };
-        XNumber.prototype.stringValue = function() {
+        XNumber2.prototype.stringValue = function() {
           return this.string().stringValue();
         };
-        XNumber.prototype.numberValue = function() {
+        XNumber2.prototype.numberValue = function() {
           return this.num;
         };
-        XNumber.prototype.booleanValue = function() {
+        XNumber2.prototype.booleanValue = function() {
           return this.bool().booleanValue();
         };
-        XNumber.prototype.negate = function() {
-          return new XNumber(-this.num);
+        XNumber2.prototype.negate = function() {
+          return new XNumber2(-this.num);
         };
-        XNumber.prototype.equals = function(r) {
-          if (Utilities.instance_of(r, XBoolean)) {
+        XNumber2.prototype.equals = function(r) {
+          if (Utilities.instance_of(r, XBoolean2)) {
             return this.bool().equals(r);
           }
-          if (Utilities.instance_of(r, XString)) {
+          if (Utilities.instance_of(r, XString2)) {
             return this.equals(r.number());
           }
-          if (Utilities.instance_of(r, XNodeSet)) {
+          if (Utilities.instance_of(r, XNodeSet2)) {
             return r.compareWithNumber(this, Operators.equals);
           }
-          return new XBoolean(this.num == r.num);
+          return new XBoolean2(this.num == r.num);
         };
-        XNumber.prototype.notequal = function(r) {
-          if (Utilities.instance_of(r, XBoolean)) {
+        XNumber2.prototype.notequal = function(r) {
+          if (Utilities.instance_of(r, XBoolean2)) {
             return this.bool().notequal(r);
           }
-          if (Utilities.instance_of(r, XString)) {
+          if (Utilities.instance_of(r, XString2)) {
             return this.notequal(r.number());
           }
-          if (Utilities.instance_of(r, XNodeSet)) {
+          if (Utilities.instance_of(r, XNodeSet2)) {
             return r.compareWithNumber(this, Operators.notequal);
           }
-          return new XBoolean(this.num != r.num);
+          return new XBoolean2(this.num != r.num);
         };
-        XNumber.prototype.lessthan = function(r) {
-          if (Utilities.instance_of(r, XNodeSet)) {
+        XNumber2.prototype.lessthan = function(r) {
+          if (Utilities.instance_of(r, XNodeSet2)) {
             return r.compareWithNumber(this, Operators.greaterthan);
           }
-          if (Utilities.instance_of(r, XBoolean) || Utilities.instance_of(r, XString)) {
+          if (Utilities.instance_of(r, XBoolean2) || Utilities.instance_of(r, XString2)) {
             return this.lessthan(r.number());
           }
-          return new XBoolean(this.num < r.num);
+          return new XBoolean2(this.num < r.num);
         };
-        XNumber.prototype.greaterthan = function(r) {
-          if (Utilities.instance_of(r, XNodeSet)) {
+        XNumber2.prototype.greaterthan = function(r) {
+          if (Utilities.instance_of(r, XNodeSet2)) {
             return r.compareWithNumber(this, Operators.lessthan);
           }
-          if (Utilities.instance_of(r, XBoolean) || Utilities.instance_of(r, XString)) {
+          if (Utilities.instance_of(r, XBoolean2) || Utilities.instance_of(r, XString2)) {
             return this.greaterthan(r.number());
           }
-          return new XBoolean(this.num > r.num);
+          return new XBoolean2(this.num > r.num);
         };
-        XNumber.prototype.lessthanorequal = function(r) {
-          if (Utilities.instance_of(r, XNodeSet)) {
+        XNumber2.prototype.lessthanorequal = function(r) {
+          if (Utilities.instance_of(r, XNodeSet2)) {
             return r.compareWithNumber(this, Operators.greaterthanorequal);
           }
-          if (Utilities.instance_of(r, XBoolean) || Utilities.instance_of(r, XString)) {
+          if (Utilities.instance_of(r, XBoolean2) || Utilities.instance_of(r, XString2)) {
             return this.lessthanorequal(r.number());
           }
-          return new XBoolean(this.num <= r.num);
+          return new XBoolean2(this.num <= r.num);
         };
-        XNumber.prototype.greaterthanorequal = function(r) {
-          if (Utilities.instance_of(r, XNodeSet)) {
+        XNumber2.prototype.greaterthanorequal = function(r) {
+          if (Utilities.instance_of(r, XNodeSet2)) {
             return r.compareWithNumber(this, Operators.lessthanorequal);
           }
-          if (Utilities.instance_of(r, XBoolean) || Utilities.instance_of(r, XString)) {
+          if (Utilities.instance_of(r, XBoolean2) || Utilities.instance_of(r, XString2)) {
             return this.greaterthanorequal(r.number());
           }
-          return new XBoolean(this.num >= r.num);
+          return new XBoolean2(this.num >= r.num);
         };
-        XNumber.prototype.plus = function(r) {
-          return new XNumber(this.num + r.num);
+        XNumber2.prototype.plus = function(r) {
+          return new XNumber2(this.num + r.num);
         };
-        XNumber.prototype.minus = function(r) {
-          return new XNumber(this.num - r.num);
+        XNumber2.prototype.minus = function(r) {
+          return new XNumber2(this.num - r.num);
         };
-        XNumber.prototype.multiply = function(r) {
-          return new XNumber(this.num * r.num);
+        XNumber2.prototype.multiply = function(r) {
+          return new XNumber2(this.num * r.num);
         };
-        XNumber.prototype.div = function(r) {
-          return new XNumber(this.num / r.num);
+        XNumber2.prototype.div = function(r) {
+          return new XNumber2(this.num / r.num);
         };
-        XNumber.prototype.mod = function(r) {
-          return new XNumber(this.num % r.num);
+        XNumber2.prototype.mod = function(r) {
+          return new XNumber2(this.num % r.num);
         };
-        XBoolean.prototype = new Expression();
-        XBoolean.prototype.constructor = XBoolean;
-        XBoolean.superclass = Expression.prototype;
-        function XBoolean(b) {
+        XBoolean2.prototype = new Expression();
+        XBoolean2.prototype.constructor = XBoolean2;
+        XBoolean2.superclass = Expression.prototype;
+        function XBoolean2(b) {
           if (arguments.length > 0) {
             this.init(b);
           }
         }
-        XBoolean.prototype.init = function(b) {
+        XBoolean2.prototype.init = function(b) {
           this.b = Boolean(b);
         };
-        XBoolean.prototype.toString = function() {
+        XBoolean2.prototype.toString = function() {
           return this.b.toString();
         };
-        XBoolean.prototype.evaluate = function(c) {
+        XBoolean2.prototype.evaluate = function(c) {
           return this;
         };
-        XBoolean.prototype.string = function() {
-          return new XString(this.b);
+        XBoolean2.prototype.string = function() {
+          return new XString2(this.b);
         };
-        XBoolean.prototype.number = function() {
-          return new XNumber(this.b);
+        XBoolean2.prototype.number = function() {
+          return new XNumber2(this.b);
         };
-        XBoolean.prototype.bool = function() {
+        XBoolean2.prototype.bool = function() {
           return this;
         };
-        XBoolean.prototype.nodeset = function() {
+        XBoolean2.prototype.nodeset = function() {
           throw new Error("Cannot convert boolean to nodeset");
         };
-        XBoolean.prototype.stringValue = function() {
+        XBoolean2.prototype.stringValue = function() {
           return this.string().stringValue();
         };
-        XBoolean.prototype.numberValue = function() {
+        XBoolean2.prototype.numberValue = function() {
           return this.number().numberValue();
         };
-        XBoolean.prototype.booleanValue = function() {
+        XBoolean2.prototype.booleanValue = function() {
           return this.b;
         };
-        XBoolean.prototype.not = function() {
-          return new XBoolean(!this.b);
+        XBoolean2.prototype.not = function() {
+          return new XBoolean2(!this.b);
         };
-        XBoolean.prototype.equals = function(r) {
-          if (Utilities.instance_of(r, XString) || Utilities.instance_of(r, XNumber)) {
+        XBoolean2.prototype.equals = function(r) {
+          if (Utilities.instance_of(r, XString2) || Utilities.instance_of(r, XNumber2)) {
             return this.equals(r.bool());
           }
-          if (Utilities.instance_of(r, XNodeSet)) {
+          if (Utilities.instance_of(r, XNodeSet2)) {
             return r.compareWithBoolean(this, Operators.equals);
           }
-          return new XBoolean(this.b == r.b);
+          return new XBoolean2(this.b == r.b);
         };
-        XBoolean.prototype.notequal = function(r) {
-          if (Utilities.instance_of(r, XString) || Utilities.instance_of(r, XNumber)) {
+        XBoolean2.prototype.notequal = function(r) {
+          if (Utilities.instance_of(r, XString2) || Utilities.instance_of(r, XNumber2)) {
             return this.notequal(r.bool());
           }
-          if (Utilities.instance_of(r, XNodeSet)) {
+          if (Utilities.instance_of(r, XNodeSet2)) {
             return r.compareWithBoolean(this, Operators.notequal);
           }
-          return new XBoolean(this.b != r.b);
+          return new XBoolean2(this.b != r.b);
         };
-        XBoolean.prototype.lessthan = function(r) {
+        XBoolean2.prototype.lessthan = function(r) {
           return this.number().lessthan(r);
         };
-        XBoolean.prototype.greaterthan = function(r) {
+        XBoolean2.prototype.greaterthan = function(r) {
           return this.number().greaterthan(r);
         };
-        XBoolean.prototype.lessthanorequal = function(r) {
+        XBoolean2.prototype.lessthanorequal = function(r) {
           return this.number().lessthanorequal(r);
         };
-        XBoolean.prototype.greaterthanorequal = function(r) {
+        XBoolean2.prototype.greaterthanorequal = function(r) {
           return this.number().greaterthanorequal(r);
         };
-        XBoolean.true_ = new XBoolean(true);
-        XBoolean.false_ = new XBoolean(false);
+        XBoolean2.true_ = new XBoolean2(true);
+        XBoolean2.false_ = new XBoolean2(false);
         AVLTree.prototype = new Object();
         AVLTree.prototype.constructor = AVLTree;
         AVLTree.superclass = Object.prototype;
@@ -2698,49 +2698,49 @@ var YangEngine = (() => {
           }
           return ret;
         };
-        XNodeSet.prototype = new Expression();
-        XNodeSet.prototype.constructor = XNodeSet;
-        XNodeSet.superclass = Expression.prototype;
-        function XNodeSet() {
+        XNodeSet2.prototype = new Expression();
+        XNodeSet2.prototype.constructor = XNodeSet2;
+        XNodeSet2.superclass = Expression.prototype;
+        function XNodeSet2() {
           this.init();
         }
-        XNodeSet.prototype.init = function() {
+        XNodeSet2.prototype.init = function() {
           this.tree = null;
           this.nodes = [];
           this.size = 0;
         };
-        XNodeSet.prototype.toString = function() {
+        XNodeSet2.prototype.toString = function() {
           var p = this.first();
           if (p == null) {
             return "";
           }
           return this.stringForNode(p);
         };
-        XNodeSet.prototype.evaluate = function(c) {
+        XNodeSet2.prototype.evaluate = function(c) {
           return this;
         };
-        XNodeSet.prototype.string = function() {
-          return new XString(this.toString());
+        XNodeSet2.prototype.string = function() {
+          return new XString2(this.toString());
         };
-        XNodeSet.prototype.stringValue = function() {
+        XNodeSet2.prototype.stringValue = function() {
           return this.toString();
         };
-        XNodeSet.prototype.number = function() {
-          return new XNumber(this.string());
+        XNodeSet2.prototype.number = function() {
+          return new XNumber2(this.string());
         };
-        XNodeSet.prototype.numberValue = function() {
+        XNodeSet2.prototype.numberValue = function() {
           return Number(this.string());
         };
-        XNodeSet.prototype.bool = function() {
-          return new XBoolean(this.booleanValue());
+        XNodeSet2.prototype.bool = function() {
+          return new XBoolean2(this.booleanValue());
         };
-        XNodeSet.prototype.booleanValue = function() {
+        XNodeSet2.prototype.booleanValue = function() {
           return !!this.size;
         };
-        XNodeSet.prototype.nodeset = function() {
+        XNodeSet2.prototype.nodeset = function() {
           return this;
         };
-        XNodeSet.prototype.stringForNode = function(n) {
+        XNodeSet2.prototype.stringForNode = function(n) {
           if (n.nodeType == NodeTypes.DOCUMENT_NODE || n.nodeType == NodeTypes.ELEMENT_NODE || n.nodeType === NodeTypes.DOCUMENT_FRAGMENT_NODE) {
             return this.stringForContainerNode(n);
           }
@@ -2752,7 +2752,7 @@ var YangEngine = (() => {
           }
           return n.nodeValue;
         };
-        XNodeSet.prototype.stringForContainerNode = function(n) {
+        XNodeSet2.prototype.stringForContainerNode = function(n) {
           var s = "";
           for (var n2 = n.firstChild; n2 != null; n2 = n2.nextSibling) {
             var nt = n2.nodeType;
@@ -2762,7 +2762,7 @@ var YangEngine = (() => {
           }
           return s;
         };
-        XNodeSet.prototype.buildTree = function() {
+        XNodeSet2.prototype.buildTree = function() {
           if (!this.tree && this.nodes.length) {
             this.tree = new AVLTree(this.nodes[0]);
             for (var i = 1; i < this.nodes.length; i += 1) {
@@ -2771,7 +2771,7 @@ var YangEngine = (() => {
           }
           return this.tree;
         };
-        XNodeSet.prototype.first = function() {
+        XNodeSet2.prototype.first = function() {
           var p = this.buildTree();
           if (p == null) {
             return null;
@@ -2781,7 +2781,7 @@ var YangEngine = (() => {
           }
           return p.node;
         };
-        XNodeSet.prototype.add = function(n) {
+        XNodeSet2.prototype.add = function(n) {
           for (var i = 0; i < this.nodes.length; i += 1) {
             if (n === this.nodes[i]) {
               return;
@@ -2791,88 +2791,88 @@ var YangEngine = (() => {
           this.nodes.push(n);
           this.size += 1;
         };
-        XNodeSet.prototype.addArray = function(ns) {
+        XNodeSet2.prototype.addArray = function(ns) {
           var self = this;
           forEach(function(x) {
             self.add(x);
           }, ns);
         };
-        XNodeSet.prototype.toArray = function() {
+        XNodeSet2.prototype.toArray = function() {
           var a = [];
           this.toArrayRec(this.buildTree(), a);
           return a;
         };
-        XNodeSet.prototype.toArrayRec = function(t, a) {
+        XNodeSet2.prototype.toArrayRec = function(t, a) {
           if (t != null) {
             this.toArrayRec(t.left, a);
             a.push(t.node);
             this.toArrayRec(t.right, a);
           }
         };
-        XNodeSet.prototype.toUnsortedArray = function() {
+        XNodeSet2.prototype.toUnsortedArray = function() {
           return this.nodes.slice();
         };
-        XNodeSet.prototype.compareWithString = function(r, o) {
+        XNodeSet2.prototype.compareWithString = function(r, o) {
           var a = this.toUnsortedArray();
           for (var i = 0; i < a.length; i++) {
             var n = a[i];
-            var l = new XString(this.stringForNode(n));
+            var l = new XString2(this.stringForNode(n));
             var res = o(l, r);
             if (res.booleanValue()) {
               return res;
             }
           }
-          return new XBoolean(false);
+          return new XBoolean2(false);
         };
-        XNodeSet.prototype.compareWithNumber = function(r, o) {
+        XNodeSet2.prototype.compareWithNumber = function(r, o) {
           var a = this.toUnsortedArray();
           for (var i = 0; i < a.length; i++) {
             var n = a[i];
-            var l = new XNumber(this.stringForNode(n));
+            var l = new XNumber2(this.stringForNode(n));
             var res = o(l, r);
             if (res.booleanValue()) {
               return res;
             }
           }
-          return new XBoolean(false);
+          return new XBoolean2(false);
         };
-        XNodeSet.prototype.compareWithBoolean = function(r, o) {
+        XNodeSet2.prototype.compareWithBoolean = function(r, o) {
           return o(this.bool(), r);
         };
-        XNodeSet.prototype.compareWithNodeSet = function(r, o) {
+        XNodeSet2.prototype.compareWithNodeSet = function(r, o) {
           var arr = this.toUnsortedArray();
           var oInvert = function(lop, rop) {
             return o(rop, lop);
           };
           for (var i = 0; i < arr.length; i++) {
-            var l = new XString(this.stringForNode(arr[i]));
+            var l = new XString2(this.stringForNode(arr[i]));
             var res = r.compareWithString(l, oInvert);
             if (res.booleanValue()) {
               return res;
             }
           }
-          return new XBoolean(false);
+          return new XBoolean2(false);
         };
-        XNodeSet.compareWith = curry(function(o, r) {
-          if (Utilities.instance_of(r, XString)) {
+        XNodeSet2.compareWith = curry(function(o, r) {
+          if (Utilities.instance_of(r, XString2)) {
             return this.compareWithString(r, o);
           }
-          if (Utilities.instance_of(r, XNumber)) {
+          if (Utilities.instance_of(r, XNumber2)) {
             return this.compareWithNumber(r, o);
           }
-          if (Utilities.instance_of(r, XBoolean)) {
+          if (Utilities.instance_of(r, XBoolean2)) {
             return this.compareWithBoolean(r, o);
           }
           return this.compareWithNodeSet(r, o);
         });
-        XNodeSet.prototype.equals = XNodeSet.compareWith(Operators.equals);
-        XNodeSet.prototype.notequal = XNodeSet.compareWith(Operators.notequal);
-        XNodeSet.prototype.lessthan = XNodeSet.compareWith(Operators.lessthan);
-        XNodeSet.prototype.greaterthan = XNodeSet.compareWith(Operators.greaterthan);
-        XNodeSet.prototype.lessthanorequal = XNodeSet.compareWith(Operators.lessthanorequal);
-        XNodeSet.prototype.greaterthanorequal = XNodeSet.compareWith(Operators.greaterthanorequal);
-        XNodeSet.prototype.union = function(r) {
-          var ns = new XNodeSet();
+        XNodeSet2.prototype.equals = XNodeSet2.compareWith(Operators.equals);
+        XNodeSet2.prototype.notequal = XNodeSet2.compareWith(Operators.notequal);
+        XNodeSet2.prototype.lessthan = XNodeSet2.compareWith(Operators.lessthan);
+        XNodeSet2.prototype.greaterthan = XNodeSet2.compareWith(Operators.greaterthan);
+        XNodeSet2.prototype.lessthanorequal = XNodeSet2.compareWith(Operators.lessthanorequal);
+        XNodeSet2.prototype.greaterthanorequal = XNodeSet2.compareWith(Operators.greaterthanorequal);
+        XNodeSet2.prototype.union = function(r) {
+          var ns = new XNodeSet2();
           ns.addArray(this.toUnsortedArray());
           ns.addArray(r.toUnsortedArray());
           return ns;
@@ -2899,30 +2899,30 @@ var YangEngine = (() => {
         XPathContext.prototype.constructor = XPathContext;
         XPathContext.superclass = Object.prototype;
         function XPathContext(vr, nr, fr) {
-          this.variableResolver = vr != null ? vr : new VariableResolver();
-          this.namespaceResolver = nr != null ? nr : new NamespaceResolver();
-          this.functionResolver = fr != null ? fr : new FunctionResolver();
+          this.variableResolver = vr != null ? vr : new VariableResolver2();
+          this.namespaceResolver = nr != null ? nr : new NamespaceResolver2();
+          this.functionResolver = fr != null ? fr : new FunctionResolver2();
         }
         XPathContext.prototype.extend = function(newProps) {
           return assign(new XPathContext(), this, newProps);
         };
-        VariableResolver.prototype = new Object();
-        VariableResolver.prototype.constructor = VariableResolver;
-        VariableResolver.superclass = Object.prototype;
-        function VariableResolver() {
+        VariableResolver2.prototype = new Object();
+        VariableResolver2.prototype.constructor = VariableResolver2;
+        VariableResolver2.superclass = Object.prototype;
+        function VariableResolver2() {
         }
-        VariableResolver.prototype.getVariable = function(ln, ns) {
+        VariableResolver2.prototype.getVariable = function(ln, ns) {
           return null;
         };
-        FunctionResolver.prototype = new Object();
-        FunctionResolver.prototype.constructor = FunctionResolver;
-        FunctionResolver.superclass = Object.prototype;
-        function FunctionResolver(thisArg) {
+        FunctionResolver2.prototype = new Object();
+        FunctionResolver2.prototype.constructor = FunctionResolver2;
+        FunctionResolver2.superclass = Object.prototype;
+        function FunctionResolver2(thisArg) {
           this.thisArg = thisArg != null ? thisArg : Functions;
           this.functions = new Object();
           this.addStandardFunctions();
         }
-        FunctionResolver.prototype.addStandardFunctions = function() {
+        FunctionResolver2.prototype.addStandardFunctions = function() {
           this.functions["{}last"] = Functions.last;
           this.functions["{}position"] = Functions.position;
           this.functions["{}count"] = Functions.count;
@@ -2951,25 +2951,25 @@ var YangEngine = (() => {
           this.functions["{}ceiling"] = Functions.ceiling;
           this.functions["{}round"] = Functions.round;
         };
-        FunctionResolver.prototype.addFunction = function(ns, ln, f) {
+        FunctionResolver2.prototype.addFunction = function(ns, ln, f) {
           this.functions["{" + ns + "}" + ln] = f;
         };
-        FunctionResolver.getFunctionFromContext = function(qName, context) {
+        FunctionResolver2.getFunctionFromContext = function(qName, context) {
           var parts = Utilities.resolveQName(qName, context.namespaceResolver, context.contextNode, false);
           if (parts[0] === null) {
             throw new Error("Cannot resolve QName " + name);
           }
           return context.functionResolver.getFunction(parts[1], parts[0]);
         };
-        FunctionResolver.prototype.getFunction = function(localName, namespace) {
+        FunctionResolver2.prototype.getFunction = function(localName, namespace) {
           return this.functions["{" + namespace + "}" + localName];
         };
-        NamespaceResolver.prototype = new Object();
-        NamespaceResolver.prototype.constructor = NamespaceResolver;
-        NamespaceResolver.superclass = Object.prototype;
-        function NamespaceResolver() {
+        NamespaceResolver2.prototype = new Object();
+        NamespaceResolver2.prototype.constructor = NamespaceResolver2;
+        NamespaceResolver2.superclass = Object.prototype;
+        function NamespaceResolver2() {
         }
-        NamespaceResolver.prototype.getNamespace = function(prefix, n) {
+        NamespaceResolver2.prototype.getNamespace = function(prefix, n) {
           if (prefix == "xml") {
             return XPath.XML_NAMESPACE_URI;
           } else if (prefix == "xmlns") {
@@ -3000,21 +3000,21 @@ var YangEngine = (() => {
           if (arguments.length != 1) {
             throw new Error("Function last expects ()");
           }
-          return new XNumber(c.contextSize);
+          return new XNumber2(c.contextSize);
         };
         Functions.position = function(c) {
           if (arguments.length != 1) {
             throw new Error("Function position expects ()");
           }
-          return new XNumber(c.contextPosition);
+          return new XNumber2(c.contextPosition);
         };
         Functions.count = function() {
           var c = arguments[0];
           var ns;
-          if (arguments.length != 2 || !Utilities.instance_of(ns = arguments[1].evaluate(c), XNodeSet)) {
+          if (arguments.length != 2 || !Utilities.instance_of(ns = arguments[1].evaluate(c), XNodeSet2)) {
             throw new Error("Function count expects (node-set)");
           }
-          return new XNumber(ns.size);
+          return new XNumber2(ns.size);
         };
         Functions.id = function() {
           var c = arguments[0];
@@ -3023,14 +3023,14 @@ var YangEngine = (() => {
             throw new Error("Function id expects (object)");
           }
           id = arguments[1].evaluate(c);
-          if (Utilities.instance_of(id, XNodeSet)) {
+          if (Utilities.instance_of(id, XNodeSet2)) {
             id = id.toArray().join(" ");
           } else {
             id = id.stringValue();
           }
           var ids = id.split(/[\x0d\x0a\x09\x20]+/);
           var count = 0;
-          var ns = new XNodeSet();
+          var ns = new XNodeSet2();
           var doc = c.contextNode.nodeType == NodeTypes.DOCUMENT_NODE ? c.contextNode : c.contextNode.ownerDocument;
           for (var i = 0; i < ids.length; i++) {
             var n;
@@ -3056,9 +3056,9 @@ var YangEngine = (() => {
             throw new Error("Function local-name expects (node-set?)");
           }
           if (n == null) {
-            return new XString("");
+            return new XString2("");
           }
-          return new XString(
+          return new XString2(
             n.localName || //  standard elements and attributes
             n.baseName || //  IE
             n.target || //  processing instructions
@@ -3078,9 +3078,9 @@ var YangEngine = (() => {
             throw new Error("Function namespace-uri expects (node-set?)");
           }
           if (n == null) {
-            return new XString("");
+            return new XString2("");
           }
-          return new XString(n.namespaceURI || "");
+          return new XString2(n.namespaceURI || "");
         };
         Functions.name = function() {
           var c = arguments[0];
@@ -3093,24 +3093,24 @@ var YangEngine = (() => {
             throw new Error("Function name expects (node-set?)");
           }
           if (n == null) {
-            return new XString("");
+            return new XString2("");
           }
           if (n.nodeType == NodeTypes.ELEMENT_NODE) {
-            return new XString(n.nodeName);
+            return new XString2(n.nodeName);
           } else if (n.nodeType == NodeTypes.ATTRIBUTE_NODE) {
-            return new XString(n.name || n.nodeName);
+            return new XString2(n.name || n.nodeName);
           } else if (n.nodeType === NodeTypes.PROCESSING_INSTRUCTION_NODE) {
-            return new XString(n.target || n.nodeName);
+            return new XString2(n.target || n.nodeName);
           } else if (n.localName == null) {
-            return new XString("");
+            return new XString2("");
           } else {
-            return new XString(n.localName);
+            return new XString2(n.localName);
           }
         };
         Functions.string = function() {
           var c = arguments[0];
           if (arguments.length == 1) {
-            return new XString(XNodeSet.prototype.stringForNode(c.contextNode));
+            return new XString2(XNodeSet2.prototype.stringForNode(c.contextNode));
           } else if (arguments.length == 2) {
             return arguments[1].evaluate(c).string();
           }
@@ -3124,7 +3124,7 @@ var YangEngine = (() => {
           for (var i = 1; i < arguments.length; i++) {
             s += arguments[i].evaluate(c).stringValue();
           }
-          return new XString(s);
+          return new XString2(s);
         };
         Functions.startsWith = function() {
           var c = arguments[0];
@@ -3133,7 +3133,7 @@ var YangEngine = (() => {
           }
           var s1 = arguments[1].evaluate(c).stringValue();
           var s2 = arguments[2].evaluate(c).stringValue();
-          return new XBoolean(s1.substring(0, s2.length) == s2);
+          return new XBoolean2(s1.substring(0, s2.length) == s2);
         };
         Functions.contains = function() {
           var c = arguments[0];
@@ -3142,7 +3142,7 @@ var YangEngine = (() => {
           }
           var s1 = arguments[1].evaluate(c).stringValue();
           var s2 = arguments[2].evaluate(c).stringValue();
-          return new XBoolean(s1.indexOf(s2) !== -1);
+          return new XBoolean2(s1.indexOf(s2) !== -1);
         };
         Functions.substringBefore = function() {
           var c = arguments[0];
@@ -3151,7 +3151,7 @@ var YangEngine = (() => {
           }
           var s1 = arguments[1].evaluate(c).stringValue();
           var s2 = arguments[2].evaluate(c).stringValue();
-          return new XString(s1.substring(0, s1.indexOf(s2)));
+          return new XString2(s1.substring(0, s1.indexOf(s2)));
         };
         Functions.substringAfter = function() {
           var c = arguments[0];
@@ -3161,13 +3161,13 @@ var YangEngine = (() => {
           var s1 = arguments[1].evaluate(c).stringValue();
           var s2 = arguments[2].evaluate(c).stringValue();
           if (s2.length == 0) {
-            return new XString(s1);
+            return new XString2(s1);
           }
           var i = s1.indexOf(s2);
           if (i == -1) {
-            return new XString("");
+            return new XString2("");
           }
-          return new XString(s1.substring(i + s2.length));
+          return new XString2(s1.substring(i + s2.length));
         };
         Functions.substring = function() {
           var c = arguments[0];
@@ -3177,25 +3177,25 @@ var YangEngine = (() => {
           var s = arguments[1].evaluate(c).stringValue();
           var n1 = Math.round(arguments[2].evaluate(c).numberValue()) - 1;
           var n2 = arguments.length == 4 ? n1 + Math.round(arguments[3].evaluate(c).numberValue()) : void 0;
-          return new XString(s.substring(n1, n2));
+          return new XString2(s.substring(n1, n2));
         };
         Functions.stringLength = function() {
           var c = arguments[0];
           var s;
           if (arguments.length == 1) {
-            s = XNodeSet.prototype.stringForNode(c.contextNode);
+            s = XNodeSet2.prototype.stringForNode(c.contextNode);
           } else if (arguments.length == 2) {
             s = arguments[1].evaluate(c).stringValue();
           } else {
             throw new Error("Function string-length expects (string?)");
           }
-          return new XNumber(s.length);
+          return new XNumber2(s.length);
         };
         Functions.normalizeSpace = function() {
           var c = arguments[0];
           var s;
           if (arguments.length == 1) {
-            s = XNodeSet.prototype.stringForNode(c.contextNode);
+            s = XNodeSet2.prototype.stringForNode(c.contextNode);
           } else if (arguments.length == 2) {
             s = arguments[1].evaluate(c).stringValue();
           } else {
@@ -3221,7 +3221,7 @@ var YangEngine = (() => {
               i++;
             }
           }
-          return new XString(t);
+          return new XString2(t);
         };
         Functions.translate = function(c, eValue, eFrom, eTo) {
           if (arguments.length != 4) {
@@ -3242,7 +3242,7 @@ var YangEngine = (() => {
               return ch in cMap ? cMap[ch] : ch;
             }, value)
           );
-          return new XString(t);
+          return new XString2(t);
         };
         Functions.boolean_ = function() {
           var c = arguments[0];
@@ -3261,13 +3261,13 @@ var YangEngine = (() => {
           if (arguments.length != 1) {
             throw new Error("Function true expects ()");
           }
-          return XBoolean.true_;
+          return XBoolean2.true_;
         };
         Functions.false_ = function() {
           if (arguments.length != 1) {
             throw new Error("Function false expects ()");
           }
-          return XBoolean.false_;
+          return XBoolean2.false_;
         };
         Functions.lang = function() {
           var c = arguments[0];
@@ -3283,10 +3283,10 @@ var YangEngine = (() => {
             }
           }
           if (lang == null) {
-            return XBoolean.false_;
+            return XBoolean2.false_;
           }
           var s = arguments[1].evaluate(c).stringValue();
-          return new XBoolean(lang.substring(0, s.length) == s && (lang.length == s.length || lang.charAt(s.length) == "-"));
+          return new XBoolean2(lang.substring(0, s.length) == s && (lang.length == s.length || lang.charAt(s.length) == "-"));
         };
         Functions.number = function() {
           var c = arguments[0];
@@ -3294,43 +3294,43 @@ var YangEngine = (() => {
             throw new Error("Function number expects (object?)");
           }
           if (arguments.length == 1) {
-            return new XNumber(XNodeSet.prototype.stringForNode(c.contextNode));
+            return new XNumber2(XNodeSet2.prototype.stringForNode(c.contextNode));
           }
           return arguments[1].evaluate(c).number();
         };
         Functions.sum = function() {
           var c = arguments[0];
           var ns;
-          if (arguments.length != 2 || !Utilities.instance_of(ns = arguments[1].evaluate(c), XNodeSet)) {
+          if (arguments.length != 2 || !Utilities.instance_of(ns = arguments[1].evaluate(c), XNodeSet2)) {
             throw new Error("Function sum expects (node-set)");
           }
           ns = ns.toUnsortedArray();
           var n = 0;
           for (var i = 0; i < ns.length; i++) {
-            n += new XNumber(XNodeSet.prototype.stringForNode(ns[i])).numberValue();
+            n += new XNumber2(XNodeSet2.prototype.stringForNode(ns[i])).numberValue();
           }
-          return new XNumber(n);
+          return new XNumber2(n);
         };
         Functions.floor = function() {
           var c = arguments[0];
           if (arguments.length != 2) {
             throw new Error("Function floor expects (number)");
           }
-          return new XNumber(Math.floor(arguments[1].evaluate(c).numberValue()));
+          return new XNumber2(Math.floor(arguments[1].evaluate(c).numberValue()));
         };
         Functions.ceiling = function() {
           var c = arguments[0];
           if (arguments.length != 2) {
             throw new Error("Function ceiling expects (number)");
           }
-          return new XNumber(Math.ceil(arguments[1].evaluate(c).numberValue()));
+          return new XNumber2(Math.ceil(arguments[1].evaluate(c).numberValue()));
         };
         Functions.round = function() {
           var c = arguments[0];
           if (arguments.length != 2) {
             throw new Error("Function round expects (number)");
           }
-          return new XNumber(Math.round(arguments[1].evaluate(c).numberValue()));
+          return new XNumber2(Math.round(arguments[1].evaluate(c).numberValue()));
         };
         var Utilities = new Object();
         var isAttributeLike = function(val) {
@@ -3502,7 +3502,7 @@ var YangEngine = (() => {
         NodeXPathNSResolver.superclass = Object.prototype;
         function NodeXPathNSResolver(n) {
           this.node = n;
-          this.namespaceResolver = new NamespaceResolver();
+          this.namespaceResolver = new NamespaceResolver2();
         }
         NodeXPathNSResolver.prototype.lookupNamespaceURI = function(prefix) {
           return this.namespaceResolver.getNamespace(prefix, this.node);
@@ -3512,13 +3512,13 @@ var YangEngine = (() => {
         XPathResult2.superclass = Object.prototype;
         function XPathResult2(v, t) {
           if (t == XPathResult2.ANY_TYPE) {
-            if (v.constructor === XString) {
+            if (v.constructor === XString2) {
               t = XPathResult2.STRING_TYPE;
-            } else if (v.constructor === XNumber) {
+            } else if (v.constructor === XNumber2) {
               t = XPathResult2.NUMBER_TYPE;
-            } else if (v.constructor === XBoolean) {
+            } else if (v.constructor === XBoolean2) {
               t = XPathResult2.BOOLEAN_TYPE;
-            } else if (v.constructor === XNodeSet) {
+            } else if (v.constructor === XNodeSet2) {
               t = XPathResult2.UNORDERED_NODE_ITERATOR_TYPE;
             }
           }
@@ -3535,14 +3535,14 @@ var YangEngine = (() => {
               return;
             case XPathResult2.ANY_UNORDERED_NODE_TYPE:
             case XPathResult2.FIRST_ORDERED_NODE_TYPE:
-              if (v.constructor === XNodeSet) {
+              if (v.constructor === XNodeSet2) {
                 this.singleNodeValue = v.first();
                 return;
               }
               break;
             case XPathResult2.UNORDERED_NODE_ITERATOR_TYPE:
             case XPathResult2.ORDERED_NODE_ITERATOR_TYPE:
-              if (v.constructor === XNodeSet) {
+              if (v.constructor === XNodeSet2) {
                 this.invalidIteratorState = false;
                 this.nodes = v.toArray();
                 this.iteratorIndex = 0;
@@ -3551,7 +3551,7 @@ var YangEngine = (() => {
               break;
             case XPathResult2.UNORDERED_NODE_SNAPSHOT_TYPE:
             case XPathResult2.ORDERED_NODE_SNAPSHOT_TYPE:
-              if (v.constructor === XNodeSet) {
+              if (v.constructor === XNodeSet2) {
                 this.nodes = v.toArray();
                 this.snapshotLength = this.nodes.length;
                 return;
@@ -3620,9 +3620,9 @@ var YangEngine = (() => {
         installDOM3XPathSupport(exports2, new XPathParser());
         (function() {
           var parser = new XPathParser();
-          var defaultNSResolver = new NamespaceResolver();
-          var defaultFunctionResolver = new FunctionResolver();
-          var defaultVariableResolver = new VariableResolver();
+          var defaultNSResolver = new NamespaceResolver2();
+          var defaultFunctionResolver = new FunctionResolver2();
+          var defaultVariableResolver = new VariableResolver2();
           function makeNSResolverFromFunction(func) {
             return {
               getNamespace: function(prefix, node) {
@@ -3651,19 +3651,19 @@ var YangEngine = (() => {
             }
             return defaultNSResolver;
           }
-          function convertValue(value) {
-            if (value === null || typeof value === "undefined" || value instanceof XString || value instanceof XBoolean || value instanceof XNumber || value instanceof XNodeSet) {
+          function convertValue2(value) {
+            if (value === null || typeof value === "undefined" || value instanceof XString2 || value instanceof XBoolean2 || value instanceof XNumber2 || value instanceof XNodeSet2) {
               return value;
             }
             switch (typeof value) {
               case "string":
-                return new XString(value);
+                return new XString2(value);
               case "boolean":
-                return new XBoolean(value);
+                return new XBoolean2(value);
               case "number":
-                return new XNumber(value);
+                return new XNumber2(value);
             }
-            var ns = new XNodeSet();
+            var ns = new XNodeSet2();
             ns.addArray([].concat(value));
             return ns;
           }
@@ -3673,7 +3673,7 @@ var YangEngine = (() => {
                 return arg.evaluate(context);
               });
               var result = func.apply(this, [].concat(context, args));
-              return convertValue(result);
+              return convertValue2(result);
             };
           }
           function makeFunctionResolverFromFunction(func) {
@@ -3711,7 +3711,7 @@ var YangEngine = (() => {
             return {
               getVariable: function(name2, namespace) {
                 var value = func(name2, namespace);
-                return convertValue(value);
+                return convertValue2(value);
               }
             };
           }
@@ -3817,13 +3817,13 @@ var YangEngine = (() => {
             FunctionCall,
             VariableReference,
             XPathContext,
-            XNodeSet,
-            XBoolean,
-            XString,
-            XNumber,
-            NamespaceResolver,
-            FunctionResolver,
-            VariableResolver,
+            XNodeSet: XNodeSet2,
+            XBoolean: XBoolean2,
+            XString: XString2,
+            XNumber: XNumber2,
+            NamespaceResolver: NamespaceResolver2,
+            FunctionResolver: FunctionResolver2,
+            VariableResolver: VariableResolver2,
             Utilities
           }
         );
@@ -6467,6 +6467,16 @@ var YangEngine = (() => {
 
   // src/xpath/xpath.ts
   var import_xpath = __toESM(require_xpath(), 1);
+  var xpathRuntime = __toESM(require_xpath(), 1);
+  var {
+    NamespaceResolver,
+    FunctionResolver,
+    VariableResolver,
+    XString,
+    XBoolean,
+    XNumber,
+    XNodeSet
+  } = xpathRuntime;
   function isNameStart(character) {
     return Boolean(character && /[A-Za-z_]/.test(character));
   }
@@ -6517,6 +6527,55 @@ var YangEngine = (() => {
     while (new RegExp(`(?:^|[^A-Za-z0-9_.-])${prefix}\\s*:`).test(expression)) prefix = `__yang_ns${++suffix}`;
     return prefix;
   }
+  var domNamespaceFallback = new NamespaceResolver();
+  var builtInFunctions = new FunctionResolver();
+  function convertValue(value) {
+    if (value === null || typeof value === "undefined" || value instanceof XString || value instanceof XBoolean || value instanceof XNumber || value instanceof XNodeSet) {
+      return value;
+    }
+    switch (typeof value) {
+      case "string":
+        return new XString(value);
+      case "boolean":
+        return new XBoolean(value);
+      case "number":
+        return new XNumber(value);
+    }
+    const ns = new XNodeSet();
+    ns.addArray([].concat(value));
+    return ns;
+  }
+  function makeCustomEvaluator(func) {
+    return function(context, ...args) {
+      const evaluated = args.map((arg) => arg.evaluate(context));
+      const result = func.apply(this, [context, ...evaluated]);
+      return convertValue(result);
+    };
+  }
+  function buildManualContext(options, namespaces) {
+    const extra = options.functions;
+    const context = {
+      namespaceResolver: {
+        getNamespace: (prefix, node) => namespaces[prefix] || domNamespaceFallback.getNamespace(prefix, node)
+      },
+      functionResolver: {
+        getFunction: (name2, namespace) => {
+          const found = typeof extra === "function" ? extra(name2, namespace) ?? (name2 === "current" ? () => options.node : void 0) : extra?.[name2] ?? (name2 === "current" ? () => options.node : void 0);
+          if (found) return makeCustomEvaluator(found);
+          return builtInFunctions.getFunction(name2, namespace);
+        }
+      },
+      variableResolver: new VariableResolver(),
+      expressionContextNode: options.node,
+      contextNode: options.node,
+      contextPosition: 1,
+      contextSize: 1,
+      caseInsensitive: false,
+      allowAnyNamespaceForNoPrefix: false
+    };
+    if (options.virtualRoot) context.virtualRoot = options.virtualRoot;
+    return context;
+  }
   function compileYangXPath(expression, moduleNamespace, importedNamespaces = {}) {
     const prefix = unusedPrefix(expression);
     const qualifiedSource = qualifyYangXPathNodeTests(expression, prefix);
@@ -6533,7 +6592,17 @@ var YangEngine = (() => {
       },
       allowAnyNamespaceForNoPrefix: false
     });
-    const evaluate = (options) => parsed.evaluate(evaluationOptions(options));
+    const evaluate = (options) => {
+      if (!options.virtualRoot) return parsed.evaluate(evaluationOptions(options));
+      const context = buildManualContext(options, namespaces);
+      return parsed.expression.evaluate(context);
+    };
+    const select = (options) => {
+      if (!options.virtualRoot) return parsed.select(evaluationOptions(options));
+      const context = buildManualContext(options, namespaces);
+      const result = parsed.expression.evaluate(context);
+      return result.toArray();
+    };
     return {
       source: expression,
       qualifiedSource,
@@ -6541,7 +6610,7 @@ var YangEngine = (() => {
       evaluateBoolean: (options) => evaluate(options).booleanValue(),
       evaluateNumber: (options) => evaluate(options).numberValue(),
       evaluateString: (options) => evaluate(options).stringValue(),
-      select: (options) => parsed.select(evaluationOptions(options))
+      select
     };
   }
 
@@ -6562,7 +6631,7 @@ var YangEngine = (() => {
     const layer = leafrefPathLayerOf(schemaNode)?.layer;
     return layer ? childOf(layer, "path") : void 0;
   }
-  function createLeafrefResolver(schema) {
+  function createLeafrefResolver(schema, options) {
     const compiledCache = /* @__PURE__ */ new Map();
     return (schemaNode, element) => {
       const chosen = leafrefPathLayerOf(schemaNode);
@@ -6586,7 +6655,7 @@ var YangEngine = (() => {
       }
       const value = element.textContent ?? "";
       try {
-        return compiled.select({ node: element }).filter((child) => child.nodeType === 1 && child.textContent === value);
+        return compiled.select({ node: element, ...options?.virtualRoot ? { virtualRoot: options.virtualRoot } : {} }).filter((child) => child.nodeType === 1 && child.textContent === value);
       } catch {
         return void 0;
       }
@@ -6689,7 +6758,7 @@ var YangEngine = (() => {
       return nativeModule(prefix) ? value : void 0;
     };
     const positions = collectOptionPositions(schema.modules);
-    const resolveLeafref = createLeafrefResolver(schema);
+    const resolveLeafref = createLeafrefResolver(schema, options);
     const instanceIdentifierCache = /* @__PURE__ */ new Map();
     const instanceIdentifierDocument = options.instanceIdentifierStore;
     const library = {
@@ -6812,7 +6881,11 @@ var YangEngine = (() => {
         schema,
         module: moduleName,
         ...Object.keys(prefixModules).length ? { prefixModules } : {},
-        ...options?.instanceIdentifierStore ? { instanceIdentifierStore: options.instanceIdentifierStore } : {}
+        ...options?.instanceIdentifierStore ? { instanceIdentifierStore: options.instanceIdentifierStore } : {},
+        // Timing: libraries are created on the first evaluation, which always
+        // follows the graft block that sets evaluatorOptions.virtualRoot — so a
+        // snapshot here is current. (instanceIdentifierStore rides the same way.)
+        ...options?.virtualRoot ? { virtualRoot: options.virtualRoot } : {}
       });
       libraryCache.set(moduleName, created);
       return created;
@@ -6855,7 +6928,8 @@ var YangEngine = (() => {
                 node: context,
                 // The evaluator keys custom functions by local name only, so the
                 // per-module library also answers `yang:`-prefixed calls.
-                functions: libraryFor(moduleName)
+                functions: libraryFor(moduleName),
+                ...options?.virtualRoot ? { virtualRoot: options.virtualRoot } : {}
               }) ? "met" : "unmet");
             } catch {
               return finish(kind, statement, "indeterminate");
@@ -6866,7 +6940,8 @@ var YangEngine = (() => {
           try {
             return finish(kind, statement, compiled.evaluateBoolean({
               node: element,
-              functions: libraryFor(moduleName)
+              functions: libraryFor(moduleName),
+              ...options?.virtualRoot ? { virtualRoot: options.virtualRoot } : {}
             }) ? "met" : "unmet");
           } catch {
             return finish(kind, statement, "indeterminate");
@@ -7195,7 +7270,7 @@ var YangEngine = (() => {
     const includeState = options.includeState ?? true;
     const evaluatorOptions = {};
     const evaluator = createConstraintEvaluator(schema, evaluatorOptions);
-    const resolveLeafref = createLeafrefResolver(schema);
+    const resolveLeafref = createLeafrefResolver(schema, evaluatorOptions);
     const deadlineAt = options.deadlineAt ?? (options.deadlineMs !== void 0 ? Date.now() + options.deadlineMs : void 0);
     const cancelledNow = () => Boolean(options.signal?.aborted) || deadlineAt !== void 0 && Date.now() >= deadlineAt;
     const issues = [];
@@ -7560,6 +7635,7 @@ var YangEngine = (() => {
           wrapper.appendChild(accessible.document.importNode(child, true));
         }
         accessible.document.appendChild(wrapper);
+        evaluatorOptions.virtualRoot = wrapper;
         accessibleTop = wrapper;
       }
       for (const root of roots) {

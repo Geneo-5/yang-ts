@@ -32,7 +32,7 @@ export interface ConstraintEvaluator {  /** Evaluate every must/when recorded on
  * module prefix map and evaluate with the RFC 7950 function library; failures
  * surface as `indeterminate`, never as silently satisfied constraints.
  */
-export function createConstraintEvaluator(schema: CompiledYangSchema, options?: { instanceIdentifierStore?: Document }): ConstraintEvaluator {
+export function createConstraintEvaluator(schema: CompiledYangSchema, options?: { instanceIdentifierStore?: Document; virtualRoot?: Element }): ConstraintEvaluator {
   const libraryCache = new Map<string, Record<string, XPathFunction>>();
   const moduleByName = (name: string) => schema.modules.find(module => module.argument === name);
   // RFC 8528 §4 (decision (c)): the mount-point nodes the boundary check applies to.
@@ -57,6 +57,10 @@ export function createConstraintEvaluator(schema: CompiledYangSchema, options?: 
       schema, module: moduleName,
       ...(Object.keys(prefixModules).length ? { prefixModules } : {}),
       ...(options?.instanceIdentifierStore ? { instanceIdentifierStore: options.instanceIdentifierStore } : {}),
+      // Timing: libraries are created on the first evaluation, which always
+      // follows the graft block that sets evaluatorOptions.virtualRoot — so a
+      // snapshot here is current. (instanceIdentifierStore rides the same way.)
+      ...(options?.virtualRoot ? { virtualRoot: options.virtualRoot } : {}),
     });
     libraryCache.set(moduleName, created);
     return created;
@@ -110,6 +114,7 @@ export function createConstraintEvaluator(schema: CompiledYangSchema, options?: 
               // The evaluator keys custom functions by local name only, so the
               // per-module library also answers `yang:`-prefixed calls.
               functions: libraryFor(moduleName),
+              ...(options?.virtualRoot ? { virtualRoot: options.virtualRoot } : {}),
             }) ? "met" : "unmet");
           } catch {
             return finish(kind, statement, "indeterminate");
@@ -122,6 +127,7 @@ export function createConstraintEvaluator(schema: CompiledYangSchema, options?: 
           return finish(kind, statement, compiled.evaluateBoolean({
             node: element,
             functions: libraryFor(moduleName),
+            ...(options?.virtualRoot ? { virtualRoot: options.virtualRoot } : {}),
           }) ? "met" : "unmet");
         } catch {
           return finish(kind, statement, "indeterminate");
