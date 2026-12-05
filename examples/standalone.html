@@ -3933,6 +3933,7 @@ var YangEngine = (() => {
     parseYang: () => parseYang,
     readRestconfData: () => readRestconfData,
     readRestconfRpcOutput: () => readRestconfRpcOutput,
+    readSchemaMounts: () => readSchemaMounts,
     resolveModuleSet: () => resolveModuleSet,
     restconfRpcPath: () => restconfRpcPath,
     serializeCompiledSchema: () => serializeCompiledSchema,
@@ -9362,6 +9363,92 @@ var YangEngine = (() => {
       },
       close
     };
+  }
+
+  // src/restconf/schema-mounts.ts
+  var DEFAULT_PATH = "/restconf/data/ietf-yang-schema-mount:schema-mounts";
+  function asRecord2(value) {
+    return value !== null && typeof value === "object" && !Array.isArray(value) ? value : void 0;
+  }
+  function unwrap(payload) {
+    const object = asRecord2(payload);
+    if (!object) throw new Error("/schema-mounts payload is not a JSON object");
+    for (const key of ["ietf-yang-schema-mount:schema-mounts", "schema-mounts"]) {
+      const record = asRecord2(object[key]);
+      if (record) return record;
+    }
+    if (asRecord2(object["namespace"]) || Array.isArray(object["namespace"]) || Array.isArray(object["mount-point"])) return object;
+    throw new Error("/schema-mounts payload has no namespace or mount-point list");
+  }
+  function parseNamespaces(value) {
+    const list = Array.isArray(value) ? value : value !== void 0 ? [value] : [];
+    const namespaces = {};
+    for (const row of list) {
+      const record = asRecord2(row);
+      if (!record) continue;
+      const prefix = typeof record["prefix"] === "string" && record["prefix"] ? record["prefix"] : void 0;
+      const uri = typeof record["uri"] === "string" && record["uri"] ? record["uri"] : void 0;
+      if (prefix && uri) namespaces[prefix] = uri;
+    }
+    return namespaces;
+  }
+  function parseMountPoint(row, index) {
+    const record = asRecord2(row);
+    if (!record) throw new Error(`/schema-mounts mount-point entry #${index + 1} is not an object`);
+    const module = typeof record["module"] === "string" && record["module"] ? record["module"] : void 0;
+    const label = typeof record["label"] === "string" && record["label"] ? record["label"] : void 0;
+    if (!module || !label) throw new Error(`/schema-mounts mount-point entry #${index + 1} is missing module or label`);
+    if (record["config"] !== void 0 && typeof record["config"] !== "boolean") {
+      throw new Error(`/schema-mounts mount-point '${module}:${label}' has a non-boolean config leaf`);
+    }
+    const hasInline = "inline" in record;
+    const hasShared = "shared-schema" in record;
+    if (hasInline && hasShared) {
+      throw new Error(`/schema-mounts mount-point '${module}:${label}' carries both inline and shared-schema`);
+    }
+    if (!hasInline && !hasShared) {
+      throw new Error(`/schema-mounts mount-point '${module}:${label}' carries neither inline nor shared-schema`);
+    }
+    const entry = { module, label, kind: hasInline ? "inline" : "shared-schema" };
+    if (record["config"] !== void 0) entry.config = record["config"];
+    if (hasShared) {
+      const shared = asRecord2(record["shared-schema"]);
+      const references = shared ? shared["parent-reference"] : void 0;
+      const list = Array.isArray(references) ? references : references !== void 0 ? [references] : [];
+      const parentReferences = list.map((item, itemIndex) => {
+        if (typeof item !== "string" || !item) throw new Error(`/schema-mounts mount-point '${module}:${label}' has a non-string parent-reference #${itemIndex + 1}`);
+        return item;
+      });
+      if (parentReferences.length > 0) entry.parentReferences = parentReferences;
+    }
+    return entry;
+  }
+  async function readSchemaMounts(client, options = {}) {
+    const path = options.path ?? DEFAULT_PATH;
+    let payload;
+    try {
+      const response = await client.send({
+        method: "GET",
+        path,
+        headers: { Accept: "application/yang-data+json" }
+      });
+      payload = await response.json();
+    } catch (error) {
+      if (error instanceof RestconfRequestError && error.status === 404) return { namespaces: {}, entries: {} };
+      throw error;
+    }
+    const container = unwrap(payload);
+    const namespaces = parseNamespaces(container["namespace"]);
+    const rows = container["mount-point"];
+    const list = Array.isArray(rows) ? rows : rows !== void 0 ? [rows] : [];
+    const entries = {};
+    list.forEach((row, index) => {
+      const entry = parseMountPoint(row, index);
+      const key = `${entry.module}:${entry.label}`;
+      if (entries[key]) throw new Error(`/schema-mounts carries a duplicated entry for '${key}'`);
+      entries[key] = entry;
+    });
+    return { namespaces, entries };
   }
 
   // src/restconf/schema-mismatch.ts

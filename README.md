@@ -127,6 +127,8 @@ const schema = deserializeCompiledSchema(payload); // → CompiledYangSchema
 
 `deserializeCompiledSchema` throws `CompiledSchemaFormatError` with a `code` (`format`, `version`, `structure`) when the artifact is stale or corrupt — recompile with the matching release. Parse errors, module-set diagnostics and compile diagnostics make the CLI exit 2 and write nothing.
 
+`readSchemaMounts(client)` reads the `/schema-mounts` container (RFC 8528 §3.2) through a RESTCONF client: it returns the namespace prefix → URI map and the mount-point entries keyed `module:label` (`config`, `inline` | `shared-schema`, `parent-reference`), answers with no mounts when the container is missing, and propagates any other failure. Pass `{ path }` to read an NMDA operational datastore instead of the default `/restconf/data/` subtree.
+
 For devices whose models are not known at build time, `createRestconfModuleLoader` fetches the device's YANG Library and compiles in the browser. Check a precompiled bundle against the device before using it: `findSchemaLibraryMismatches(schema, yangLibraryInventory(payload))` returns the actionable differences (revision drift, modules the device dropped, `implement` modules the bundle lacks). The page chooses precompiled or discovered explicitly — a non-empty mismatch list is a decision, not an error the engine makes for you.
 
 ## RESTCONF JSON ↔ instance trees

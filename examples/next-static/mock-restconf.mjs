@@ -59,7 +59,10 @@ export function createMockRestconfServer({
       return send(200, { output: {} }, { ETag: `"${revision}"` });
     }
 
-    const key = decodeURIComponent(url.pathname.replace(/^\/restconf\/data\/?/, ""));
+    // RFC 8527: NMDA datastore resources live under /restconf/ds/<datastore>/;
+    // the remainder after the datastore segment is the resource key.
+    const dsMatch = url.pathname.match(/^\/restconf\/ds\/[^/]+\/?(.*)$/);
+    const key = decodeURIComponent(dsMatch ? dsMatch[1] : url.pathname.replace(/^\/restconf\/data\/?/, ""));
     if (!key || key === url.pathname) return send(404, restconfError("invalid-value", "Unknown RESTCONF path"));
     if (request.method === "GET") {
       if (!resources.has(key)) return send(404, restconfError("data-missing", "Resource not found"));
