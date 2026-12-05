@@ -93,6 +93,12 @@ export interface YangXPathFunctionOptions {
   module: string;
   /** XPath prefix to module-name mapping, so prefixed base identities resolve per RFC 7950 section 14. */
   prefixModules?: Readonly<Record<string, string>>;
+  /**
+   * RFC 8528 §4: the twin jail-only document. When present, instance-identifier
+   * values resolve against it — the grafted nodes are XPath-only and must
+   * never be visible to instance-identifier resolution or deref().
+   */
+  instanceIdentifierStore?: Document;
 }
 
 type Argument = XPathResult;
@@ -166,7 +172,7 @@ function xmlNamespaceBindings(node: Node): Record<string, string> {
 }
 
 /** Follow an instance-identifier from the datastore document using its local XML prefix bindings. */
-function resolveInstanceIdentifier(element: Element, cache: Map<string, ReturnType<typeof compileYangXPath>>): Node[] {
+function resolveInstanceIdentifier(element: Element, cache: Map<string, ReturnType<typeof compileYangXPath>>, documentOverride?: Document): Node[] {
   const expression = element.textContent ?? "";
   if (!expression.trim() || expression.length > 16_384) return [];
   const namespaces = xmlNamespaceBindings(element);
@@ -183,7 +189,7 @@ function resolveInstanceIdentifier(element: Element, cache: Map<string, ReturnTy
     if (cache.size >= 512) cache.clear();
     cache.set(key, compiled);
   }
-  const document = element.ownerDocument;
+  const document = documentOverride ?? element.ownerDocument;
   if (!document) return [];
   try {
     const selected = compiled.select({ node: document }).filter(node => node.nodeType === 1);
@@ -224,6 +230,7 @@ export function createYangFunctionLibrary(options: YangXPathFunctionOptions): Re
   const positions = collectOptionPositions(schema.modules);
   const resolveLeafref = createLeafrefResolver(schema);
   const instanceIdentifierCache = new Map<string, ReturnType<typeof compileYangXPath>>();
+  const instanceIdentifierDocument = options.instanceIdentifierStore;
   // Note: `current` cannot live here. RFC 7950 section 10.1 requires the
   // original context node even inside predicates, and the redoable evaluator
   // extends the context per step; the XPath adapter binds it per evaluation.
@@ -251,7 +258,7 @@ export function createYangFunctionLibrary(options: YangXPathFunctionOptions): Re
       if (!target || target.nodeType !== 1) return [];
       const schemaNode = schemaNodeForElement(schema, target as Element);
       if (schemaNode?.resolvedType === "leafref") return resolveLeafref(schemaNode, target as Element) ?? [];
-      if (schemaNode?.resolvedType === "instance-identifier") return resolveInstanceIdentifier(target as Element, instanceIdentifierCache);
+      if (schemaNode?.resolvedType === "instance-identifier") return resolveInstanceIdentifier(target as Element, instanceIdentifierCache, instanceIdentifierDocument);
       // RFC 7950 §10.3.1: non-reference nodes return an empty node-set.
       return [];
     },

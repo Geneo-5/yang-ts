@@ -6642,7 +6642,7 @@ var YangEngine = (() => {
     }
     return bindings;
   }
-  function resolveInstanceIdentifier(element, cache) {
+  function resolveInstanceIdentifier(element, cache, documentOverride) {
     const expression = element.textContent ?? "";
     if (!expression.trim() || expression.length > 16384) return [];
     const namespaces = xmlNamespaceBindings(element);
@@ -6657,7 +6657,7 @@ var YangEngine = (() => {
       if (cache.size >= 512) cache.clear();
       cache.set(key, compiled);
     }
-    const document2 = element.ownerDocument;
+    const document2 = documentOverride ?? element.ownerDocument;
     if (!document2) return [];
     try {
       const selected = compiled.select({ node: document2 }).filter((node) => node.nodeType === 1);
@@ -6691,6 +6691,7 @@ var YangEngine = (() => {
     const positions = collectOptionPositions(schema.modules);
     const resolveLeafref = createLeafrefResolver(schema);
     const instanceIdentifierCache = /* @__PURE__ */ new Map();
+    const instanceIdentifierDocument = options.instanceIdentifierStore;
     const library = {
       // RFC 7950 section 10.4: every identityref node of the set participates;
       // XML-prefixed values (§9.10.4) qualify through the node's own bindings.
@@ -6713,7 +6714,7 @@ var YangEngine = (() => {
         if (!target || target.nodeType !== 1) return [];
         const schemaNode = schemaNodeForElement(schema, target);
         if (schemaNode?.resolvedType === "leafref") return resolveLeafref(schemaNode, target) ?? [];
-        if (schemaNode?.resolvedType === "instance-identifier") return resolveInstanceIdentifier(target, instanceIdentifierCache);
+        if (schemaNode?.resolvedType === "instance-identifier") return resolveInstanceIdentifier(target, instanceIdentifierCache, instanceIdentifierDocument);
         return [];
       },
       "derived-from-or-self": (context, item, ...bases) => {
@@ -6790,9 +6791,10 @@ var YangEngine = (() => {
   }
 
   // src/xpath/evaluate-constraints.ts
-  function createConstraintEvaluator(schema) {
+  function createConstraintEvaluator(schema, options) {
     const libraryCache = /* @__PURE__ */ new Map();
     const moduleByName = (name2) => schema.modules.find((module) => module.argument === name2);
+    const mountPoints = collectMountPoints(schema.roots);
     const libraryFor = (moduleName) => {
       const cached = libraryCache.get(moduleName);
       if (cached) return cached;
@@ -6809,17 +6811,19 @@ var YangEngine = (() => {
       const created = createYangFunctionLibrary({
         schema,
         module: moduleName,
-        ...Object.keys(prefixModules).length ? { prefixModules } : {}
+        ...Object.keys(prefixModules).length ? { prefixModules } : {},
+        ...options?.instanceIdentifierStore ? { instanceIdentifierStore: options.instanceIdentifierStore } : {}
       });
       libraryCache.set(moduleName, created);
       return created;
     };
     const compiledFor = (expressionModule, expression, documentName) => compileModuleExpression(schema, expressionModule, expression, documentName ?? expressionModule);
-    const finish = (kind, statement, status) => ({
+    const finish = (kind, statement, status, pending) => ({
       kind,
       expression: statement.argument ?? "",
       status,
-      source: statement
+      source: statement,
+      ...pending ? { pending } : {}
     });
     return {
       evaluateNode(element) {
@@ -6836,9 +6840,14 @@ var YangEngine = (() => {
           return void 0;
         };
         const evaluate = (kind, statement, holder) => {
+          const whenContext = kind === "when" ? holder ? contextForWhen(holder) : element : void 0;
+          if (kind === "when" && !whenContext) return finish(kind, statement, "indeterminate");
+          const contextElement = kind === "when" ? whenContext : element;
+          const contextSchemaNode = schemaNodeForElement(schema, contextElement) ?? schemaNode;
+          const boundary = mountPointBoundary(statement.argument ?? "", schema, contextSchemaNode.declaredIn, contextSchemaNode, mountPoints, kind);
+          if (boundary) return finish(kind, statement, "indeterminate", { code: "pending.schema-mount-boundary", message: boundary });
           if (kind === "when") {
-            const context = holder ? contextForWhen(holder) : element;
-            if (!context) return finish(kind, statement, "indeterminate");
+            const context = whenContext;
             const compiled2 = compiledFor(moduleName, statement.argument ?? "", schemaNode.declaredIn);
             if (!compiled2) return finish(kind, statement, "indeterminate");
             try {
@@ -6889,6 +6898,133 @@ var YangEngine = (() => {
     }
     scoped.set(key, created);
     return created;
+  }
+  var DESCENDANT_LIKE_AXES = /* @__PURE__ */ new Set(["child", "descendant", "descendant-or-self"]);
+  function collectMountPoints(nodes, acc = []) {
+    for (const node of nodes) {
+      if (node.mountPoint) acc.push({ namespace: node.namespace, name: node.name });
+      if (node.children.length) collectMountPoints(node.children, acc);
+    }
+    return acc;
+  }
+  function stripStringLiterals(expression) {
+    let result = "";
+    let cursor = 0;
+    while (cursor < expression.length) {
+      const ch = expression[cursor];
+      if (ch === "'" || ch === '"') {
+        const quote = ch;
+        cursor++;
+        while (cursor < expression.length) {
+          const current = expression[cursor];
+          if (current === quote) {
+            if (expression[cursor + 1] === quote) {
+              cursor += 2;
+              continue;
+            }
+            cursor++;
+            break;
+          }
+          cursor++;
+        }
+        result += quote + quote;
+        continue;
+      }
+      result += ch;
+      cursor++;
+    }
+    return result;
+  }
+  function scanSteps(stripped) {
+    const axisNames = /* @__PURE__ */ new Set(["child", "descendant", "descendant-or-self", "parent", "ancestor", "ancestor-or-self", "following", "following-sibling", "preceding", "preceding-sibling", "self", "attribute", "namespace"]);
+    const steps = [];
+    let cursor = 0;
+    while (cursor < stripped.length) {
+      const ch = stripped[cursor];
+      if (/\s/.test(ch)) {
+        cursor++;
+        continue;
+      }
+      if (ch === "$" || ch === "@") {
+        cursor++;
+        while (cursor < stripped.length && /[A-Za-z0-9._-]/.test(stripped[cursor])) cursor++;
+        continue;
+      }
+      if (ch === "/" || ch === "(" || ch === ")" || ch === "[" || ch === "]" || ch === "," || ch === "." || ch === ":" || ch === "=" || ch === "!" || ch === "<" || ch === ">") {
+        cursor++;
+        continue;
+      }
+      const axisMatch = stripped.slice(cursor).match(/^([A-Za-z_-][A-Za-z0-9._-]*)\s*::([A-Za-z_*][A-Za-z0-9._:-]*)/);
+      if (axisMatch && axisNames.has(axisMatch[1])) {
+        steps.push({ axis: axisMatch[1], nodeTest: axisMatch[2] });
+        cursor += axisMatch[0].length;
+        continue;
+      }
+      const functionMatch = stripped.slice(cursor).match(/^([A-Za-z_][A-Za-z0-9._-]*)\s*\(/);
+      if (functionMatch) {
+        cursor += functionMatch[0].length;
+        continue;
+      }
+      const nameMatch = stripped.slice(cursor).match(/^([A-Za-z_][A-Za-z0-9._:-]*)/);
+      if (nameMatch) {
+        steps.push({ axis: "child", nodeTest: nameMatch[1] });
+        cursor += nameMatch[0].length;
+        continue;
+      }
+      cursor++;
+    }
+    return steps;
+  }
+  function matchesMountPoint(nodeTest, prefixes, documentNamespace2, mountPoints) {
+    if (nodeTest === "*") return true;
+    const separator = nodeTest.indexOf(":");
+    let namespace;
+    let localName;
+    if (separator < 0) {
+      namespace = documentNamespace2;
+      localName = nodeTest;
+    } else {
+      const prefix = nodeTest.slice(0, separator);
+      namespace = prefixes[prefix];
+      localName = nodeTest.slice(separator + 1);
+      if (!namespace) return false;
+    }
+    return mountPoints.some((mp) => mp.namespace === namespace && mp.name === localName);
+  }
+  function stepSelectsContextNode(nodeTest, contextSchemaNode, prefixes, documentNamespace2) {
+    if (nodeTest === "*") return false;
+    const separator = nodeTest.indexOf(":");
+    let namespace;
+    let localName;
+    if (separator < 0) {
+      namespace = documentNamespace2;
+      localName = nodeTest;
+    } else {
+      namespace = prefixes[nodeTest.slice(0, separator)];
+      localName = nodeTest.slice(separator + 1);
+      if (!namespace) return false;
+    }
+    return namespace === contextSchemaNode.namespace && localName === contextSchemaNode.name;
+  }
+  function mountPointBoundary(expression, schema, documentName, contextSchemaNode, mountPoints, kind) {
+    if (!expression.trim()) return void 0;
+    const stripped = stripStringLiterals(expression);
+    const steps = scanSteps(stripped);
+    const absolute = /^\s*\//.test(stripped);
+    const prefixes = documentNamespacePrefixes(schema, documentName);
+    const documentNamespace2 = documentNamespace(schema, documentName);
+    const nestedMountPoint = Boolean(contextSchemaNode.mountPoint) && !schema.roots.some((root) => root === contextSchemaNode);
+    for (const [index, step] of steps.entries()) {
+      if (!DESCENDANT_LIKE_AXES.has(step.axis)) continue;
+      if (absolute && index === 0 && stepSelectsContextNode(step.nodeTest, contextSchemaNode, prefixes, documentNamespace2)) continue;
+      if (mountPoints.length && matchesMountPoint(step.nodeTest, prefixes, documentNamespace2, mountPoints)) {
+        return `${kind} '${expression}' steps into mount point '${step.nodeTest}' \u2014 not specified by RFC 8528 (decision (c)); reported as indeterminate`;
+      }
+      if (nestedMountPoint) {
+        return `${kind} '${expression}' evaluates from mount-point node '${contextSchemaNode.path}' with a descendant step \u2014 stepping into the mount point is not specified by RFC 8528 (decision (c)); reported as indeterminate`;
+      }
+    }
+    return void 0;
   }
 
   // src/validation/validate-instance.ts
@@ -6954,6 +7090,22 @@ var YangEngine = (() => {
       if (attribute.name === "xmlns" || attribute.name.startsWith("xmlns:")) {
         copy.setAttributeNS("http://www.w3.org/2000/xmlns/", attribute.name, attribute.value);
       }
+    }
+  }
+  function redeclareScopeAt(scopeElement, copy) {
+    const bindings = /* @__PURE__ */ new Map();
+    let current = scopeElement;
+    while (current && current.nodeType === 1) {
+      const attributes = current.attributes;
+      for (let index = 0; attributes && index < attributes.length; index++) {
+        const attribute = attributes[index];
+        if (attribute.name === "xmlns") bindings.set("", attribute.value);
+        else if (attribute.name.startsWith("xmlns:")) bindings.set(attribute.name.slice(6), attribute.value);
+      }
+      current = current.parentNode;
+    }
+    for (const [prefix, uri] of bindings) {
+      copy.setAttributeNS("http://www.w3.org/2000/xmlns/", prefix ? `xmlns:${prefix}` : "xmlns", uri);
     }
   }
   function mergeGraftChain(graft, chain, index) {
@@ -7041,7 +7193,8 @@ var YangEngine = (() => {
   }
   function validateDataTree(schema, instance, options = {}) {
     const includeState = options.includeState ?? true;
-    const evaluator = createConstraintEvaluator(schema);
+    const evaluatorOptions = {};
+    const evaluator = createConstraintEvaluator(schema, evaluatorOptions);
     const resolveLeafref = createLeafrefResolver(schema);
     const deadlineAt = options.deadlineAt ?? (options.deadlineMs !== void 0 ? Date.now() + options.deadlineMs : void 0);
     const cancelledNow = () => Boolean(options.signal?.aborted) || deadlineAt !== void 0 && Date.now() >= deadlineAt;
@@ -7106,6 +7259,7 @@ var YangEngine = (() => {
       const mountedSchema = forceOverride ? forceConfigFalse(resolved.schema) : resolved.schema;
       const syntheticDoc = instance.implementation.createDocument(null, "", null);
       const syntheticRoot = syntheticDoc.importNode(element, true);
+      redeclareScopeAt(element, syntheticRoot);
       syntheticDoc.appendChild(syntheticRoot);
       const parentReferences = resolved.parentReferences;
       let graft = null;
@@ -7172,6 +7326,11 @@ var YangEngine = (() => {
         return;
       }
       for (const evaluation of evaluator.evaluateNode(element)) {
+        if (evaluation.pending) {
+          pendingIssue(evaluation.pending.code, schemaNode, evaluation.pending.message);
+          indeterminate = true;
+          continue;
+        }
         if (evaluation.status === "indeterminate") {
           indeterminate = true;
           continue;
@@ -7389,7 +7548,11 @@ var YangEngine = (() => {
       const accessible = buildAccessibleTree(schema, instance, { context: includeState ? "datastore-state" : "datastore-config" });
       let accessibleTop = accessible.document.documentElement;
       const graft = options.parentReferenceGraft;
+      let instanceIdentifierStore;
       if (graft && graft.children.length > 0) {
+        instanceIdentifierStore = accessible.document.implementation.createDocument(null, "", null);
+        instanceIdentifierStore.appendChild(accessible.document.importNode(accessibleTop, true));
+        evaluatorOptions.instanceIdentifierStore = instanceIdentifierStore;
         const wrapper = accessible.document.createElementNS("urn:ietf:params:xml:ns:netconf:base:1.0", "data");
         accessible.document.removeChild(accessibleTop);
         wrapper.appendChild(accessibleTop);
@@ -7405,7 +7568,7 @@ var YangEngine = (() => {
         for (const entry of present) {
           if (cancelled) break;
           checkLeafrefs(entry, root);
-          checkInstanceIdentifiers(entry, root, accessible.document);
+          checkInstanceIdentifiers(entry, root, instanceIdentifierStore ?? accessible.document);
           visitElement(entry, root);
         }
       }

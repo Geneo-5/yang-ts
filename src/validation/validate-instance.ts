@@ -21,6 +21,7 @@ export type ValidationIssueCode =
   | "schema-mount-void"
   | "pending.schema-mount-unavailable"
   | "pending.schema-mount-cycle"
+  | "pending.schema-mount-boundary"
   | "cancelled";
 
 export interface ValidationIssue {
@@ -206,6 +207,30 @@ function copyNamespaceDeclarations(source: Element, copy: Element): void {
 }
 
 /**
+ * RFC 7950 §9.13.2: every QName in an instance-identifier value must have its
+ * prefix declared in the XML namespace scope of the instance-identifier's own
+ * element. Re-declare the scope in effect at the mount-point element on the
+ * copied jail root, so prefixed instance-identifiers parse inside the jail.
+ * Nearest declaration wins, like the XML namespace scope.
+ */
+function redeclareScopeAt(scopeElement: Element, copy: Element): void {
+  const bindings = new Map<string, string>();
+  let current: Node | null = scopeElement;
+  while (current && current.nodeType === 1) {
+    const attributes = (current as Element).attributes;
+    for (let index = 0; attributes && index < attributes.length; index++) {
+      const attribute = attributes[index]!;
+      if (attribute.name === "xmlns") bindings.set("", attribute.value);
+      else if (attribute.name.startsWith("xmlns:")) bindings.set(attribute.name.slice(6), attribute.value);
+    }
+    current = current.parentNode;
+  }
+  for (const [prefix, uri] of bindings) {
+    copy.setAttributeNS("http://www.w3.org/2000/xmlns/", prefix ? `xmlns:${prefix}` : "xmlns", uri);
+  }
+}
+
+/**
  * Add a selected node and its ancestor shells to `graft`, merging shared
  * ancestors. The selected node is copied verbatim (its full subtree is
  * visible to the mounted schema's XPath); ancestors are shells carrying only
@@ -336,7 +361,8 @@ export function validateDataTree(
   options: InstanceValidationOptions = {},
 ): InstanceValidationResult {
   const includeState = options.includeState ?? true;
-  const evaluator = createConstraintEvaluator(schema);
+  const evaluatorOptions: { instanceIdentifierStore?: Document } = {};
+  const evaluator = createConstraintEvaluator(schema, evaluatorOptions);
   const resolveLeafref = createLeafrefResolver(schema);
   const deadlineAt = options.deadlineAt ?? (options.deadlineMs !== undefined ? Date.now() + options.deadlineMs : undefined);
   /** A spent wall-clock budget behaves like an aborted signal at every check. */
@@ -426,6 +452,7 @@ export function validateDataTree(
     const mountedSchema = forceOverride ? forceConfigFalse(resolved.schema) : resolved.schema;
     const syntheticDoc = instance.implementation.createDocument(null, "", null);
     const syntheticRoot = syntheticDoc.importNode(element, true);
+    redeclareScopeAt(element, syntheticRoot);
     syntheticDoc.appendChild(syntheticRoot);
     // RFC 8528 §4: a shared-schema entry's parent-reference leaf-list adds the
     // union of the node-sets (and their ancestors) to the mounted accessible
@@ -490,6 +517,13 @@ export function validateDataTree(
   function visitElement(element: Element, schemaNode: CompiledSchemaNode): void {
     if (cancelledNow()) { cancelled = true; return; }
     for (const evaluation of evaluator.evaluateNode(element)) {
+      if (evaluation.pending) {
+        // RFC 8528 §4 (decision (c)): the expression steps into a mount point —
+        // indeterminate with a pending issue, never an invalid verdict.
+        pendingIssue(evaluation.pending.code, schemaNode, evaluation.pending.message);
+        indeterminate = true;
+        continue;
+      }
       if (evaluation.status === "indeterminate") { indeterminate = true; continue; }
       if (evaluation.kind === "must" && evaluation.status === "unmet") {
         issue("must-unmet", schemaNode, `must '${evaluation.expression}' is not satisfied`);
@@ -728,12 +762,21 @@ export function validateDataTree(
     const accessible = buildAccessibleTree(schema, instance, { context: includeState ? "datastore-state" : "datastore-config" });
     let accessibleTop: Element = accessible.document.documentElement!;
     const graft = options.parentReferenceGraft;
+    // RFC 8528 §4: the graft is for XPath evaluation only. Instance-identifier
+    // resolution must see the jail alone, so a twin jail-only document keeps
+    // the grafted nodes invisible to it.
+    let instanceIdentifierStore: Document | undefined;
     if (graft && graft.children.length > 0) {
-      // RFC 8528 §4: the graft is injected as top-level nodes next to the
-      // jail root under a synthetic transport wrapper (the same pattern as
-      // RFC 7950 §5.3), so relative paths reach the grafted nodes through
-      // the jail's parent steps while structural validation still only walks
-      // the jail. Grafted nodes are never structurally validated.
+      // the graft is injected as top-level nodes next to the jail root under
+      // a synthetic transport wrapper (the same pattern as RFC 7950 §5.3),
+      // so relative paths reach the grafted nodes through the jail's parent
+      // steps while structural validation still only walks the jail. Grafted
+      // nodes are never structurally validated.
+      instanceIdentifierStore = accessible.document.implementation.createDocument(null, "", null);
+      instanceIdentifierStore.appendChild(accessible.document.importNode(accessibleTop, true));
+      // RFC 8528 §4: the graft is XPath-only — the mounted must/when libraries
+      // resolve instance-identifier values (and deref()) against the twin.
+      evaluatorOptions.instanceIdentifierStore = instanceIdentifierStore;
       const wrapper = accessible.document.createElementNS("urn:ietf:params:xml:ns:netconf:base:1.0", "data");
       accessible.document.removeChild(accessibleTop);
       wrapper.appendChild(accessibleTop);
@@ -751,7 +794,7 @@ export function validateDataTree(
       for (const entry of present) {
         if (cancelled) break;
         checkLeafrefs(entry, root);
-        checkInstanceIdentifiers(entry, root, accessible.document);
+        checkInstanceIdentifiers(entry, root, instanceIdentifierStore ?? accessible.document);
         visitElement(entry, root);
       }
     }
