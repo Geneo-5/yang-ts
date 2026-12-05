@@ -10,14 +10,15 @@ The goal is to prove behavior by layer and to prevent partial support from looki
 npm install
 npm run build
 npm test
+npm run test:coverage
 npm audit
 npm run next-static:e2e
 npm run next-static:e2e:basepath
 ```
 
-Before any commit or push, every check in `.github/workflows/ci.yml` must pass — the rule lives in `AGENTS.md`. Running `npm test` works on a clean checkout: a `pretest` hook builds `dist/` first. `tests/real-browser.test.ts` additionally needs `npx playwright install chromium` (dev-time only) and announces its own skip when it is absent.
+Before any commit or push, every check in `.github/workflows/ci.yml` must pass — the rule lives in `AGENTS.md`. Running `npm test` works on a clean checkout: a `pretest` hook builds `dist/` first. `tests/real-browser.test.ts` additionally needs `npx playwright install chromium` (dev-time only) and announces its own skip when it is absent. `npm run typecheck` type-checks sources and tests, and `npm run lint` runs ESLint (typescript-eslint + eslint-plugin-react-hooks); unused vars/imports are warnings pending the dead-code audit in `ROADMAP.md` — the flagged code stays in place until that audit decides on every site.
 
-Coverage as of 2026-11-26: parser, module resolver, compiler, serialization + precompile CLI, type boundaries/canonical forms, XPath adapter and function library, accessible trees, constraints, data-tree validation, candidates, cross-references, the RESTCONF loader/client/JSON adapter, React hooks and worker, browser-readiness audit, and a real HTTP mock RESTCONF server all have test files. The mock server is exercised over ephemeral localhost ports in `tests/mock-restconf-server.test.ts` for CRUD, YANG Library and YANG source discovery, ETags, typed errors and CORS. The Next.js 16.4.6 static export is built and audited by `scripts/check-next-static.mjs`; `scripts/next-static-e2e.mjs` drives schema discovery, invalid-value rejection, PATCH persistence and RPC invocation in Chromium at the root and under `/yang-console`. `.github/workflows/ci.yml` runs both configurations. Statement-legality breadth and real-server URL shapes remain uncovered.
+Coverage as of 2026-12-05: parser, module resolver, compiler, serialization + precompile CLI, type boundaries/canonical forms, XPath adapter and function library, accessible trees, constraints, data-tree validation, candidates, cross-references, schema-mount (RFC 8528: index, void/unavailable, jail validation, config override, nested mounts, parent-reference graft), the RESTCONF loader/client/JSON adapter, React hooks and worker, browser-readiness audit, and a real HTTP mock RESTCONF server all have test files. The mock server is exercised over ephemeral localhost ports in `tests/mock-restconf-server.test.ts` for CRUD, YANG Library and YANG source discovery, ETags, typed errors and CORS. The Next.js 16.4.6 static export is built and audited by `scripts/check-next-static.mjs`; `scripts/next-static-e2e.mjs` drives schema discovery, invalid-value rejection, PATCH persistence and RPC invocation in Chromium at the root and under `/yang-console`. `.github/workflows/ci.yml` runs both configurations. Statement-legality breadth and real-server URL shapes remain uncovered.
 
 ## Review regressions: landed
 
@@ -47,12 +48,14 @@ The Stage 7/7b backlog (P0→P2) landed on 2026-11-26: every item was written fi
 ## Test tooling gaps
 
 - Tests are type-checked since 2026-11-26: `npm run typecheck` runs `tsc --noEmit` (sources) and `tsc -p tsconfig.tests.json --noEmit` (sources + tests), with the single xmldom→DOM cast centralised in `tests/dom.ts`.
+- Coverage is measured since 2026-12-05: `npm run test:coverage` runs the suite under the v8 provider (`@vitest/coverage-v8`) with `all: true` over `src/**` and thresholds pinned in `vitest.config.ts` (statements 87, branches 79, functions 93, lines 92 — measured 87.37/79.16/93.31/92.61 at introduction). Re-export barrels, the precompile CLI (exercised as a `dist` subprocess by `tests/precompile-cli.test.ts`) and the §210 worker bootstrap (`spawn.ts`/`worker-glue.ts`, whose logic lives in the covered `worker-core.ts`) are excluded, with the reasons inline in `vitest.config.ts`. Thresholds rise as coverage grows; they are never lowered to make a change pass.
+- Linting is in place since 2026-12-05 (`npm run lint`): typescript-eslint recommended plus `eslint-plugin/react-hooks` (`rules-of-hooks` errors, `exhaustive-deps` warns). Unused vars/imports are warning-level pending the dead-code audit in `ROADMAP.md`; `no-explicit-any` stays an error in `src` and is off in `tests` pending the same audit.
 - Node suites run `@xmldom/xmldom`, but `tests/real-browser.test.ts` now exercises the built page in headless Chromium (Playwright, dev-only) with the browser's native DOM; remaining browser-dom differences (for example `parentElement`) surface in that suite rather than being left untested by construction.
 - The RESTCONF loader tests use a simulated `fetch`; URL shapes against a real RESTCONF server are unverified.
 
 ## Coverage reporting
 
-Maintain a matrix with four states: **implemented**, **partial**, **unsupported**, **untested** (`CONFORMANCE.md`). A parser test only upgrades syntax coverage. A feature is "implemented" only after semantic behavior and negative cases are covered and no known defect is open. A CI failure should include the fixture path, statement location and expected diagnostic where available.
+Maintain a matrix with four states: **implemented**, **partial**, **unsupported**, **untested** (`CONFORMANCE.md`). A parser test only upgrades syntax coverage. A feature is "implemented" only after semantic behavior and negative cases are covered and no known defect is open. A CI failure should include the fixture path, statement location and expected diagnostic where available. The matrix complements `npm run test:coverage`: the thresholds gate line/branch regressions mechanically, while the matrix records which RFC-linked semantics the tests actually pin.
 
 ## Release workflow (repeatable)
 

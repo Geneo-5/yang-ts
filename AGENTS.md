@@ -5,10 +5,12 @@
 Run every check the CI runs (`.github/workflows/ci.yml`), in order, and do not commit or push unless all of them pass. If one fails, fix or triage it first — do not push past a red check.
 
 1. `npm run typecheck` — src and tests (`tsc --noEmit` + `tsc -p tsconfig.tests.json --noEmit`).
-2. `npm test` — full suite (build via `pretest`, includes the real-browser suite; needs Chromium — `npx playwright install chromium`).
-3. `npm run next-static:e2e` — Next.js static-export build, server-free audit and browser E2E.
-4. `npm run next-static:e2e:basepath` — the same under a non-root `basePath`.
-5. `npm audit` — dependency audit; a finding is triaged, never ignored.
+2. `npm run lint` — ESLint (typescript-eslint + eslint-plugin-react-hooks). Unused vars/imports are warnings pending the dead-code audit in `ROADMAP.md` (the code stays in place until it is done); everything else fails the gate.
+3. `npm test` — full suite (build via `pretest`, includes the real-browser suite; needs Chromium — `npx playwright install chromium`).
+4. `npm run test:coverage` — the same suite with v8 coverage and thresholds (see `vitest.config.ts`); a drop below any threshold fails the gate.
+5. `npm run next-static:e2e` — Next.js static-export build, server-free audit and browser E2E.
+6. `npm run next-static:e2e:basepath` — the same under a non-root `basePath`.
+7. `npm audit` — dependency audit; a finding is triaged, never ignored.
 
 The CI file is the source of truth: if it gains a check, the rule gains it too.
 

@@ -191,7 +191,7 @@ function parseClassItems(body: string): ClassItem[] | undefined {
       // Range separator — check if the previous item is a literal and the next char is a literal/escape
       const prev = items[items.length - 1];
       if (prev === undefined || prev.kind !== "literal") return undefined;
-      let j = i + 1;
+      const j = i + 1;
       if (body[j] === "\\") {
         const next = body[j + 1];
         if (next === undefined) return undefined;

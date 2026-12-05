@@ -4551,7 +4551,7 @@ var YangEngine = (() => {
         }
         const prev = items[items.length - 1];
         if (prev === void 0 || prev.kind !== "literal") return void 0;
-        let j = i + 1;
+        const j = i + 1;
         if (body[j] === "\\") {
           const next = body[j + 1];
           if (next === void 0) return void 0;

@@ -23,6 +23,10 @@ import type { RestconfDataRequest } from "../src/restconf/paths.js";
 import type { FormModel } from "../src/forms/form-model.js";
 import type { FormValues } from "../src/forms/restconf-body.js";
 
+// Same contract as tests/react-hooks.test.ts: `act` only works when the
+// environment declares itself as a React act environment.
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
 async function compileModel(): Promise<FormModel> {
   const schema = compileYangModules(
     await resolveModuleSet([parseYang(`module conf { yang-version 1.1; namespace "urn:conf"; prefix c;
