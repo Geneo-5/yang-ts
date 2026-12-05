@@ -30,7 +30,10 @@ describe("interruptible parser (Stage 1)", () => {
 
   it("throws YangParseInterruptedError when the deadline is spent mid-parse", () => {
     try {
-      parseYang(bigDocument(50), { deadlineMs: 0 });
+      // A spent deadline must be expressed deterministically: the parser's
+      // boundary check compares strictly (`elapsed > deadlineMs`), so 0 only
+      // fires when a whole millisecond has elapsed and flakes on fast runs.
+      parseYang(bigDocument(50), { deadlineMs: -1 });
       expect.unreachable("the deadline must fire");
     } catch (error) {
       expect(error).toBeInstanceOf(YangParseInterruptedError);
@@ -73,11 +76,13 @@ describe("interruptible parser (Stage 1)", () => {
       async loadModule(name: string) {
         if (name !== "dep") return undefined;
         // The budget is spent before the parse: the parser must refuse the
-        // document instead of returning it.
+        // document instead of returning it. -1 (not 0) keeps that spent state
+        // deterministic — the parser compares strictly, so 0 flakes when the
+        // parse starts within the same millisecond.
         return bigDocument(50);
       },
     };
-    const result = await resolveModuleSet([root], loader, { budget: { deadlineMs: 0 } });
+    const result = await resolveModuleSet([root], loader, { budget: { deadlineMs: -1 } });
     expect(result.diagnostics.some(item => item.code === "budget-exceeded")).toBe(true);
     expect(result.modules.some(module => module.argument === "dep")).toBe(false);
   });
