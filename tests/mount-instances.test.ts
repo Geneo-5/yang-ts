@@ -154,6 +154,25 @@ describe("mount-point instance discovery (2.9.2)", () => {
     expect(found[0]?.reason).toMatch(/outer/);
   });
 
+  it("reports an unresolvable key prefix instead of inventing a path", async () => {
+    // The compiler diagnoses the unknown prefix but still compiles the node;
+    // discovery must surface the gap, not guess.
+    const schema = await compile(`module mounted {
+      yang-version 1.1;
+      namespace "urn:mounted"; prefix m;
+      list root {
+        key "ghost:id";
+        mount-point "root";
+        leaf id { type string; }
+      }
+    }`);
+    const document = parseXml(`<root xmlns="urn:mounted"><id>a</id></root>`);
+    const found = discoverMountPointInstances(schema, document);
+    expect(found).toHaveLength(1);
+    expect(found[0]?.path).toBeUndefined();
+    expect(found[0]?.reason).toMatch(/unresolvable/);
+  });
+
   it("answers an empty list when the schema carries no mount points", async () => {
     const schema = await compile(`module plain {
       yang-version 1.1;
