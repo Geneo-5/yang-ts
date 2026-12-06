@@ -60,6 +60,8 @@ export {
 export type { RestconfClient, RestconfClientResponse, RestconfSendOptions, RestconfHeaderSource, RestconfExecutableRequest, RestconfRetryOptions } from "./restconf/client.js";
 export {
   createRestconfNotificationStream,
+  parseRestconfNotification,
+  RestconfNotificationError,
 } from "./restconf/notifications.js";
 export {
   readSchemaMounts,
@@ -77,7 +79,7 @@ export {
 export {
   prepareSchemaMounts,
 } from "./restconf/prepare-mounts.js";
-export type { RestconfStreamState, RestconfStreamQuery } from "./restconf/notifications.js";
+export type { RestconfStreamState, RestconfStreamQuery, RestconfNotification, RestconfNotificationErrorCode, ParseRestconfNotificationOptions } from "./restconf/notifications.js";
 export {
   findSchemaLibraryMismatches,
 } from "./restconf/schema-mismatch.js";

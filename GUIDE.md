@@ -1043,6 +1043,44 @@ const stream = createRestconfNotificationStream({
 });
 ```
 
+### Décoder une notification (`parseRestconfNotification`)
+
+Le flux livre des payloads SSE bruts ; `parseRestconfNotification` décode le
+format JSON de RFC 8040 §6.4 : un wrapper `ietf-restconf:notification` (ou le
+bare `notification`) contenant `eventTime` et **exactement un** membre de
+payload qualifié par module (`<module>:<nom>`). Il accepte le texte `data` brut
+ou un objet déjà parsé et renvoie `{ eventTime, notification, data }` — le
+payload décodé en valeurs RFC 7951, noms de membres nus. Les formes invalides
+lèvent une `RestconfNotificationError` typée (`invalid-json`, `missing-wrapper`,
+`missing-event-time`, `invalid-event-time`, `missing-body`, `ambiguous-body`,
+`invalid-body-name`, `invalid-body-value`).
+
+Avec l'option `schema` (et un `document` presque vide, requis pour la conversion),
+le payload est converti en document XML via l'adaptateur RFC 7951 et validé
+contre la notification compilée correspondante — une violation lève
+`RestconfNotificationError` avec le code `invalid-body` et les issues moteur
+attachées (`error.issues`) ; une notification absente du schéma lève
+`unknown-notification`. Sans `schema`, aucun contrôle n'est fait : le décodage
+este structurel.
+
+```ts
+import { parseRestconfNotification, RestconfNotificationError } from "yang-browser-engine";
+
+const notification = parseRestconfNotification(sseData);
+// notification.eventTime, notification.notification, notification.data
+
+try {
+  const checked = parseRestconfNotification(sseData, {
+    schema,
+    document: new DOMParser().parseFromString("<x/>", "text/xml"),
+  });
+} catch (error) {
+  if (error instanceof RestconfNotificationError && error.code === "invalid-body") {
+    // error.issues porte les issues moteur : mandatory manquant, type invalide…
+  }
+}
+```
+
 ## 10. Sécurité des sources non fiables
 
 Le moteur parse du YANG **venu du réseau**. Trois lignes de défense :

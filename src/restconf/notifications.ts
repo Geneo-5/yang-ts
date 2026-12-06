@@ -1,3 +1,8 @@
+import { childOf } from "../yang/parser.js";
+import type { CompiledOperation, CompiledSchemaNode, CompiledYangSchema } from "../yang/compiler.js";
+import { yangJsonToDocument } from "./yang-json.js";
+import { validateDataTree, type ValidationIssue } from "../validation/validate-instance.js";
+
 /**
  * §204 — RESTCONF notification streams over EventSource (RFC 8040 §6). The
  * stream location is discovered from `ietf-restconf-monitoring:restconf-state`
@@ -65,6 +70,171 @@ function buildStreamQuery(query: RestconfStreamQuery | undefined): string {
     parts.push(`${wire}=${encodeURIComponent(value)}`);
   }
   return parts.join("&");
+}
+
+export type RestconfNotificationErrorCode =
+  | "invalid-json"
+  | "missing-wrapper"
+  | "missing-event-time"
+  | "invalid-event-time"
+  | "missing-body"
+  | "ambiguous-body"
+  | "invalid-body-name"
+  | "invalid-body-value"
+  | "missing-document"
+  | "unknown-notification"
+  | "invalid-body";
+
+export class RestconfNotificationError extends Error {
+  constructor(
+    message: string,
+    readonly code: RestconfNotificationErrorCode,
+    readonly issues?: readonly ValidationIssue[],
+  ) {
+    super(message);
+    this.name = "RestconfNotificationError";
+  }
+}
+
+export interface RestconfNotification {
+  /** The event time carried by the wrapper (RFC 8040 §6.4). */
+  eventTime: string;
+  /** Module-qualified notification name, e.g. "example-mod:event". */
+  notification: string;
+  /** The decoded payload (RFC 7951 member values, bare member names). */
+  data: Record<string, unknown>;
+}
+
+export interface ParseRestconfNotificationOptions {
+  /** Compiled schema; when given, the body is validated against the matching notification. */
+  schema?: CompiledYangSchema;
+  /** Almost-empty Document used for the validation conversion; required with `schema`. */
+  document?: Document;
+}
+
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/**
+ * A throwaway single-root view of one compiled notification, so the body can
+ * travel the engine's RFC 7951 → XML → validate pipeline unchanged. The root
+ * is synthetic (notifications are operations, not data roots); it carries no
+ * statements of its own — only the notification's compiled data nodes.
+ */
+function syntheticNotificationRoot(operation: CompiledOperation, schema: CompiledYangSchema): CompiledSchemaNode {
+  const module = schema.modules.find(candidate => candidate.argument === operation.module);
+  const namespace = (module && childOf(module, "namespace")?.argument) ?? "";
+  return {
+    kind: "container",
+    name: operation.name,
+    module: operation.module,
+    namespace,
+    declaredIn: operation.module,
+    path: `/${operation.name}`,
+    config: false,
+    keys: [],
+    typedefChain: [],
+    typedefChainModules: [],
+    must: [],
+    whenConstraints: [],
+    whenHolders: [],
+    ifFeatures: [],
+    featureRequirements: [],
+    properties: {},
+    deviations: [],
+    source: operation.source,
+    children: operation.data,
+  };
+}
+
+/**
+ * Decode one SSE notification payload (RFC 8040 §6.4): the JSON form carries
+ * an `ietf-restconf:notification` wrapper holding `eventTime` and exactly one
+ * module-qualified payload member. Accepts the raw SSE `data` text or an
+ * already-parsed object. With `options.schema`, the payload is decoded into an
+ * XML document and validated against the compiled notification — a failure
+ * throws `RestconfNotificationError` with code `invalid-body` and the engine's
+ * issues attached. Decode alone never throws for unknown shapes beyond the
+ * structural checks above.
+ */
+export function parseRestconfNotification(
+  data: string | Record<string, unknown>,
+  options: ParseRestconfNotificationOptions = {},
+): RestconfNotification {
+  let parsed: unknown = data;
+  if (typeof data === "string") {
+    try {
+      parsed = JSON.parse(data);
+    } catch {
+      throw new RestconfNotificationError("Notification payload is not valid JSON", "invalid-json");
+    }
+  }
+  if (!isPlainObject(parsed)) {
+    throw new RestconfNotificationError("Notification payload must be an object", "missing-wrapper");
+  }
+  const wrapperKey = parsed["ietf-restconf:notification"] !== undefined
+    ? "ietf-restconf:notification"
+    : parsed["notification"] !== undefined
+      ? "notification"
+      : undefined;
+  if (wrapperKey === undefined) {
+    throw new RestconfNotificationError("Notification payload carries no 'ietf-restconf:notification' wrapper", "missing-wrapper");
+  }
+  const wrapper = parsed[wrapperKey];
+  if (!isPlainObject(wrapper)) {
+    throw new RestconfNotificationError("Notification wrapper must be an object", "missing-wrapper");
+  }
+  const eventTime = wrapper["eventTime"];
+  if (typeof eventTime !== "string" || eventTime.trim() === "") {
+    throw new RestconfNotificationError("Notification is missing a usable eventTime", "missing-event-time");
+  }
+  if (Number.isNaN(Date.parse(eventTime))) {
+    throw new RestconfNotificationError(`Notification eventTime is not a parseable time: '${eventTime}'`, "invalid-event-time");
+  }
+  const bodyKeys = Object.keys(wrapper).filter(key => key !== "eventTime");
+  if (bodyKeys.length === 0) {
+    throw new RestconfNotificationError("Notification carries no payload member", "missing-body");
+  }
+  if (bodyKeys.length > 1) {
+    throw new RestconfNotificationError(`Notification carries ${bodyKeys.length} payload members (expected exactly one): ${bodyKeys.join(", ")}`, "ambiguous-body");
+  }
+  const bodyKey = bodyKeys[0]!;
+  const colon = bodyKey.indexOf(":");
+  const moduleName = colon > 0 ? bodyKey.slice(0, colon) : "";
+  const notificationName = colon > 0 && colon < bodyKey.length - 1 ? bodyKey.slice(colon + 1) : "";
+  if (!moduleName || !notificationName) {
+    throw new RestconfNotificationError(`Payload member '${bodyKey}' is not module-qualified (<module>:<name>)`, "invalid-body-name");
+  }
+  const body = wrapper[bodyKey];
+  if (!isPlainObject(body)) {
+    throw new RestconfNotificationError(`Payload member '${bodyKey}' must be an object`, "invalid-body-value");
+  }
+  if (options.schema) {
+    if (!options.document) {
+      throw new RestconfNotificationError("A document is required to validate the body against the schema", "missing-document");
+    }
+    const operation = options.schema.operations.find(candidate =>
+      candidate.kind === "notification" && candidate.module === moduleName && candidate.name === notificationName);
+    if (!operation) {
+      throw new RestconfNotificationError(`Schema defines no notification '${bodyKey}'`, "unknown-notification");
+    }
+    const derived = { ...options.schema, roots: [syntheticNotificationRoot(operation, options.schema)] };
+    let document: Document;
+    try {
+      document = yangJsonToDocument(derived, { [notificationName]: body }, { document: options.document });
+    } catch (error) {
+      throw new RestconfNotificationError(`Notification body cannot be decoded: ${(error as Error).message}`, "invalid-body");
+    }
+    const result = validateDataTree(derived, document);
+    if (result.status !== "valid") {
+      throw new RestconfNotificationError(
+        `Notification body violates the schema: ${result.issues.map(issue => `${issue.code} (${issue.path})`).join("; ")}`,
+        "invalid-body",
+        result.issues,
+      );
+    }
+  }
+  return { eventTime, notification: bodyKey, data: body };
 }
 
 export interface RestconfNotificationStream {
