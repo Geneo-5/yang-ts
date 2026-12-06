@@ -3908,6 +3908,7 @@ var YangEngine = (() => {
     compileInputsFromInventory: () => compileInputsFromInventory,
     compileMountedSchema: () => compileMountedSchema,
     compileYangModules: () => compileYangModules,
+    conditionalHeaders: () => conditionalHeaders,
     createConstraintEvaluator: () => createConstraintEvaluator,
     createFormModel: () => createFormModel,
     createMountedSchemaCache: () => createMountedSchemaCache,
@@ -10612,6 +10613,16 @@ var YangEngine = (() => {
       }
     }
     return result;
+  }
+
+  // src/restconf/conditional.ts
+  function conditionalHeaders(response) {
+    const headers = {};
+    const etag = response.headers.get("etag");
+    if (etag) headers["If-Match"] = etag;
+    const lastModified = response.headers.get("last-modified");
+    if (lastModified) headers["If-Unmodified-Since"] = lastModified;
+    return headers;
   }
 
   // src/forms/error-path.ts

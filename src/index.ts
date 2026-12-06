@@ -111,6 +111,7 @@ export type { CompiledSchemaNode, CompiledYangSchema } from "./yang/compiler.js"
 export type { CompiledSchemaJson } from "./yang/serialization.js";
 export type { YangModule, YangStatement } from "./yang/ast.js";
 export type { FormField, FormControlKind, FormValidationStatus, FormRpcOperation } from "./forms/form-model.js";
+export { conditionalHeaders } from "./restconf/conditional.js";
 export { restconfErrorToFieldPath } from "./forms/error-path.js";
 export type { RestconfErrorFieldTarget, RestconfErrorListEntry } from "./forms/error-path.js";
 export type { InstanceValidationResult, ValidationIssue, ValidationIssueCode, MountedSchemaProvider, MountedSchemaResult } from "./validation/validate-instance.js";

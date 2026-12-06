@@ -880,6 +880,15 @@ try {
 }
 ```
 
+Pour éditer de façon conditionnelle, `conditionalHeaders(response)` transforme l'`ETag` et le `Last-Modified` d'une lecture en `If-Match` et `If-Unmodified-Since` ; l'édition qui part avec ces en-têtes échoue bruyamment (412 typé) si la ressource a bougé entre la lecture et l'écriture.
+
+```ts
+import { conditionalHeaders } from "yang-browser-engine";
+
+const read = await client.send(createRestconfGetRequest(path));
+await client.send(editRequest, { headers: conditionalHeaders(read) });
+```
+
 ### 9.5 Le client RESTCONF (exécution des requêtes)
 
 Les constructeurs produisent les requêtes ; `createRestconfClient` les

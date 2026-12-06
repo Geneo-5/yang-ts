@@ -24,16 +24,19 @@ export function createMockRestconfServer({
 } = {}) {
   const resources = new Map(Object.entries(data).map(([path, value]) => [path, structuredClone(value)]));
   let revision = 1;
+  // Second-granularity modification stamp: sent as Last-Modified and enforced via If-Unmodified-Since.
+  let modifiedAt = new Date(Math.floor(Date.now() / 1000) * 1000);
+  const bumpModifiedAt = () => { modifiedAt = new Date(Math.floor(Date.now() / 1000) * 1000); };
   const server = createServer(async (request, response) => {
     const headers = { "Content-Type": jsonType, "Cache-Control": "no-store" };
     if (cors) {
       headers["Access-Control-Allow-Origin"] = request.headers.origin ?? "*";
       headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, PATCH, DELETE, OPTIONS";
       headers["Access-Control-Allow-Headers"] = "Accept, Content-Type, If-Match";
-      headers["Access-Control-Expose-Headers"] = "ETag, Location";
+      headers["Access-Control-Expose-Headers"] = "ETag, Last-Modified, Location";
     }
     const send = (status, body, extra = {}) => {
-      response.writeHead(status, { ...headers, ...extra });
+      response.writeHead(status, { ...headers, "Last-Modified": modifiedAt.toUTCString(), ...extra });
       response.end(body === undefined ? undefined : JSON.stringify(body));
     };
     if (request.method === "OPTIONS") return send(204);
@@ -91,9 +94,14 @@ export function createMockRestconfServer({
     if (request.headers["if-match"] && request.headers["if-match"] !== `"${revision}"`) {
       return send(412, restconfError("precondition-failed", "ETag does not match"), { ETag: `"${revision}"` });
     }
+    const unmodifiedSince = request.headers["if-unmodified-since"];
+    if (unmodifiedSince && Date.parse(unmodifiedSince) < modifiedAt.getTime()) {
+      return send(412, restconfError("precondition-failed", "Resource modified since the conditional date"), { ETag: `"${revision}"` });
+    }
     if (request.method === "DELETE") {
       if (!resources.delete(key)) return send(404, restconfError("data-missing", "Resource not found"));
       revision++;
+      bumpModifiedAt();
       return send(204);
     }
     let body;
@@ -116,6 +124,7 @@ export function createMockRestconfServer({
     const value = request.method === "PATCH" ? { ...resources.get(key), ...unwrapped } : unwrapped;
     resources.set(key, structuredClone(value));
     revision++;
+    bumpModifiedAt();
     return send(request.method === "POST" ? 201 : 200, { [key]: value }, { ETag: `"${revision}"`, ...(request.method === "POST" ? { Location: `${url.pathname}` } : {}) });
   });
 
