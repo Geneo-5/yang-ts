@@ -3905,9 +3905,11 @@ var YangEngine = (() => {
     canonicalFormOf: () => canonicalFormOf,
     capabilities: () => capabilities,
     compileInputsFromInventory: () => compileInputsFromInventory,
+    compileMountedSchema: () => compileMountedSchema,
     compileYangModules: () => compileYangModules,
     createConstraintEvaluator: () => createConstraintEvaluator,
     createFormModel: () => createFormModel,
+    createMountedSchemaCache: () => createMountedSchemaCache,
     createRestconfAddRequest: () => createRestconfAddRequest,
     createRestconfClient: () => createRestconfClient,
     createRestconfDatastoreRequest: () => createRestconfDatastoreRequest,
@@ -5283,14 +5285,14 @@ var YangEngine = (() => {
     const featureCache = /* @__PURE__ */ new Map();
     const evaluatingFeatures = /* @__PURE__ */ new Set();
     const evaluateFeature = (moduleName, expression, source) => {
-      const cacheKey = `${moduleName}:${expression}`;
-      if (featureCache.has(cacheKey)) return featureCache.get(cacheKey);
+      const cacheKey2 = `${moduleName}:${expression}`;
+      if (featureCache.has(cacheKey2)) return featureCache.get(cacheKey2);
       const context = [...modules, ...submodules].find((module) => module.argument === moduleName);
       if (!context) return false;
       const tokens = expression.match(/[A-Za-z_][A-Za-z0-9_.-]*(?::[A-Za-z_][A-Za-z0-9_.-]*)?|[()]/g) ?? [];
       if (tokens.join("") !== expression.replace(/\s+/g, "")) {
         report("invalid-feature-expression", `Invalid if-feature expression '${expression}'`, context, source);
-        featureCache.set(cacheKey, false);
+        featureCache.set(cacheKey2, false);
         return false;
       }
       let index = 0;
@@ -5348,11 +5350,11 @@ var YangEngine = (() => {
       try {
         const value = disjunction();
         if (index !== tokens.length) throw new Error("Unexpected token");
-        featureCache.set(cacheKey, value);
+        featureCache.set(cacheKey2, value);
         return value;
       } catch {
         report("invalid-feature-expression", `Invalid if-feature expression '${expression}'`, context, source);
-        featureCache.set(cacheKey, false);
+        featureCache.set(cacheKey2, false);
         return false;
       }
     };
@@ -9787,6 +9789,109 @@ var YangEngine = (() => {
       return { inventory: yangLibraryInventory(payload), ...id ? { id } : {}, flavour };
     }
     return void 0;
+  }
+
+  // src/restconf/mounted-schema.ts
+  function createMountedSchemaCache() {
+    const entries = /* @__PURE__ */ new Map();
+    return {
+      get: (key) => entries.get(key),
+      set: (key, schema) => {
+        entries.set(key, schema);
+      }
+    };
+  }
+  function firstLocation(entry) {
+    if (entry.location === void 0) return void 0;
+    const locations = Array.isArray(entry.location) ? entry.location : [entry.location];
+    return locations.find((url) => typeof url === "string" && url.length > 0);
+  }
+  function cacheKey(options) {
+    if (!options.id) return void 0;
+    if (options.kind === "shared-schema") return `${options.baseUrl}|shared|${options.id}`;
+    if (!options.instancePath) return void 0;
+    return `${options.baseUrl}|inline|${nodeToRestconfDataPath(options.instancePath)}|${options.id}`;
+  }
+  function implementRoots(inventory) {
+    const byName = /* @__PURE__ */ new Map();
+    for (const entry of inventory.modules) {
+      if (entry.conformance === "import") continue;
+      const current = byName.get(entry.name);
+      if (!current || (entry.revision ?? "").localeCompare(current.revision ?? "") > 0) byName.set(entry.name, entry);
+    }
+    return [...byName.values()];
+  }
+  function findEntry(inventory, kind, name2, revision) {
+    const rows = kind === "module" ? inventory.modules : [...inventory.submodules, ...inventory.modules];
+    const candidates = rows.filter((entry) => entry.name === name2 && (revision === void 0 || entry.revision === revision || entry.revision === void 0));
+    if (candidates.length === 0) return void 0;
+    if (revision !== void 0) {
+      const pinned = candidates.find((entry) => entry.revision === revision);
+      if (pinned) return pinned;
+      if (candidates.length > 1) return void 0;
+    }
+    return [...candidates].sort((a, b) => (b.revision ?? "").localeCompare(a.revision ?? ""))[0];
+  }
+  function locationLoader(inventory, fetchImpl) {
+    const sourceText = async (entry) => {
+      const url = firstLocation(entry);
+      if (!url) return void 0;
+      const response = await fetchImpl(url, { headers: { accept: "application/yang" } });
+      if (!response.ok) throw new Error(`Schema request failed: ${response.status} for ${url}`);
+      return response.text();
+    };
+    return {
+      async loadModule(name2, revision) {
+        const entry = findEntry(inventory, "module", name2, revision);
+        return entry ? sourceText(entry) : void 0;
+      },
+      async loadSubmodule(name2, revision) {
+        const entry = findEntry(inventory, "submodule", name2, revision);
+        return entry ? sourceText(entry) : void 0;
+      }
+    };
+  }
+  async function fetchRoot(entry, url, fetchImpl) {
+    const response = await fetchImpl(url, { headers: { accept: "application/yang" } });
+    if (!response.ok) return { status: "unavailable", reason: `Schema request failed: ${response.status} for ${url} (module '${entry.name}')` };
+    const text = await response.text();
+    try {
+      return parseYang(text);
+    } catch (error) {
+      return { status: "unavailable", reason: `Could not parse module '${entry.name}': ${String(error)}` };
+    }
+  }
+  async function compileMountedSchema(inventory, options) {
+    const fetchImpl = options.fetchImpl ?? globalThis.fetch?.bind(globalThis);
+    if (!fetchImpl) throw new Error("No fetch implementation available: pass fetchImpl in CompileMountedSchemaOptions");
+    const key = cacheKey(options);
+    const cached = key ? options.cache?.get(key) : void 0;
+    if (cached) return { status: "compiled", schema: cached };
+    const inputs = compileInputsFromInventory(inventory);
+    const roots = implementRoots(inventory);
+    const rootNames = new Set(roots.map((entry) => entry.name));
+    for (const deviationName of inputs.deviationModules) {
+      if (rootNames.has(deviationName)) continue;
+      const entry = inventory.modules.find((candidate) => candidate.name === deviationName);
+      if (!entry) return { status: "unavailable", reason: `Deviation module '${deviationName}' is missing from the inventory` };
+      roots.push(entry);
+    }
+    const parsedRoots = [];
+    for (const entry of roots) {
+      const url = firstLocation(entry);
+      if (!url) return { status: "unavailable", reason: `Module '${entry.name}' carries no location` };
+      const result = await fetchRoot(entry, url, fetchImpl);
+      if ("status" in result) return result;
+      parsedRoots.push(result);
+    }
+    const set = await resolveModuleSet(parsedRoots, locationLoader(inventory, fetchImpl));
+    if (set.diagnostics.length > 0) {
+      const summary = set.diagnostics.map((diagnostic) => `${diagnostic.code}: ${diagnostic.message}`).join("; ");
+      return { status: "unavailable", reason: `Module resolution failed: ${summary}` };
+    }
+    const schema = compileYangModules(set, { enabledFeatures: inputs.enabledFeatures });
+    if (key) options.cache?.set(key, schema);
+    return { status: "compiled", schema };
   }
 
   // src/restconf/schema-mismatch.ts

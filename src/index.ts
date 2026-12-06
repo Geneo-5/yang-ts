@@ -69,6 +69,10 @@ export {
 export {
   readMountedYangLibrary,
 } from "./restconf/mount-library.js";
+export {
+  compileMountedSchema,
+  createMountedSchemaCache,
+} from "./restconf/mounted-schema.js";
 export type { RestconfStreamState } from "./restconf/notifications.js";
 export {
   findSchemaLibraryMismatches,
@@ -108,6 +112,7 @@ export type { RestconfLoaderOptions, YangLibraryInventory, YangLibraryModuleEntr
 export type { SchemaMountEntry, SchemaMountsResult, ReadSchemaMountsOptions } from "./restconf/schema-mounts.js";
 export type { DiscoveredMountInstance } from "./restconf/mount-instances.js";
 export type { MountedYangLibrary, MountedLibraryFlavour, ReadMountedYangLibraryOptions } from "./restconf/mount-library.js";
+export type { MountedSchemaCache, MountedSchemaCompilation, CompileMountedSchemaOptions } from "./restconf/mounted-schema.js";
 export type { SchemaRevisionMismatch } from "./restconf/schema-mismatch.js";
 export type { YangJsonToDocumentOptions } from "./restconf/yang-json.js";
 export type { CompiledYangXPath } from "./xpath/xpath.js";

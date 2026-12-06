@@ -566,6 +566,39 @@ Limite assumée : les noms de features sont non qualifiés dans la librairie ;
 ils sont attribués au module de l'entrée (une feature définie dans un
 sous-module inclus est donc clé par le module parent).
 
+### 9.2 ter Compiler le schéma d'une instance montée
+
+`compileMountedSchema(inventory, options)` encapsule ce pipeline pour une
+instance de mount-point : il récupère la source de chaque module `implement`
+depuis son `location` de librairie (les modules de déviation inclus, en racines),
+résout la clôture transitive avec un chargeur « location-only » et remet le jeu
+au compilateur avec les entrées de 10.2.1. Il répond
+`{ status: "compiled", schema }` — les diagnostics de compilation restent sur
+`schema.diagnostics` pour le host — ou `{ status: "unavailable", reason }`
+quand une racine n'a pas de `location`, ne peut être récupérée ou parsée, ou
+quand la résolution signale un diagnostic ; il n'invente jamais de schéma.
+
+```ts
+import { compileMountedSchema, createMountedSchemaCache } from "yang-browser-engine";
+
+const cache = createMountedSchemaCache();
+const result = await compileMountedSchema(inventory, {
+  baseUrl: "https://host/restconf",
+  kind: "shared-schema",
+  id: library.id,          // content-id ou module-set-id
+  cache,
+});
+if (result.status === "unavailable") console.warn(result.reason);
+```
+
+Le cache de la règle (c) répond par URL de base + `content-id`/`module-set-id`
+pour un montage `shared-schema`, et par URL de base + chemin d'instance + id
+pour un montage `inline` (un même id ne garantit pas des contenus égaux en
+inline — le chemin reste dans la clé). Sans id, ou pour un montage inline sans
+chemin d'instance, il n'y a pas de cache honnête : chaque appel compile. Les
+diagnostics de compilation ne sont pas traités comme une échec — le host les
+inspecte sur `schema.diagnostics`.
+
 ### 9.3 Construire les requêtes (sans les envoyer)
 
 Les constructeurs de requêtes produisent des `RestconfDataRequest` /
