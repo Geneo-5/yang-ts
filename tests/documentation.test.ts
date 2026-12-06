@@ -20,7 +20,7 @@ const DOCUMENTED_APIS = [
   "createRestconfGetRequest", "createRestconfDatastoreRequest", "createRestconfNmdaProbeRequest",
   "createRestconfSetRequest", "createRestconfAddRequest", "createRestconfUpdateRequest",
   "createRestconfDeleteRequest", "createRestconfRpcRequest", "createRestconfActionRequest",
-  "readRestconfData", "readRestconfRpcOutput", "buildRestconfFields",
+  "readRestconfData", "readRestconfRpcOutput", "buildRestconfFields", "parseRestconfDataPath", "parseLocationHeader",
 ];
 
 /** Calls the guide makes that are not engine APIs (globals and JS built-ins). */

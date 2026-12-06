@@ -1,6 +1,7 @@
 import { YangModule } from "../yang/ast.js";
 import { childOf, childrenOf } from "../yang/parser.js";
 import { FormRpcOperation } from "../forms/form-model.js";
+import type { CompiledSchemaNode, CompiledYangSchema } from "../yang/compiler.js";
 
 export type RestconfScalar = string | number | bigint | boolean;
 export interface YangPathKey { name: string; value: RestconfScalar }
@@ -81,6 +82,95 @@ export function nodeToRestconfDataPath(path: readonly YangPathSegment[], restcon
     return resource;
   });
   return `${pathRoot(restconfRoot)}/data/${encoded.join("/")}`;
+}
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, match => `\\${match}`);
+}
+
+function decodeKeyValue(raw: string, resolvedType?: string): RestconfScalar {
+  const value = decodeURIComponent(raw);
+  if (resolvedType === "boolean") {
+    if (value === "true") return true;
+    if (value === "false") return false;
+    return value;
+  }
+  if (resolvedType && /^u?int/.test(resolvedType) && /^-?\d+$/.test(value)) return Number(value);
+  if (resolvedType && resolvedType.startsWith("decimal") && /^-?\d+(\.\d+)?$/.test(value)) return Number(value);
+  return value;
+}
+
+function schemaChild(nodes: readonly CompiledSchemaNode[], name: string, module?: string): CompiledSchemaNode | undefined {
+  const matches = nodes.filter(node => node.name === name && (!module || node.module === module));
+  if (matches.length === 0) return undefined;
+  if (matches.length > 1) {
+    throw new Error(`Schema is ambiguous for '${name}' (defined by ${matches.map(node => node.module).join(", ")}); qualify the segment with its module`);
+  }
+  return matches[0];
+}
+
+/**
+ * Inverse of nodeToRestconfDataPath: turn a RESTCONF data-resource URI back
+ * into path segments. Accepts absolute URLs, bare paths, and the RFC 8527
+ * datastore form (`<root>/ds/<datastore>/data/…`); RPC/action operation paths
+ * are refused. Key values decode conservatively: boolean, integer and decimal
+ * builtins become JS values, everything else stays a string. Output normalizes
+ * like the builder — qualification on the first segment only, module carried
+ * on every segment.
+ */
+export function parseRestconfDataPath(url: string | URL, schema: CompiledYangSchema, restconfRoot = "/restconf"): YangPathSegment[] {
+  const raw = typeof url === "string" && /^[a-z][a-z0-9+.-]*:/i.test(url) ? new URL(url).pathname : String(url);
+  const pathOnly = raw.split(/[?#]/, 1)[0]!;
+  const root = pathRoot(restconfRoot);
+  if (pathOnly.startsWith(`${root}/operations/`)) {
+    throw new Error(`'${pathOnly}' is an operation path, not a data path; use the RPC builders`);
+  }
+  const dsMatch = new RegExp(`^${escapeRegExp(root)}/ds/[^/]+/data(?:/(.*))?$`).exec(pathOnly);
+  const dataMatch = dsMatch ?? new RegExp(`^${escapeRegExp(root)}/data(?:/(.*))?$`).exec(pathOnly);
+  if (!dataMatch) throw new Error(`'${pathOnly}' is not a RESTCONF data path under '${root}/data'`);
+  const remainder = dataMatch[1] ?? "";
+  if (remainder === "") return [];
+  const rawSegments = remainder.split("/");
+  const segments: YangPathSegment[] = [];
+  let level = schema.roots;
+  for (let index = 0; index < rawSegments.length; index++) {
+    const rawSegment = rawSegments[index]!;
+    if (!rawSegment) throw new Error(`Empty segment in data path '${remainder}'`);
+    const eq = rawSegment.indexOf("=");
+    const resource = eq === -1 ? rawSegment : rawSegment.slice(0, eq);
+    const valuePart = eq === -1 ? undefined : rawSegment.slice(eq + 1);
+    const colon = resource.indexOf(":");
+    const qualifiedModule = colon === -1 ? undefined : resource.slice(0, colon);
+    const name = colon === -1 ? resource : resource.slice(colon + 1);
+    if (!name) throw new Error(`Empty node name in segment '${rawSegment}'`);
+    const node = schemaChild(level, name, qualifiedModule);
+    if (!node) throw new Error(`No schema node '${name}' at segment ${index + 1} of '${remainder}'`);
+    const segment: YangPathSegment = { module: node.module, name: node.name };
+    if (node.kind === "list") {
+      if (valuePart === undefined) throw new Error(`List '${name}' requires key values`);
+      const rawKeys = valuePart.split(",");
+      if (rawKeys.length !== node.keys.length) {
+        throw new Error(`List '${name}' declares ${node.keys.length} key(s) (${node.keys.join(", ")}) but '${valuePart}' carries ${rawKeys.length}`);
+      }
+      segment.keys = node.keys.map((keyName, keyIndex) => {
+        const keyNode = node.children.find(child => child.name === keyName);
+        return { name: keyName, value: decodeKeyValue(rawKeys[keyIndex]!, keyNode?.resolvedType) };
+      });
+    } else if (node.kind === "leaf-list") {
+      if (valuePart === undefined) throw new Error(`Leaf-list '${name}' requires a value`);
+      segment.leafListValue = decodeKeyValue(valuePart, node.resolvedType);
+    } else {
+      if (valuePart !== undefined) throw new Error(`Node '${name}' (${node.kind}) does not carry a value in the path`);
+    }
+    segments.push(segment);
+    level = node.children;
+  }
+  return segments;
+}
+
+/** Parse a POST/PUT `Location` header back into path segments (RFC 8040 §4.4.1). */
+export function parseLocationHeader(location: string, schema: CompiledYangSchema, restconfRoot = "/restconf"): YangPathSegment[] {
+  return parseRestconfDataPath(location, schema, restconfRoot);
 }
 
 /** Build a RFC 8527 datastore resource path, optionally followed by a data-node path. */

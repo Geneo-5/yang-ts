@@ -88,6 +88,8 @@ export {
 export {
   nodeToRestconfDataPath,
   buildRestconfFields,
+  parseRestconfDataPath,
+  parseLocationHeader,
   nodeToRestconfDatastorePath,
   nodeToXPath,
   restconfRpcPath,

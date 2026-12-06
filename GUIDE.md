@@ -855,6 +855,15 @@ const read = createRestconfGetRequest(path, "/restconf", {
 const added = createRestconfAddRequest(parentPath, resource, "/restconf", { insert: "before", point: "/m:list/m:item=anchor" });
 ```
 
+L'inverse des constructeurs existe : `parseRestconfDataPath(url, schema)` transforme une URI de ressource de données (absolue, chemin nu ou forme RFC 8527 `<root>/ds/<datastore>/data/…`) en segments — clés décodées selon le type déclaré (booléen, entier, décimal deviennent des valeurs JS, le reste reste une chaîne), qualification normalisée comme le constructeur (premier segment seulement). Les chemins d'opérations sont refusés. `parseLocationHeader(location, schema)` applique la même logique à l'en-tête `Location` d'une réponse POST/PUT (RFC 8040 §4.4.1).
+
+```ts
+import { parseLocationHeader, parseRestconfDataPath } from "yang-browser-engine";
+
+const segments = parseRestconfDataPath("/restconf/data/acme-router:interfaces/interface=eth0", schema);
+const created = parseLocationHeader(response.headers.get("Location")!, schema);
+```
+
 ### 9.5 Le client RESTCONF (exécution des requêtes)
 
 Les constructeurs produisent les requêtes ; `createRestconfClient` les
