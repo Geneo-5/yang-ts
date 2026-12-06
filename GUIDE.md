@@ -555,6 +555,17 @@ Passer `libraryResource: "auto"` délègue le choix du format au serveur : le ch
 
 Une source de schéma injectée complète le chargeur : `schemaSource(module)` est appelée avec `{ name, revision?, namespace? }` après la `location`/`schema` annoncée par le serveur et avant la sonde `yang?module=` ; elle renvoie le texte YANG (gagne sur toutes les sondes) ou `undefined` pour laisser passer ; une exception remonte comme diagnostic du module-set, jamais comme crash. L'hôte possède l'authentification et le cache. L'ordre complet est : `location`/`schema` → `schemaSource` → `schemaUrlTemplate` → sonde `yang?module=` → indisponible.
 
+Optionnellement, `getSchema: true` active le repli RFC 6022 `get-schema` entre `schemaUrlTemplate` et la sonde `yang?module=` : le chargeur envoie un POST sur `{racine}/operations/ietf-netconf-monitoring:get-schema` avec `identifier` (nom du module), `version` (révision de l'entrée, si connue) et `format: "yang"`, et lit le texte YANG depuis la sortie `data` (`anyxml`) de l'enveloppe `ietf-netconf-monitoring:output`. Le repli n'est actif que si la librairie liste `ietf-netconf-monitoring` comme implémenté (conformité autre qu'`import`) — la détection vient des données, jamais d'un simple drapeau. Une réponse 404/405/501 ou une sortie illisible rend la source indisponible : le module n'est pas chargé et le diagnostic nomme `get-schema` ; aucune exception ne sort du chargeur.
+
+```ts
+import { createRestconfModuleLoader } from "yang-browser-engine";
+
+const loader = createRestconfModuleLoader({
+  baseUrl: "https://host",
+  getSchema: true,
+});
+```
+
 Le chargeur enregistre les entrées de librairie au premier accès (une seule
 requête `modules-state`) puis charge chaque module via son `location`. Les
 option `fetchImpl` et `signal` permettent l'injection de test et

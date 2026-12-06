@@ -9191,6 +9191,41 @@ var YangEngine = (() => {
       })());
       return entriesPromise;
     };
+    const getSchemaEnabled = async () => {
+      if (!options.getSchema) return false;
+      const pool = await inventory();
+      return pool.modules.some((entry) => entry.name === "ietf-netconf-monitoring" && entry.conformance !== "import");
+    };
+    const callGetSchema = async (module) => {
+      const path = `${root === "/" ? "" : root}/operations/ietf-netconf-monitoring:get-schema`;
+      const url = joinUrl(deprecated ? options.baseUrl.replace(/\/+$/, "") : origin, path);
+      const input = { identifier: module.name, format: "yang" };
+      if (module.revision) input.version = module.revision;
+      let response;
+      try {
+        response = await fetchImpl(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/yang-data+json", Accept: "application/yang-data+json" },
+          body: JSON.stringify({ "ietf-netconf-monitoring:input": input }),
+          ...options.signal ? { signal: options.signal } : {}
+        });
+      } catch (error) {
+        throw new Error(`get-schema unavailable for '${module.name}': ${error instanceof Error ? error.message : String(error)}`);
+      }
+      if (!response.ok) throw new Error(`get-schema unavailable for '${module.name}': ${response.status} for ${url}`);
+      let payload;
+      try {
+        payload = await response.json();
+      } catch {
+        throw new Error(`get-schema unavailable for '${module.name}': unreadable response for ${url}`);
+      }
+      const output = asRecord(asRecord(payload)?.["ietf-netconf-monitoring:output"]);
+      const data = output?.["data"];
+      if (typeof data !== "string" || !data) {
+        throw new Error(`get-schema unavailable for '${module.name}': output carries no schema text for ${url}`);
+      }
+      return data;
+    };
     const fetchSource = async (url) => {
       const response = await fetchImpl(url, { headers: { accept: "application/yang" }, ...options.signal ? { signal: options.signal } : {} });
       if (!response.ok) throw new Error(`Schema request failed: ${response.status} for ${url}`);
@@ -9204,6 +9239,7 @@ var YangEngine = (() => {
       if (callbackText !== void 0) return callbackText;
       const template = options.schemaUrlTemplate?.({ name: module.name, ...module.revision ? { revision: module.revision } : {}, ...module.namespace ? { namespace: module.namespace } : {} });
       if (template) return fetchSource(template);
+      if (await getSchemaEnabled()) return callGetSchema(module);
       return fetchSource(joinUrl(deprecated ? options.baseUrl.replace(/\/+$/, "") : origin, `yang?module=${encodeURIComponent(module.name)}${module.revision ? `&revision=${encodeURIComponent(module.revision)}` : ""}`));
     };
     const find = async (kind, name2, revision) => {

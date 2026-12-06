@@ -215,6 +215,18 @@ export interface RestconfLoaderOptions {
   schemaSource?: (module: { name: string; revision?: string; namespace?: string }) => Promise<string | undefined> | string | undefined;
   /** Schema source template used when an entry carries no `location` URL. */
   schemaUrlTemplate?: (module: { name: string; revision?: string; namespace?: string }) => string;
+  /**
+   * Opt in to the RFC 6022 `get-schema` fallback (after `schemaUrlTemplate`,
+   * before the `yang?module=` probe): POST
+   * `{root}/operations/ietf-netconf-monitoring:get-schema` with `identifier`,
+   * `version` and `format: "yang"` and read the schema text from the anyxml
+   * `data` output. Requires the library to list `ietf-netconf-monitoring` as
+   * implemented (conformance other than `import`); detection comes from the
+   * library, never from a flag alone. A 404/405/501 or an unreadable output
+   * makes the source unavailable — the module is not loaded and the diagnostic
+   * names get-schema — never an exception.
+   */
+  getSchema?: boolean;
   /** Supply the library payload directly, e.g. pre-fetched or embedded. */
   libraryPayload?: unknown;
   /** Abort signal forwarded to every schema/library request. */
@@ -327,6 +339,43 @@ export function createRestconfModuleLoader(options: RestconfLoaderOptions): Yang
     return entriesPromise;
   };
 
+  const getSchemaEnabled = async (): Promise<boolean> => {
+    if (!options.getSchema) return false;
+    const pool = await inventory();
+    return pool.modules.some(entry => entry.name === "ietf-netconf-monitoring" && entry.conformance !== "import");
+  };
+
+  const callGetSchema = async (module: YangLibraryModuleEntry): Promise<YangDocument> => {
+    const path = `${root === "/" ? "" : root}/operations/ietf-netconf-monitoring:get-schema`;
+    const url = joinUrl(deprecated ? options.baseUrl.replace(/\/+$/, "") : origin, path);
+    const input: Record<string, string> = { identifier: module.name, format: "yang" };
+    if (module.revision) input.version = module.revision;
+    let response: Response;
+    try {
+      response = await fetchImpl(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/yang-data+json", Accept: "application/yang-data+json" },
+        body: JSON.stringify({ "ietf-netconf-monitoring:input": input }),
+        ...(options.signal ? { signal: options.signal } : {}),
+      });
+    } catch (error) {
+      throw new Error(`get-schema unavailable for '${module.name}': ${error instanceof Error ? error.message : String(error)}`);
+    }
+    if (!response.ok) throw new Error(`get-schema unavailable for '${module.name}': ${response.status} for ${url}`);
+    let payload: unknown;
+    try {
+      payload = await response.json();
+    } catch {
+      throw new Error(`get-schema unavailable for '${module.name}': unreadable response for ${url}`);
+    }
+    const output = asRecord(asRecord(payload)?.["ietf-netconf-monitoring:output"]);
+    const data = output?.["data"];
+    if (typeof data !== "string" || !data) {
+      throw new Error(`get-schema unavailable for '${module.name}': output carries no schema text for ${url}`);
+    }
+    return data;
+  };
+
   const fetchSource = async (url: string): Promise<YangDocument> => {
     const response = await fetchImpl(url, { headers: { accept: "application/yang" }, ...(options.signal ? { signal: options.signal } : {}) });
     if (!response.ok) throw new Error(`Schema request failed: ${response.status} for ${url}`);
@@ -341,6 +390,7 @@ export function createRestconfModuleLoader(options: RestconfLoaderOptions): Yang
     if (callbackText !== undefined) return callbackText;
     const template = options.schemaUrlTemplate?.({ name: module.name, ...(module.revision ? { revision: module.revision } : {}), ...(module.namespace ? { namespace: module.namespace } : {}) });
     if (template) return fetchSource(template);
+    if (await getSchemaEnabled()) return callGetSchema(module);
     return fetchSource(joinUrl(deprecated ? options.baseUrl.replace(/\/+$/, "") : origin, `yang?module=${encodeURIComponent(module.name)}${module.revision ? `&revision=${encodeURIComponent(module.revision)}` : ""}`));
   };
 
