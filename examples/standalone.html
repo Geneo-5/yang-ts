@@ -3935,6 +3935,7 @@ var YangEngine = (() => {
     nodeToRestconfDatastorePath: () => nodeToRestconfDatastorePath,
     nodeToXPath: () => nodeToXPath,
     parseYang: () => parseYang,
+    prepareSchemaMounts: () => prepareSchemaMounts,
     readMountedYangLibrary: () => readMountedYangLibrary,
     readRestconfData: () => readRestconfData,
     readRestconfRpcOutput: () => readRestconfRpcOutput,
@@ -9892,6 +9893,95 @@ var YangEngine = (() => {
     const schema = compileYangModules(set, { enabledFeatures: inputs.enabledFeatures });
     if (key) options.cache?.set(key, schema);
     return { status: "compiled", schema };
+  }
+
+  // src/restconf/prepare-mounts.ts
+  async function prepareSchemaMounts(options) {
+    const mountsPath = options.datastore ? `${nodeToRestconfDatastorePath(options.datastore, [])}/ietf-yang-schema-mount:schema-mounts` : void 0;
+    const mounts = await readSchemaMounts(options.client, mountsPath ? { path: mountsPath } : {});
+    const instances = discoverMountPointInstances(options.schema, options.document);
+    const cache = options.cache ?? createMountedSchemaCache();
+    const outcomes = [];
+    for (const instance of instances) {
+      const entry = mounts.entries[instance.key];
+      if (!entry) {
+        outcomes.push({ instance, status: "void", reason: `no /schema-mounts entry for '${instance.key}'` });
+        continue;
+      }
+      if (!instance.path) {
+        outcomes.push({ instance, status: "unavailable", reason: instance.reason ?? `list '${instance.mountPoint.path}' has no readable keys` });
+        continue;
+      }
+      let library;
+      try {
+        library = await readMountedYangLibrary(options.client, instance.path, {
+          ...options.libraryResource ? { libraryResource: options.libraryResource } : {},
+          ...options.datastore ? { datastore: options.datastore } : {}
+        });
+      } catch (error) {
+        outcomes.push({ instance, status: "unavailable", reason: String(error) });
+        continue;
+      }
+      if (!library) {
+        outcomes.push({ instance, status: "unavailable", reason: `instance '${instance.key}' carries no YANG Library data` });
+        continue;
+      }
+      const compilation = await compileMountedSchema(library.inventory, {
+        baseUrl: options.baseUrl,
+        kind: entry.kind,
+        ...library.id ? { id: library.id } : {},
+        instancePath: instance.path,
+        cache,
+        ...options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}
+      });
+      if (compilation.status === "unavailable") {
+        outcomes.push({ instance, status: "unavailable", reason: compilation.reason });
+        continue;
+      }
+      const result = { schema: compilation.schema };
+      if (entry.config !== void 0) result.config = entry.config;
+      if (entry.kind === "shared-schema") {
+        if (entry.parentReferences && entry.parentReferences.length > 0) result.parentReferences = entry.parentReferences;
+        if (Object.keys(mounts.namespaces).length > 0) result.parentReferenceNamespaces = mounts.namespaces;
+      }
+      outcomes.push({ instance, status: "compiled", result });
+    }
+    const compiledByMountPoint = /* @__PURE__ */ new Map();
+    for (const outcome of outcomes) {
+      if (outcome.status !== "compiled") continue;
+      const list = compiledByMountPoint.get(outcome.instance.mountPoint) ?? [];
+      list.push(outcome);
+      compiledByMountPoint.set(outcome.instance.mountPoint, list);
+    }
+    const serve = /* @__PURE__ */ new Map();
+    for (const outcome of outcomes) {
+      if (outcome.status === "void") serve.set(outcome.instance.mountPoint, void 0);
+    }
+    for (const [mountPoint, list] of compiledByMountPoint) {
+      const entry = mounts.entries[list[0].instance.key];
+      if (entry.kind === "shared-schema" || list.length === 1) serve.set(mountPoint, list[0].result);
+    }
+    const report = outcomes.map((outcome) => {
+      const base = { key: outcome.instance.key, mountPoint: outcome.instance.mountPoint };
+      if (outcome.status !== "compiled") {
+        return outcome.reason ? { ...base, status: outcome.status, reason: outcome.reason } : { ...base, status: outcome.status };
+      }
+      const siblings = compiledByMountPoint.get(outcome.instance.mountPoint);
+      const entry = mounts.entries[outcome.instance.key];
+      if (entry.kind === "shared-schema" || siblings.length === 1) return { ...base, status: "compiled" };
+      return {
+        ...base,
+        status: "unavailable",
+        reason: `inline mount point '${outcome.instance.key}' has ${siblings.length} instances; the synchronous provider serves one schema per mount point`
+      };
+    });
+    const provider = {
+      resolveMountedSchema(mountPoint) {
+        if (serve.has(mountPoint)) return serve.get(mountPoint);
+        return Promise.resolve(void 0);
+      }
+    };
+    return { provider, report };
   }
 
   // src/restconf/schema-mismatch.ts

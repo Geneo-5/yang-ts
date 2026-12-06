@@ -18,6 +18,7 @@ const PUBLIC_VALUES = [
   "createRestconfModuleLoader", "findSchemaLibraryMismatches", "yangLibraryInventory", "compileInputsFromInventory", "yangJsonToDocument", "documentToYangJson", "YangJsonError", "createRestconfClient", "RestconfRequestError", "RestconfNetworkError",
   "createRestconfNotificationStream", "readSchemaMounts", "discoverMountPointInstances", "readMountedYangLibrary",
   "compileMountedSchema", "createMountedSchemaCache",
+  "prepareSchemaMounts",
   "createRestconfGetRequest", "createRestconfDatastoreRequest", "createRestconfNmdaProbeRequest",
   "createRestconfSetRequest", "createRestconfAddRequest", "createRestconfUpdateRequest", "createRestconfDeleteRequest",
   "createRestconfRpcRequest", "readRestconfData", "readRestconfRpcOutput",

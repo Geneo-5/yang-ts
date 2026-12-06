@@ -599,6 +599,40 @@ chemin d'instance, il n'y a pas de cache honnête : chaque appel compile. Les
 diagnostics de compilation ne sont pas traités comme une échec — le host les
 inspecte sur `schema.diagnostics`.
 
+### 9.2 quater Préparer les montages pour la validation
+
+`prepareSchemaMounts(options)` encapsule tout ce pipeline pour une document
+opérationnel chargé : il lit `/schema-mounts` (2.9.1), découvre les instances
+de mount-point (2.9.2), lit la librairie de chaque instance (2.9.3) et la
+compile (2.9.4), puis répond un **provider synchrone** et un rapport par
+instance. C'est ce provider qu'on passe à `validateDataTree` dans l'option
+`mounts`.
+
+```ts
+import { prepareSchemaMounts, validateDataTree } from "yang-browser-engine";
+
+const prepared = await prepareSchemaMounts({
+  client, schema, document,
+  baseUrl: "https://host/restconf",
+});
+for (const verdict of prepared.report) {
+  if (verdict.status !== "compiled") console.warn(`${verdict.key}: ${verdict.reason}`);
+}
+const verdict = validateDataTree(schema, document, { mounts: prepared.provider });
+```
+
+Les verdicts de la règle (d) vivent ici : pas d'entrée `/schema-mounts` →
+`void` (le provider répond `undefined`, le moteur signale `schema-mount-void`) ;
+une instance illisible ou incompilable → `unavailable` (le provider répond un
+thenable, que le validateur synchrone traduit en
+`pending.schema-mount-unavailable` — indéterminé, jamais invalide). `config` et
+`parent-reference` (avec la carte de namespaces) sont copiés dans chaque
+`MountedSchemaResult`. Granularité du provider : une réponse par nœud de
+mount-point — un montage `shared-schema` sert toutes les instances (un seul
+compilé par `content-id`), un montage `inline` ne sert qu'une mount point à une
+seule instance ; plusieurs instances inline répondent `unavailable` plutôt que
+de servir un schéma deviné.
+
 ### 9.3 Construire les requêtes (sans les envoyer)
 
 Les constructeurs de requêtes produisent des `RestconfDataRequest` /
