@@ -22,7 +22,7 @@ const PUBLIC_VALUES = [
   "createRestconfGetRequest", "createRestconfDatastoreRequest", "createRestconfNmdaProbeRequest",
   "createRestconfSetRequest", "createRestconfAddRequest", "createRestconfUpdateRequest", "createRestconfDeleteRequest",
   "createRestconfRpcRequest", "createRestconfActionRequest", "readRestconfData", "readRestconfRpcOutput",
-  "nodeToRestconfDataPath", "nodeToRestconfDatastorePath", "restconfRpcPath", "nodeToXPath",
+  "buildRestconfFields", "nodeToRestconfDataPath", "nodeToRestconfDatastorePath", "restconfRpcPath", "nodeToXPath",
   "capabilities",
 ];
 

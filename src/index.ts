@@ -87,6 +87,7 @@ export {
 } from "./restconf/yang-json.js";
 export {
   nodeToRestconfDataPath,
+  buildRestconfFields,
   nodeToRestconfDatastorePath,
   nodeToXPath,
   restconfRpcPath,

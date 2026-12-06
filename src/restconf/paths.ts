@@ -110,16 +110,147 @@ export interface RestconfRpcRequest {
   body?: Record<string, unknown>;
 }
 
-/** RESTCONF query parameters, including standard parameters and server extensions. */
-export type RestconfQueryParameters = Readonly<Record<string, string | number | boolean>>;
+/**
+ * RESTCONF query parameters (RFC 8040 §4.8), typed so a typo or a parameter on
+ * the wrong method is refused client-side. Vendor parameters must carry an
+ * `x-` prefix (RFC 8040 §4.8 recommends prefixing server extensions).
+ */
+export interface RestconfQueryParameters {
+  content?: "config" | "nonconfig" | "all";
+  depth?: number | "unbounded";
+  fields?: string;
+  filter?: string;
+  insert?: "first" | "last" | "before" | "after";
+  point?: string;
+  "start-time"?: string;
+  "stop-time"?: string;
+  "with-defaults"?: "report-all" | "report-all-tagged" | "trim" | "explicit";
+  "with-origin"?: boolean;
+  [vendor: `x-${string}`]: string | number | boolean;
+}
 
-function withQuery(path: string, query?: RestconfQueryParameters): string {
+const API_ID = /^[A-Za-z_][A-Za-z0-9_-]*/;
+
+/** End index of a fields expression at `pos`, or -1 (RFC 8040 §4.8.3 grammar, depth-capped). */
+function fieldsExprEnd(expr: string, pos: number, depth: number): number {
+  if (depth > 8) return -1;
+  const id = API_ID.exec(expr.slice(pos));
+  if (!id) return -1;
+  pos += id[0].length;
+  for (;;) {
+    if (expr[pos] !== "/") break;
+    pos += 1;
+    const next = API_ID.exec(expr.slice(pos));
+    if (!next) return -1;
+    pos += next[0].length;
+  }
+  if (expr[pos] === "(") {
+    const innerEnd = fieldsExprEnd(expr, pos + 1, depth + 1);
+    if (innerEnd < 0 || expr[innerEnd] !== ")") return -1;
+    pos = innerEnd + 1;
+  }
+  if (expr[pos] === ";") {
+    const tail = fieldsExprEnd(expr, pos + 1, depth);
+    if (tail < 0) return -1;
+    return tail;
+  }
+  return pos;
+}
+
+function isValidFieldsExpr(expr: string): boolean {
+  if (!expr) return false;
+  const end = fieldsExprEnd(expr, 0, 0);
+  return end === expr.length && end > 0;
+}
+
+/** Build a RFC 8040 §4.8.3 `fields` expression from a list of selections (paths or sub-selectors). */
+export function buildRestconfFields(selections: readonly string[]): string {
+  if (selections.length === 0) throw new Error("buildRestconfFields requires at least one selection");
+  for (const selection of selections) {
+    if (!isValidFieldsExpr(selection)) {
+      throw new Error(`Invalid fields selection '${selection}': expected api-identifier paths joined by '/', optional '(...)' sub-selectors and ';' continuations`);
+    }
+  }
+  return selections.join(";");
+}
+
+const CONTENT_VALUES = new Set(["config", "nonconfig", "all"]);
+const WITH_DEFAULTS_VALUES = new Set(["report-all", "report-all-tagged", "trim", "explicit"]);
+const INSERT_VALUES = new Set(["first", "last", "before", "after"]);
+const DATE_TIME = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}:\d{2}(Z|[+-]\d{2}:?\d{2})?)?$/;
+
+function validateQueryValue(name: string, value: string | number | boolean): void {
+  switch (name) {
+    case "content":
+      if (typeof value !== "string" || !CONTENT_VALUES.has(value)) throw new Error(`content must be one of config, nonconfig, all (got '${String(value)}')`);
+      break;
+    case "depth":
+      if (value === "unbounded") break;
+      if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > 65535) {
+        throw new Error(`depth must be an integer 1..65535 or 'unbounded' (got '${String(value)}')`);
+      }
+      break;
+    case "fields":
+      if (typeof value !== "string" || !isValidFieldsExpr(value)) throw new Error(`fields must be a valid fields expression (got '${String(value)}')`);
+      break;
+    case "filter":
+      if (typeof value !== "string" || !value || /[\x00-\x1f]/.test(value)) throw new Error("filter must be a non-empty XPath expression without control characters");
+      break;
+    case "insert":
+      if (typeof value !== "string" || !INSERT_VALUES.has(value)) throw new Error(`insert must be one of first, last, before, after (got '${String(value)}')`);
+      break;
+    case "point":
+      if (typeof value !== "string" || !value || /[\x00-\x1f]/.test(value)) throw new Error("point must be a non-empty path without control characters");
+      break;
+    case "start-time":
+    case "stop-time":
+      if (typeof value !== "string" || !DATE_TIME.test(value)) throw new Error(`${name} must be a date-and-time (RFC 6991), e.g. 2026-12-06T10:00:00Z (got '${String(value)}')`);
+      break;
+    case "with-defaults":
+      if (typeof value !== "string" || !WITH_DEFAULTS_VALUES.has(value)) throw new Error(`with-defaults must be one of report-all, report-all-tagged, trim, explicit (got '${String(value)}')`);
+      break;
+    case "with-origin":
+      if (typeof value !== "boolean") throw new Error("with-origin is a presence-only query parameter; pass true or false");
+      break;
+    default:
+      break; // vendor parameters are server-defined
+  }
+}
+
+type QuerySurface = { method: "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE"; kind: "data" | "rpc" };
+
+const DATA_GET_HEAD = new Set(["content", "depth", "fields", "filter", "start-time", "stop-time", "with-defaults", "with-origin"]);
+const DATA_POST_PUT = new Set(["insert", "point"]);
+
+function withQuery(path: string, query: RestconfQueryParameters | undefined, surface: QuerySurface): string {
   if (!query) return path;
+  const allowed = surface.kind === "rpc"
+    ? new Set<string>()
+    : surface.method === "GET" || surface.method === "HEAD"
+      ? DATA_GET_HEAD
+      : surface.method === "POST" || surface.method === "PUT"
+        ? DATA_POST_PUT
+        : new Set<string>();
+  const entries = Object.entries(query);
+  for (const [name, value] of entries) {
+    if (name.startsWith("x-")) continue; // vendor parameters are server-defined
+    if (!allowed.has(name)) throw new Error(`The '${name}' query parameter is not valid on ${surface.method} requests`);
+    validateQueryValue(name, value as string | number | boolean);
+  }
+  if (surface.kind === "data" && (surface.method === "POST" || surface.method === "PUT")) {
+    const insert = query.insert;
+    const point = query.point;
+    if ((insert === "before" || insert === "after") && !point) {
+      throw new Error(`The insert parameter '${insert}' requires a point (RFC 8040 §4.8.6)`);
+    }
+    if (point && insert !== "before" && insert !== "after") {
+      throw new Error("The point parameter requires insert 'before' or 'after' (RFC 8040 §4.8.6)");
+    }
+  }
   const parameters: string[] = [];
-  for (const [name, value] of Object.entries(query)) {
+  for (const [name, value] of entries) {
     if (name === "with-origin") {
       if (value === true) parameters.push("with-origin");
-      else if (value !== false) throw new Error("with-origin is a presence-only query parameter; pass true or false");
       continue;
     }
     parameters.push(`${encodeURIComponent(name)}=${encodeURIComponent(String(value))}`);
@@ -157,7 +288,7 @@ export function createRestconfDatastoreRequest(
     throw new Error("The with-origin query parameter requires the operational datastore");
   }
   const body = resource ? dataEnvelope(resource.module, resource.name, resource.data) : undefined;
-  return dataRequest(method, withQuery(target, query), body);
+  return dataRequest(method, withQuery(target, query, { method, kind: "data" }), body);
 }
 
 /** Probe whether a server exposes the mandatory NMDA operational datastore (RFC 8527 §2). */
@@ -198,7 +329,7 @@ function dataEnvelope(module: string, name: string, data: RestconfResourceData):
 
 /** Prepare a GET request for a data resource or collection. */
 export function createRestconfGetRequest(path: readonly YangPathSegment[] = [], restconfRoot = "/restconf", query?: RestconfQueryParameters): RestconfDataRequest {
-  return dataRequest("GET", withQuery(nodeToRestconfDataPath(path, restconfRoot), query));
+  return dataRequest("GET", withQuery(nodeToRestconfDataPath(path, restconfRoot), query, { method: "GET", kind: "data" }));
 }
 
 /** Create a child resource by POSTing it to its parent resource (RFC 8040 §4.4.1). */
@@ -208,13 +339,13 @@ export function createRestconfAddRequest(
   restconfRoot = "/restconf",
   query?: RestconfQueryParameters,
 ): RestconfDataRequest {
-  return dataRequest("POST", withQuery(nodeToRestconfDataPath(parentPath, restconfRoot), query), dataEnvelope(resource.module, resource.name, resource.data));
+  return dataRequest("POST", withQuery(nodeToRestconfDataPath(parentPath, restconfRoot), query, { method: "POST", kind: "data" }), dataEnvelope(resource.module, resource.name, resource.data));
 }
 
 /** Delete the target data resource (RFC 8040 §4.7). */
 export function createRestconfDeleteRequest(path: readonly YangPathSegment[], restconfRoot = "/restconf", query?: RestconfQueryParameters): RestconfDataRequest {
   if (path.length === 0) throw new Error("DELETE requires a target data resource");
-  return dataRequest("DELETE", withQuery(nodeToRestconfDataPath(path, restconfRoot), query));
+  return dataRequest("DELETE", withQuery(nodeToRestconfDataPath(path, restconfRoot), query, { method: "DELETE", kind: "data" }));
 }
 
 /** Create or replace the target data resource using PUT (RFC 8040 §4.5). */
@@ -225,7 +356,7 @@ export function createRestconfSetRequest(
   query?: RestconfQueryParameters,
 ): RestconfDataRequest {
   if (path.length === 0) throw new Error("PUT requires a target data resource");
-  return dataRequest("PUT", withQuery(nodeToRestconfDataPath(path, restconfRoot), query), dataEnvelope(resource.module, resource.name, resource.data));
+  return dataRequest("PUT", withQuery(nodeToRestconfDataPath(path, restconfRoot), query, { method: "PUT", kind: "data" }), dataEnvelope(resource.module, resource.name, resource.data));
 }
 
 /**
@@ -239,7 +370,7 @@ export function createRestconfUpdateRequest(
   query?: RestconfQueryParameters,
 ): RestconfDataRequest {
   if (path.length === 0) throw new Error("PATCH requires a target data resource");
-  return dataRequest("PATCH", withQuery(nodeToRestconfDataPath(path, restconfRoot), query), dataEnvelope(resource.module, resource.name, resource.data));
+  return dataRequest("PATCH", withQuery(nodeToRestconfDataPath(path, restconfRoot), query, { method: "PATCH", kind: "data" }), dataEnvelope(resource.module, resource.name, resource.data));
 }
 
 /** Extract one module-qualified node from a RESTCONF JSON response body. */
@@ -277,7 +408,7 @@ export function createRestconfActionRequest(
   const body = operation.hasInput && input !== undefined ? { [`${operation.module}:input`]: input } : undefined;
   return {
     method: "POST",
-    path: withQuery(`${nodeToRestconfDataPath(parentPath, restconfRoot)}/${operation.name}`, query),
+    path: withQuery(`${nodeToRestconfDataPath(parentPath, restconfRoot)}/${operation.name}`, query, { method: "POST", kind: "rpc" }),
     headers: { "Content-Type": "application/yang-data+json", Accept: "application/yang-data+json" },
     ...(body ? { body } : {}),
   };
@@ -297,7 +428,7 @@ export function createRestconfRpcRequest(
   const body = operation.hasInput && input !== undefined ? { [`${operation.module}:input`]: input } : undefined;
   return {
     method: "POST",
-    path: withQuery(restconfRpcPath(operation, restconfRoot), query),
+    path: withQuery(restconfRpcPath(operation, restconfRoot), query, { method: "POST", kind: "rpc" }),
     headers: { "Content-Type": "application/yang-data+json", Accept: "application/yang-data+json" },
     ...(body ? { body } : {}),
   };

@@ -828,6 +828,33 @@ const actionRequest = createRestconfActionRequest(rewind, [
 // POST /restconf/data/acme-player:player/track=midnight/rewind  body { "acme-player:input": { seconds: 5 } }
 ```
 
+Les paramètres de requête sont typés et validés (RFC 8040 §4.8) : une faute de
+frappe ou un paramètre sur la mauvaise méthode est refusé côté client, jamais
+envoyé. `content` (`config`/`nonconfig`/`all`), `depth` (entier 1..65535 ou
+`unbounded`), `fields` (expression de sélection), `with-defaults`
+(`report-all`/`report-all-tagged`/`trim`/`explicit`), `filter`, `start-time` et
+`stop-time` (date-and-time, vérification de format) sont acceptés sur GET/HEAD ;
+`insert` (`first`/`last`/`before`/`after`) et `point` sur POST/PUT — `before` et
+`after` exigent `point`, et `point` n'est accepté qu'avec `before` ou `after` ;
+`with-origin` reste réservé au GET opérationnel. PATCH/DELETE et les requêtes
+RPC/action n'acceptent aucun paramètre standard. Les extensions propriétaires
+doivent porter le préfixe `x-`. `buildRestconfFields` assemble une expression
+`fields` depuis une liste de sélections (chemins API reliés par `/`, sous-sélecteurs
+en parenthèses, continuations `;`).
+
+```ts
+import { buildRestconfFields, createRestconfGetRequest, createRestconfAddRequest } from "yang-browser-engine";
+
+const read = createRestconfGetRequest(path, "/restconf", {
+  content: "config",
+  depth: 2,
+  fields: buildRestconfFields(["interface", "interface/ipv4"]),
+});
+// /restconf/data/…?content=config&depth=2&fields=interface%3Binterface%2Fipv4
+
+const added = createRestconfAddRequest(parentPath, resource, "/restconf", { insert: "before", point: "/m:list/m:item=anchor" });
+```
+
 ### 9.5 Le client RESTCONF (exécution des requêtes)
 
 Les constructeurs produisent les requêtes ; `createRestconfClient` les

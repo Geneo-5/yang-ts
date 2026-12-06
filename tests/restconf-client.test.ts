@@ -46,7 +46,7 @@ describe("createRestconfClient (§199)", () => {
   it("joins the request path onto the base URL and executes with the builder's method", async () => {
     const { calls, impl } = stubFetch(200, { "probe:top": { i8: 7 } });
     const client = createRestconfClient({ baseUrl: "https://host", fetchImpl: impl });
-    const response = await client.send(createRestconfGetRequest(PATH, "/restconf", { depth: "1" }));
+    const response = await client.send(createRestconfGetRequest(PATH, "/restconf", { depth: 1 }));
     expect(calls[0]!.url).toBe(`${STUB_URL}?depth=1`);
     expect(calls[0]!.init.method).toBe("GET");
     expect(calls[0]!.init.headers["Accept"]).toBe("application/yang-data+json");
