@@ -119,7 +119,7 @@ export type { FormField, FormControlKind, FormValidationStatus, FormRpcOperation
 export { conditionalHeaders } from "./restconf/conditional.js";
 export { discoverRestconfRoot } from "./restconf/root-discovery.js";
 export { readYangLibraryId, watchYangLibrary } from "./restconf/library-watch.js";
-export type { LibraryFlavour, YangLibraryId, ReadYangLibraryIdOptions, WatchYangLibraryOptions } from "./restconf/library-watch.js";
+export type { LibraryFlavour, YangLibraryId, ReadYangLibraryIdOptions, WatchYangLibraryOptions, WatchYangLibraryTrigger } from "./restconf/library-watch.js";
 export type { DiscoverRestconfRootOptions } from "./restconf/root-discovery.js";
 export { createRestconfYangPatchRequest, readYangPatchStatus } from "./restconf/yang-patch.js";
 export type { YangPatchEdit, YangPatchOptions, YangPatchRequest, YangPatchOperation, YangPatchWhere, YangPatchStatus, YangPatchStatusEdit, YangPatchStatusError } from "./restconf/yang-patch.js";

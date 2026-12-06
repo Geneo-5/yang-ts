@@ -581,6 +581,28 @@ const stop = watchYangLibrary(client, {
 // Arrêter avec la fonction renvoyée ou via un AbortController
 ```
 
+Optionnellement, `trigger` active un déclencheur de notification : le client
+s'abonne au flux NETCONF via `createRestconfNotificationStream` et relance
+immédiatement la lecture de l'identifiant dès qu'une notification de librairie
+arrive, au lieu d'attendre le prochain intervalle. Le déclencheur prend ses
+précédents propres — `baseUrl` (origine du serveur), `restconfRoot?`,
+`fetchImpl?`, `createEventSource?`, `encoding?` et `notifications?` (noms nus,
+défaut : `yang-library-change` et `yang-library-update`) — car l'origine n'est
+pas exposée par le client. La charge utile n'est jamais fiée : chaque
+notification correspondante relance une lecture fraîche et la comparaison
+habituelle ; une découverte en échec dégrade silencieusement vers le polling ;
+`trigger: false` désactive explicitement le déclencheur.
+
+```ts
+import { watchYangLibrary } from "yang-browser-engine";
+
+const stop = watchYangLibrary(client, {
+  initialId: embeddedContentId,
+  onChange: ({ previous, current }) => recompile(current),
+  trigger: { baseUrl: "https://host" },
+});
+```
+
 ### 9.2 Auditer les révisions (schéma embarqué vs serveur)
 
 Avant de faire confiance à un schéma précompilé invoqué côté navigateur,

@@ -11046,14 +11046,21 @@ var YangEngine = (() => {
     let baseline = options.initialId;
     let stopped = false;
     let timer;
+    let polling = false;
+    let pendingTrigger = false;
+    let stream;
+    let triggerAbort;
     const stop = () => {
       stopped = true;
       if (timer !== void 0) clearTimeout(timer);
+      triggerAbort?.abort();
+      stream?.close();
       options.signal?.removeEventListener("abort", stop);
     };
     options.signal?.addEventListener("abort", stop, { once: true });
-    const tick = async () => {
-      if (stopped) return;
+    const poll = async () => {
+      if (polling || stopped) return;
+      polling = true;
       try {
         const { id, flavour } = await readYangLibraryId(client, { ...options.libraryResource !== void 0 ? { libraryResource: options.libraryResource } : {}, ...options.restconfRoot !== void 0 ? { restconfRoot: options.restconfRoot } : {} });
         if (baseline === void 0) {
@@ -11065,11 +11072,63 @@ var YangEngine = (() => {
         }
       } catch (error) {
         options.onError?.(error);
+      } finally {
+        polling = false;
+        if (pendingTrigger && !stopped) {
+          pendingTrigger = false;
+          void poll();
+        }
       }
+    };
+    const tick = async () => {
+      if (stopped) return;
+      await poll();
       if (!stopped) timer = setTimeout(() => {
         void tick();
       }, interval);
     };
+    const triggerPoll = () => {
+      if (stopped) return;
+      if (polling) {
+        pendingTrigger = true;
+        return;
+      }
+      void poll();
+    };
+    if (options.trigger !== void 0 && options.trigger !== false) {
+      const trigger = options.trigger;
+      const names = new Set(trigger.notifications ?? ["yang-library-change", "yang-library-update"]);
+      triggerAbort = new AbortController();
+      try {
+        stream = createRestconfNotificationStream({
+          baseUrl: trigger.baseUrl,
+          ...trigger.restconfRoot !== void 0 ? { restconfRoot: trigger.restconfRoot } : {},
+          ...trigger.fetchImpl !== void 0 ? { fetchImpl: trigger.fetchImpl } : {},
+          ...trigger.createEventSource !== void 0 ? { createEventSource: trigger.createEventSource } : {},
+          ...trigger.encoding !== void 0 ? { encoding: trigger.encoding } : {},
+          signal: triggerAbort.signal,
+          onNotification: ({ data }) => {
+            let parsed;
+            try {
+              parsed = parseRestconfNotification(data);
+            } catch {
+              return;
+            }
+            const bare = parsed.notification.split(":").pop();
+            if (bare === void 0 || !names.has(bare)) return;
+            triggerPoll();
+          }
+        });
+        void stream.ready.catch(() => {
+          stream?.close();
+          stream = void 0;
+        });
+      } catch {
+        stream?.close();
+        stream = void 0;
+        triggerAbort.abort();
+      }
+    }
     void tick();
     return stop;
   }

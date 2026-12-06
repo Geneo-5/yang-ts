@@ -9,6 +9,7 @@
  */
 import type { RestconfClient } from "./client.js";
 import { RFC8525_LIBRARY_REVISION } from "./library-loader.js";
+import { createRestconfNotificationStream, parseRestconfNotification, type RestconfNotificationStream } from "./notifications.js";
 
 export type LibraryFlavour = "yang-library" | "modules-state";
 
@@ -98,6 +99,30 @@ export interface WatchYangLibraryOptions {
   onError?: (error: unknown) => void;
   /** Abort to stop polling. */
   signal?: AbortSignal;
+  /** Notification trigger; absent or `false` keeps plain polling, an object opts in. */
+  trigger?: WatchYangLibraryTrigger | false;
+}
+
+/**
+ * Opt-in notification trigger: subscribe through `createRestconfNotificationStream`
+ * to the NETCONF stream and re-read the id at once when a library notification
+ * arrives. The payload is never trusted — every matching notification triggers a
+ * fresh read and the usual compare runs. Discovery failure degrades to plain
+ * polling silently; `false` disables the trigger explicitly.
+ */
+export interface WatchYangLibraryTrigger {
+  /** Origin of the server, e.g. `https://host`. */
+  baseUrl: string;
+  /** RESTCONF root appended to the origin for discovery; default `/restconf`. */
+  restconfRoot?: string;
+  /** Fetch implementation used for stream discovery; falls back to `globalThis.fetch` at call time. */
+  fetchImpl?: typeof fetch;
+  /** EventSource factory; defaults to the browser global when present. */
+  createEventSource?: (url: string) => EventSource;
+  /** Requested encoding of the stream access entry; default `json`. */
+  encoding?: "xml" | "json";
+  /** Bare notification names to react to; default both library notifications. */
+  notifications?: readonly string[];
 }
 
 /** Start polling; returns a stop function (also bound to `signal`). */
@@ -106,16 +131,24 @@ export function watchYangLibrary(client: RestconfClient, options: WatchYangLibra
   let baseline = options.initialId;
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let polling = false;
+  let pendingTrigger = false;
+
+  let stream: RestconfNotificationStream | undefined;
+  let triggerAbort: AbortController | undefined;
 
   const stop = (): void => {
     stopped = true;
     if (timer !== undefined) clearTimeout(timer);
+    triggerAbort?.abort();
+    stream?.close();
     options.signal?.removeEventListener("abort", stop);
   };
   options.signal?.addEventListener("abort", stop, { once: true });
 
-  const tick = async (): Promise<void> => {
-    if (stopped) return;
+  const poll = async (): Promise<void> => {
+    if (polling || stopped) return;
+    polling = true;
     try {
       const { id, flavour } = await readYangLibraryId(client, { ...(options.libraryResource !== undefined ? { libraryResource: options.libraryResource } : {}), ...(options.restconfRoot !== undefined ? { restconfRoot: options.restconfRoot } : {}) });
       if (baseline === undefined) {
@@ -127,9 +160,66 @@ export function watchYangLibrary(client: RestconfClient, options: WatchYangLibra
       }
     } catch (error) {
       options.onError?.(error);
+    } finally {
+      polling = false;
+      if (pendingTrigger && !stopped) {
+        pendingTrigger = false;
+        void poll();
+      }
     }
+  };
+
+  const tick = async (): Promise<void> => {
+    if (stopped) return;
+    await poll();
     if (!stopped) timer = setTimeout(() => { void tick(); }, interval);
   };
+
+  const triggerPoll = (): void => {
+    if (stopped) return;
+    if (polling) {
+      pendingTrigger = true;
+      return;
+    }
+    void poll();
+  };
+
+  if (options.trigger !== undefined && options.trigger !== false) {
+    const trigger = options.trigger;
+    const names = new Set(trigger.notifications ?? ["yang-library-change", "yang-library-update"]);
+    triggerAbort = new AbortController();
+    try {
+      stream = createRestconfNotificationStream({
+        baseUrl: trigger.baseUrl,
+        ...(trigger.restconfRoot !== undefined ? { restconfRoot: trigger.restconfRoot } : {}),
+        ...(trigger.fetchImpl !== undefined ? { fetchImpl: trigger.fetchImpl } : {}),
+        ...(trigger.createEventSource !== undefined ? { createEventSource: trigger.createEventSource } : {}),
+        ...(trigger.encoding !== undefined ? { encoding: trigger.encoding } : {}),
+        signal: triggerAbort.signal,
+        onNotification: ({ data }) => {
+          let parsed;
+          try {
+            parsed = parseRestconfNotification(data);
+          } catch {
+            return;
+          }
+          const bare = parsed.notification.split(":").pop();
+          if (bare === undefined || !names.has(bare)) return;
+          triggerPoll();
+        },
+      });
+      void stream.ready.catch(() => {
+        // Discovery/subscription failure: stay on plain polling, never crash.
+        stream?.close();
+        stream = undefined;
+      });
+    } catch {
+      // Synchronous factory failure (e.g. an invalid query): stay on polling.
+      stream?.close();
+      stream = undefined;
+      triggerAbort.abort();
+    }
+  }
 
   void tick();
   return stop;
