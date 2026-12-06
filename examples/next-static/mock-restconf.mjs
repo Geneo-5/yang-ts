@@ -18,6 +18,9 @@ export function createMockRestconfServer({
   data = { "oven:oven": { "turned-on": false, temperature: 0 } },
   modules = { oven: readFileSync(new URL("../oven.yang", import.meta.url), "utf8") },
   cors = true,
+  // Opt-in YANG action invocations: POST {+restconf}/data/<parentKey>/<name>
+  // responds 200 with the <module>:output wrapper (or 204 when no output).
+  actions = [],
 } = {}) {
   const resources = new Map(Object.entries(data).map(([path, value]) => [path, structuredClone(value)]));
   let revision = 1;
@@ -57,6 +60,14 @@ export function createMockRestconfServer({
     }
     if (url.pathname.startsWith("/restconf/operations/") && request.method === "POST") {
       return send(200, { output: {} }, { ETag: `"${revision}"` });
+    }
+    if (request.method === "POST") {
+      const key = decodeURIComponent(url.pathname.replace(/^\/restconf\/data\/?/, ""));
+      const action = actions.find(item => key === `${item.parentKey}/${item.name}`);
+      if (action) {
+        if (action.output === undefined) return send(204);
+        return send(200, { [`${action.module}:output`]: structuredClone(action.output) }, { ETag: `"${revision}"` });
+      }
     }
 
     // RFC 8527: NMDA datastore resources live under /restconf/ds/<datastore>/;

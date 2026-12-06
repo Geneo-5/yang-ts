@@ -3910,6 +3910,7 @@ var YangEngine = (() => {
     createConstraintEvaluator: () => createConstraintEvaluator,
     createFormModel: () => createFormModel,
     createMountedSchemaCache: () => createMountedSchemaCache,
+    createRestconfActionRequest: () => createRestconfActionRequest,
     createRestconfAddRequest: () => createRestconfAddRequest,
     createRestconfClient: () => createRestconfClient,
     createRestconfDatastoreRequest: () => createRestconfDatastoreRequest,
@@ -5812,6 +5813,7 @@ var YangEngine = (() => {
         path: operationPath,
         source: statement,
         schemaPath: [...parentSchemaPath, { module: module.argument, name: statement.argument ?? "" }],
+        parentSchemaPath: [...parentSchemaPath],
         ...operationMetadata ? { metadata: operationMetadata } : {},
         data,
         input: compileScope(childOf(statement, "input"), "input"),
@@ -6221,6 +6223,14 @@ var YangEngine = (() => {
       module: stringOf(raw.module, `${where}.module`),
       path: stringOf(raw.path, `${where}.path`),
       schemaPath: raw.schemaPath.map((segment, index) => {
+        const step = asPlainObject(segment, `${where}.schemaPath[${index}]`);
+        return {
+          module: stringOf(step.module, `${where}.schemaPath[${index}].module`),
+          name: stringOf(step.name, `${where}.schemaPath[${index}].name`)
+        };
+      }),
+      // By construction parentSchemaPath is schemaPath minus the operation itself; derive it so older payloads revive too.
+      parentSchemaPath: raw.schemaPath.slice(0, -1).map((segment, index) => {
         const step = asPlainObject(segment, `${where}.schemaPath[${index}]`);
         return {
           module: stringOf(step.module, `${where}.schemaPath[${index}].module`),
@@ -8352,6 +8362,7 @@ var YangEngine = (() => {
         kind: operation.kind,
         name: operation.name,
         module: operation.module,
+        parentPath: operation.parentSchemaPath,
         label: operation.name,
         ...description ? { help: description } : {},
         hasInput: childrenOf(operation.source, "input").length > 0,
@@ -8954,7 +8965,8 @@ var YangEngine = (() => {
     return body;
   }
   function formInputToRestconfBody(operation, values) {
-    return buildBody(operation.inputFields, values, `/${operation.name}/input/`);
+    const prefix = `/${[...operation.parentPath.map((part) => part.name), operation.name].join("/")}/input/`;
+    return buildBody(operation.inputFields, values, prefix);
   }
   function formPathToYangPathSegments(path, module, options = {}) {
     const steps = stepsOf(path);
@@ -9726,7 +9738,31 @@ var YangEngine = (() => {
     if (!response || typeof response !== "object" || Array.isArray(response)) return void 0;
     return response[`${module}:${name2}`];
   }
+  function createRestconfActionRequest(operation, parentPath, input, restconfRoot = "/restconf", query) {
+    if (operation.kind !== "action") throw new Error(`Action builder received '${operation.kind}' operation '${operation.module}:${operation.name}'; use createRestconfRpcRequest for RPCs`);
+    if (parentPath.length !== operation.parentPath.length) {
+      throw new Error(`Action '${operation.module}:${operation.name}' lives under ${operation.parentPath.map((part) => part.name).join("/") || "<module root>"}; parent path has ${parentPath.length} segment(s), expected ${operation.parentPath.length}`);
+    }
+    for (let index = 0; index < parentPath.length; index++) {
+      const segment = parentPath[index];
+      const ancestor = operation.parentPath[index];
+      if (segment.module !== ancestor.module || segment.name !== ancestor.name) {
+        throw new Error(`Action '${operation.module}:${operation.name}' lives under ${operation.parentPath.map((part) => part.name).join("/")}; parent segment ${index} is '${segment.module}:${segment.name}'`);
+      }
+    }
+    if (!operation.hasInput && input !== void 0) throw new Error(`Action '${operation.name}' has no input statement`);
+    const body = operation.hasInput && input !== void 0 ? { [`${operation.module}:input`]: input } : void 0;
+    return {
+      method: "POST",
+      path: withQuery(`${nodeToRestconfDataPath(parentPath, restconfRoot)}/${operation.name}`, query),
+      headers: { "Content-Type": "application/yang-data+json", Accept: "application/yang-data+json" },
+      ...body ? { body } : {}
+    };
+  }
   function createRestconfRpcRequest(operation, input, restconfRoot = "/restconf", query) {
+    if (operation.kind === "action") {
+      throw new Error(`Action '${operation.module}:${operation.name}' must be invoked via createRestconfActionRequest (RFC 8040 \xA73.6), not the /operations subtree`);
+    }
     if (!operation.hasInput && input !== void 0) throw new Error(`RPC '${operation.name}' has no input statement`);
     const body = operation.hasInput && input !== void 0 ? { [`${operation.module}:input`]: input } : void 0;
     return {

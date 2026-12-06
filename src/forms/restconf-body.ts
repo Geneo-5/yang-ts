@@ -160,11 +160,13 @@ export function formValuesToRestconfBody(model: FormModel, values: FormValues): 
 }
 
 /**
- * Build the RFC 7951 input object for one RPC operation (without the
- * `module:input` wrapper — `createRestconfRpcRequest` adds it).
+ * Build the RFC 7951 input object for one RPC/action operation (without the
+ * `module:input` wrapper — `createRestconfRpcRequest` / `createRestconfActionRequest` add it).
+ * The prefix follows the operation's full schema path, so nested actions work too.
  */
 export function formInputToRestconfBody(operation: FormRpcOperation, values: FormValues): Record<string, unknown> {
-  return buildBody(operation.inputFields, values, `/${operation.name}/input/`);
+  const prefix = `/${[...operation.parentPath.map(part => part.name), operation.name].join("/")}/input/`;
+  return buildBody(operation.inputFields, values, prefix);
 }
 
 /** Options for `formPathToYangPathSegments`. */

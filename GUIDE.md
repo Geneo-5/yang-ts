@@ -802,6 +802,25 @@ const restconfPath = nodeToRestconfDataPath(path);  // /restconf/data/…, ident
 nodeToRestconfDataPath(path) === createRestconfGetRequest(path).path;
 ```
 
+Les `action` d'un module sont invoquées sur la ressource de données qui les
+contient (RFC 8040 §3.6) : `createRestconfActionRequest` produit la requête
+POST vers `{+restconf}/data/<chemin parent>/<action>` — clés de liste comprises —
+avec l'entrée enveloppée dans le module de l'action. Le chemin parent doit
+correspondre structurellement aux ancêtres déclarés de l'action (les clés sont
+fournies par instance) ; `createRestconfRpcRequest` refuse toute action.
+
+```ts
+import { createRestconfActionRequest } from "yang-browser-engine";
+
+const rewind = model.operations.find((operation) => operation.name === "rewind")!;
+// rewind vit sous /player/track — le chemin parent porte les clés de l'instance
+const actionRequest = createRestconfActionRequest(rewind, [
+  { module: "acme-player", name: "player" },
+  { module: "acme-player", name: "track", keys: [{ name: "title", value: "midnight" }] },
+], { seconds: 5 });
+// POST /restconf/data/acme-player:player/track=midnight/rewind  body { "acme-player:input": { seconds: 5 } }
+```
+
 ### 9.5 Le client RESTCONF (exécution des requêtes)
 
 Les constructeurs produisent les requêtes ; `createRestconfClient` les

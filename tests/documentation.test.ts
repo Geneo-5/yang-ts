@@ -19,7 +19,7 @@ const DOCUMENTED_APIS = [
   "nodeToRestconfDataPath", "nodeToRestconfDatastorePath", "nodeToXPath",
   "createRestconfGetRequest", "createRestconfDatastoreRequest", "createRestconfNmdaProbeRequest",
   "createRestconfSetRequest", "createRestconfAddRequest", "createRestconfUpdateRequest",
-  "createRestconfDeleteRequest", "createRestconfRpcRequest",
+  "createRestconfDeleteRequest", "createRestconfRpcRequest", "createRestconfActionRequest",
   "readRestconfData", "readRestconfRpcOutput",
 ];
 

@@ -98,6 +98,7 @@ export {
   createRestconfUpdateRequest,
   createRestconfDeleteRequest,
   createRestconfRpcRequest,
+  createRestconfActionRequest,
   readRestconfData,
   readRestconfRpcOutput,
 } from "./restconf/paths.js";

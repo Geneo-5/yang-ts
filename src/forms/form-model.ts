@@ -111,6 +111,8 @@ export interface FormRpcOperation {
   kind: "rpc" | "action";
   name: string;
   module: string;
+  /** Data-node ancestors of an action (empty for RPCs): module + name, no keys — fill keys per instance at invocation. */
+  parentPath: readonly { module: string; name: string }[];
   label: string;
   help?: string;
   hasInput: boolean;
@@ -417,7 +419,7 @@ export function createFormModel(input: CompiledYangSchema | YangModule, options:
     fields.push(...inputFields, ...outputFields);
     const description = childOf(operation.source, "description")?.argument;
     return {
-      kind: operation.kind, name: operation.name, module: operation.module, label: operation.name,
+      kind: operation.kind, name: operation.name, module: operation.module, parentPath: operation.parentSchemaPath, label: operation.name,
       ...(description ? { help: description } : {}),
       hasInput: childrenOf(operation.source, "input").length > 0,
       hasOutput: childrenOf(operation.source, "output").length > 0,

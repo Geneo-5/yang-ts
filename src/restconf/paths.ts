@@ -248,6 +248,41 @@ export function readRestconfData(response: unknown, module: string, name: string
   return (response as Record<string, unknown>)[`${module}:${name}`];
 }
 
+/**
+ * Prepare an RFC 8040 JSON request that invokes a YANG action by POSTing to the
+ * data resource that holds it (§3.6): `{+restconf}/data/<parent path>/<action>`,
+ * list keys included. The input wrapper follows the action's own module.
+ * The parent path must structurally match the action's schema ancestors; list
+ * keys are caller-supplied per instance.
+ */
+export function createRestconfActionRequest(
+  operation: FormRpcOperation,
+  parentPath: readonly YangPathSegment[],
+  input?: Record<string, unknown>,
+  restconfRoot = "/restconf",
+  query?: RestconfQueryParameters,
+): RestconfRpcRequest {
+  if (operation.kind !== "action") throw new Error(`Action builder received '${operation.kind}' operation '${operation.module}:${operation.name}'; use createRestconfRpcRequest for RPCs`);
+  if (parentPath.length !== operation.parentPath.length) {
+    throw new Error(`Action '${operation.module}:${operation.name}' lives under ${operation.parentPath.map(part => part.name).join("/") || "<module root>"}; parent path has ${parentPath.length} segment(s), expected ${operation.parentPath.length}`);
+  }
+  for (let index = 0; index < parentPath.length; index++) {
+    const segment = parentPath[index]!;
+    const ancestor = operation.parentPath[index]!;
+    if (segment.module !== ancestor.module || segment.name !== ancestor.name) {
+      throw new Error(`Action '${operation.module}:${operation.name}' lives under ${operation.parentPath.map(part => part.name).join("/")}; parent segment ${index} is '${segment.module}:${segment.name}'`);
+    }
+  }
+  if (!operation.hasInput && input !== undefined) throw new Error(`Action '${operation.name}' has no input statement`);
+  const body = operation.hasInput && input !== undefined ? { [`${operation.module}:input`]: input } : undefined;
+  return {
+    method: "POST",
+    path: withQuery(`${nodeToRestconfDataPath(parentPath, restconfRoot)}/${operation.name}`, query),
+    headers: { "Content-Type": "application/yang-data+json", Accept: "application/yang-data+json" },
+    ...(body ? { body } : {}),
+  };
+}
+
 /** Prepare an RFC 8040 JSON RPC request body; it does not send the request. */
 export function createRestconfRpcRequest(
   operation: FormRpcOperation,
@@ -255,6 +290,9 @@ export function createRestconfRpcRequest(
   restconfRoot = "/restconf",
   query?: RestconfQueryParameters,
 ): RestconfRpcRequest {
+  if (operation.kind === "action") {
+    throw new Error(`Action '${operation.module}:${operation.name}' must be invoked via createRestconfActionRequest (RFC 8040 §3.6), not the /operations subtree`);
+  }
   if (!operation.hasInput && input !== undefined) throw new Error(`RPC '${operation.name}' has no input statement`);
   const body = operation.hasInput && input !== undefined ? { [`${operation.module}:input`]: input } : undefined;
   return {

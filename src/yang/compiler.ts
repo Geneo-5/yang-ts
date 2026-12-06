@@ -103,6 +103,8 @@ export interface CompiledOperation {
   /** Schema path to an RPC/action/notification; actions include their data-node ancestors. */
   path: string;
   schemaPath: readonly { module: string; name: string }[];
+  /** Data-node ancestors of an action (RPC/notification have none) — the schema path without the operation itself. */
+  parentSchemaPath: readonly { module: string; name: string }[];
   source: YangStatement;
   /** RFC 7952: metadata substatements keyed by substatement keyword (source-linked). */
   metadata?: Record<string, YangStatement[]>;
@@ -1041,6 +1043,7 @@ export function compileYangModules(moduleSet: YangModuleSet, options: YangCompil
     operations.push({
       kind: statement.keyword, name: statement.argument ?? "", module: module.argument, path: operationPath, source: statement,
       schemaPath: [...parentSchemaPath, { module: module.argument, name: statement.argument ?? "" }],
+      parentSchemaPath: [...parentSchemaPath],
       ...(operationMetadata ? { metadata: operationMetadata } : {}),
       data,
       input: compileScope(childOf(statement, "input"), "input"), output: compileScope(childOf(statement, "output"), "output"),

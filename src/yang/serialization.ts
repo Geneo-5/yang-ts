@@ -271,6 +271,14 @@ function revOperation(value: unknown, where: string): CompiledOperation {
         name: stringOf(step.name, `${where}.schemaPath[${index}].name`),
       };
     }),
+    // By construction parentSchemaPath is schemaPath minus the operation itself; derive it so older payloads revive too.
+    parentSchemaPath: (raw.schemaPath as unknown[]).slice(0, -1).map((segment, index) => {
+      const step = asPlainObject(segment, `${where}.schemaPath[${index}]`);
+      return {
+        module: stringOf(step.module, `${where}.schemaPath[${index}].module`),
+        name: stringOf(step.name, `${where}.schemaPath[${index}].name`),
+      };
+    }),
     source: revStatement(raw.source, `${where}.source`),
     ...(raw.metadata !== undefined ? { metadata: metadataOf(raw.metadata, `${where}.metadata`) } : {}),
     data: revNodeArray(raw.data, `${where}.data`),
