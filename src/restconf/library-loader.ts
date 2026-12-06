@@ -206,6 +206,13 @@ export interface RestconfLoaderOptions {
    * detection failures throw.
    */
   libraryResource?: string;
+  /**
+   * Host-owned schema source, consulted after the server-advertised
+   * `location`/`schema` and before the `yang?module=` probe. Return the YANG
+   * text, or `undefined` to fall through. A throw surfaces as a module-set
+   * diagnostic, never a crash. The host owns authentication and caching.
+   */
+  schemaSource?: (module: { name: string; revision?: string; namespace?: string }) => Promise<string | undefined> | string | undefined;
   /** Schema source template used when an entry carries no `location` URL. */
   schemaUrlTemplate?: (module: { name: string; revision?: string; namespace?: string }) => string;
   /** Supply the library payload directly, e.g. pre-fetched or embedded. */
@@ -320,15 +327,21 @@ export function createRestconfModuleLoader(options: RestconfLoaderOptions): Yang
     return entriesPromise;
   };
 
-  const sourceText = async (module: YangLibraryModuleEntry): Promise<YangDocument | undefined> => {
-    const locations = module.location === undefined ? [] : Array.isArray(module.location) ? module.location : [module.location];
-    const url = locations[0]
-      ?? module.schema
-      ?? options.schemaUrlTemplate?.({ name: module.name, ...(module.revision ? { revision: module.revision } : {}), ...(module.namespace ? { namespace: module.namespace } : {}) })
-      ?? joinUrl(deprecated ? options.baseUrl.replace(/\/+$/, "") : origin, `yang?module=${encodeURIComponent(module.name)}${module.revision ? `&revision=${encodeURIComponent(module.revision)}` : ""}`);
+  const fetchSource = async (url: string): Promise<YangDocument> => {
     const response = await fetchImpl(url, { headers: { accept: "application/yang" }, ...(options.signal ? { signal: options.signal } : {}) });
     if (!response.ok) throw new Error(`Schema request failed: ${response.status} for ${url}`);
     return response.text();
+  };
+
+  const sourceText = async (module: YangLibraryModuleEntry): Promise<YangDocument | undefined> => {
+    const locations = module.location === undefined ? [] : Array.isArray(module.location) ? module.location : [module.location];
+    const advertised = locations[0] ?? module.schema;
+    if (advertised) return fetchSource(advertised);
+    const callbackText = await options.schemaSource?.({ name: module.name, ...(module.revision ? { revision: module.revision } : {}), ...(module.namespace ? { namespace: module.namespace } : {}) });
+    if (callbackText !== undefined) return callbackText;
+    const template = options.schemaUrlTemplate?.({ name: module.name, ...(module.revision ? { revision: module.revision } : {}), ...(module.namespace ? { namespace: module.namespace } : {}) });
+    if (template) return fetchSource(template);
+    return fetchSource(joinUrl(deprecated ? options.baseUrl.replace(/\/+$/, "") : origin, `yang?module=${encodeURIComponent(module.name)}${module.revision ? `&revision=${encodeURIComponent(module.revision)}` : ""}`));
   };
 
   const find = async (kind: "module" | "submodule", name: string, revision?: string): Promise<YangLibraryModuleEntry | undefined> => {

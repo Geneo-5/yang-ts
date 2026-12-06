@@ -9188,12 +9188,20 @@ var YangEngine = (() => {
       })());
       return entriesPromise;
     };
-    const sourceText = async (module) => {
-      const locations = module.location === void 0 ? [] : Array.isArray(module.location) ? module.location : [module.location];
-      const url = locations[0] ?? module.schema ?? options.schemaUrlTemplate?.({ name: module.name, ...module.revision ? { revision: module.revision } : {}, ...module.namespace ? { namespace: module.namespace } : {} }) ?? joinUrl(deprecated ? options.baseUrl.replace(/\/+$/, "") : origin, `yang?module=${encodeURIComponent(module.name)}${module.revision ? `&revision=${encodeURIComponent(module.revision)}` : ""}`);
+    const fetchSource = async (url) => {
       const response = await fetchImpl(url, { headers: { accept: "application/yang" }, ...options.signal ? { signal: options.signal } : {} });
       if (!response.ok) throw new Error(`Schema request failed: ${response.status} for ${url}`);
       return response.text();
+    };
+    const sourceText = async (module) => {
+      const locations = module.location === void 0 ? [] : Array.isArray(module.location) ? module.location : [module.location];
+      const advertised = locations[0] ?? module.schema;
+      if (advertised) return fetchSource(advertised);
+      const callbackText = await options.schemaSource?.({ name: module.name, ...module.revision ? { revision: module.revision } : {}, ...module.namespace ? { namespace: module.namespace } : {} });
+      if (callbackText !== void 0) return callbackText;
+      const template = options.schemaUrlTemplate?.({ name: module.name, ...module.revision ? { revision: module.revision } : {}, ...module.namespace ? { namespace: module.namespace } : {} });
+      if (template) return fetchSource(template);
+      return fetchSource(joinUrl(deprecated ? options.baseUrl.replace(/\/+$/, "") : origin, `yang?module=${encodeURIComponent(module.name)}${module.revision ? `&revision=${encodeURIComponent(module.revision)}` : ""}`));
     };
     const find = async (kind, name2, revision) => {
       const pool = await inventory();
