@@ -3947,6 +3947,7 @@ var YangEngine = (() => {
     readRestconfData: () => readRestconfData,
     readRestconfRpcOutput: () => readRestconfRpcOutput,
     readSchemaMounts: () => readSchemaMounts,
+    readYangLibraryId: () => readYangLibraryId,
     readYangPatchStatus: () => readYangPatchStatus,
     resolveModuleSet: () => resolveModuleSet,
     restconfErrorToFieldPath: () => restconfErrorToFieldPath,
@@ -3954,6 +3955,7 @@ var YangEngine = (() => {
     serializeCompiledSchema: () => serializeCompiledSchema,
     validateDataTree: () => validateDataTree,
     validateFormValue: () => validateFormValue,
+    watchYangLibrary: () => watchYangLibrary,
     withListEntry: () => withListEntry,
     yangJsonToDocument: () => yangJsonToDocument,
     yangLibraryInventory: () => yangLibraryInventory
@@ -10718,6 +10720,93 @@ var YangEngine = (() => {
       throw new Error("host-meta restconf link resolves to the origin root; the request builders cannot address it");
     }
     return path;
+  }
+
+  // src/restconf/library-watch.ts
+  var JSON_HEADERS = { Accept: "application/yang-data+json" };
+  function pathRoot2(root) {
+    return `/${root.replace(/^\/+|\/+$/g, "")}`;
+  }
+  function leafText2(payload, keys) {
+    if (payload === void 0 || payload === null || typeof payload !== "object" || Array.isArray(payload)) return void 0;
+    const record = payload;
+    for (const key of keys) {
+      const raw = record[key];
+      const value = Array.isArray(raw) ? raw[0] : raw;
+      if (typeof value === "string" && value) return value;
+    }
+    return void 0;
+  }
+  async function getLeaf(client, path, keys, leafName) {
+    const response = await client.send({ method: "GET", path, headers: JSON_HEADERS });
+    const id = leafText2(await response.json(), keys);
+    if (!id) throw new Error(`YANG Library leaf '${leafName}' missing in ${path}`);
+    return id;
+  }
+  async function readYangLibraryId(client, options = {}) {
+    const root = pathRoot2(options.restconfRoot ?? "/restconf");
+    let flavour;
+    if (options.libraryResource === void 0 || options.libraryResource === "auto") {
+      const versionPath = `${root}/yang-library-version`;
+      let version;
+      let wasNotFound = false;
+      try {
+        const response = await client.send({ method: "GET", path: versionPath, headers: JSON_HEADERS });
+        version = leafText2(await response.json(), ["ietf-restconf:yang-library-version", "yang-library-version"]);
+      } catch (error) {
+        if (error?.status !== 404) throw error;
+        wasNotFound = true;
+        version = void 0;
+      }
+      if (version === void 0 && !wasNotFound) {
+        throw new Error(`YANG Library flavour detection failed: yang-library-version leaf missing in ${versionPath}`);
+      }
+      flavour = version !== void 0 && version >= RFC8525_LIBRARY_REVISION ? "yang-library" : "modules-state";
+    } else if (options.libraryResource === "ietf-yang-library:yang-library") {
+      flavour = "yang-library";
+    } else if (options.libraryResource === "ietf-yang-library:modules-state") {
+      flavour = "modules-state";
+    } else {
+      throw new Error(`Unsupported libraryResource '${options.libraryResource}' (expected 'auto', 'ietf-yang-library:yang-library' or 'ietf-yang-library:modules-state')`);
+    }
+    if (flavour === "yang-library") {
+      const id2 = await getLeaf(client, `${root}/data/ietf-yang-library:yang-library/content-id`, ["ietf-yang-library:content-id", "content-id"], "content-id");
+      return { id: id2, flavour };
+    }
+    const id = await getLeaf(client, `${root}/data/ietf-yang-library:modules-state/module-set-id`, ["ietf-yang-library:module-set-id", "module-set-id"], "module-set-id");
+    return { id, flavour };
+  }
+  function watchYangLibrary(client, options) {
+    const interval = Math.max(1e3, options.intervalMs ?? 6e4);
+    let baseline = options.initialId;
+    let stopped = false;
+    let timer;
+    const stop = () => {
+      stopped = true;
+      if (timer !== void 0) clearTimeout(timer);
+      options.signal?.removeEventListener("abort", stop);
+    };
+    options.signal?.addEventListener("abort", stop, { once: true });
+    const tick = async () => {
+      if (stopped) return;
+      try {
+        const { id, flavour } = await readYangLibraryId(client, { ...options.libraryResource !== void 0 ? { libraryResource: options.libraryResource } : {}, ...options.restconfRoot !== void 0 ? { restconfRoot: options.restconfRoot } : {} });
+        if (baseline === void 0) {
+          baseline = id;
+        } else if (baseline !== id) {
+          const previous = baseline;
+          baseline = id;
+          options.onChange({ previous, current: id, flavour });
+        }
+      } catch (error) {
+        options.onError?.(error);
+      }
+      if (!stopped) timer = setTimeout(() => {
+        void tick();
+      }, interval);
+    };
+    void tick();
+    return stop;
   }
 
   // src/restconf/yang-patch.ts

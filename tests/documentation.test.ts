@@ -14,7 +14,7 @@ const DOCUMENTED_APIS = [
   "buildAccessibleTree", "createConstraintEvaluator", "validateDataTree", "evaluateCandidates",
   "createFormModel", "validateFormValue", "canonicalFormOf",
   "activeCaseFields", "activeRequiredValues", "listEntryFields", "listEntryValues", "withListEntry",
-  "yangJsonToDocument", "documentToYangJson", "YangJsonError", "restconfErrorToFieldPath", "conditionalHeaders", "discoverRestconfRoot", "createRestconfYangPatchRequest", "readYangPatchStatus",
+  "yangJsonToDocument", "documentToYangJson", "YangJsonError", "restconfErrorToFieldPath", "conditionalHeaders", "discoverRestconfRoot", "readYangLibraryId", "watchYangLibrary", "createRestconfYangPatchRequest", "readYangPatchStatus",
   "createRestconfModuleLoader", "findSchemaLibraryMismatches", "yangLibraryInventory", "compileInputsFromInventory",
   "nodeToRestconfDataPath", "nodeToRestconfDatastorePath", "nodeToXPath",
   "createRestconfGetRequest", "createRestconfDatastoreRequest", "createRestconfNmdaProbeRequest",
@@ -31,7 +31,7 @@ const NON_ENGINE_CALLS = new Set([
   "AbortController", "Interaction", "await", "new", "return", "if", "for", "while", "throw", "typeof", "import", "export",
   "try", "catch", "finally", "else", "switch", "case", "function", "async", "then",
   // chargers and helpers the guide defines itself in its snippets
-  "loadModule", "loadSubmodule", "send",
+  "loadModule", "loadSubmodule", "send", "recompile",
   // React — a peer dependency's API, not the engine's (§208)
   "createElement", "useEffect", "useState", "useMemo", "useRef", "useCallback",
 ]);

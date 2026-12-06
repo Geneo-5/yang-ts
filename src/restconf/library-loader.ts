@@ -247,7 +247,7 @@ function dataResource(resource: string): string {
 }
 
 /** Revision at which ietf-yang-library switched from RFC 7895 to RFC 8525. */
-const RFC8525_LIBRARY_REVISION = "2019-01-04";
+export const RFC8525_LIBRARY_REVISION = "2019-01-04";
 
 function leafText(payload: unknown, keys: readonly string[]): string | undefined {
   const object = asRecord(payload);

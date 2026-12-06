@@ -564,6 +564,21 @@ se termine encore par la racine (`https://host/restconf`) fonctionne jusqu'à la
 prochaine majeure avec une note de dépréciation unique ; la branche de repli
 `yang?module=` suit l'origine, pas la racine.
 
+### 9.1 bis Suivre les changements de schéma à l'exécution
+
+`readYangLibraryId(client, { libraryResource?, restconfRoot? })` lit l'identifiant du schéma servi — `content-id` (RFC 8525, `yang-library`) ou `module-set-id` (RFC 7895, `modules-state`) — et retourne `{ id, flavour }` ; `libraryResource: "auto"` (défaut) détecte le format via `yang-library-version` comme le chargeur. `watchYangLibrary(client, { intervalMs?, libraryResource?, restconfRoot?, initialId?, onChange, onError?, signal? })` interroge à intervalle (défaut 60 000 ms, plancher 1 000 ms) et appelle `onChange({ previous, current, flavour })` uniquement sur une différence ultérieure ; sans `initialId`, la première interrogation établit silencieusement la référence, avec `initialId` elle signale immédiatement une différence ; une interrogation en échec va dans `onError` sans être rapportée comme changement et conserve la référence. Renvoie une fonction d'arrêt, aussi liée à `signal` ; aucune interrogation ne chevauche une autre.
+
+```ts
+import { watchYangLibrary } from "yang-browser-engine";
+
+const stop = watchYangLibrary(client, {
+  initialId: embeddedContentId,
+  onChange: ({ previous, current }) => recompile(current),
+  onError: (error) => console.warn("poll failed", error),
+});
+// Arrêter avec la fonction renvoyée ou via un AbortController
+```
+
 ### 9.2 Auditer les révisions (schéma embarqué vs serveur)
 
 Avant de faire confiance à un schéma précompilé invoqué côté navigateur,

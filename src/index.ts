@@ -57,6 +57,7 @@ export {
   RestconfRequestError,
   RestconfNetworkError,
 } from "./restconf/client.js";
+export type { RestconfClient, RestconfClientResponse, RestconfSendOptions, RestconfHeaderSource, RestconfExecutableRequest, RestconfRetryOptions } from "./restconf/client.js";
 export {
   createRestconfNotificationStream,
 } from "./restconf/notifications.js";
@@ -113,6 +114,8 @@ export type { YangModule, YangStatement } from "./yang/ast.js";
 export type { FormField, FormControlKind, FormValidationStatus, FormRpcOperation } from "./forms/form-model.js";
 export { conditionalHeaders } from "./restconf/conditional.js";
 export { discoverRestconfRoot } from "./restconf/root-discovery.js";
+export { readYangLibraryId, watchYangLibrary } from "./restconf/library-watch.js";
+export type { LibraryFlavour, YangLibraryId, ReadYangLibraryIdOptions, WatchYangLibraryOptions } from "./restconf/library-watch.js";
 export type { DiscoverRestconfRootOptions } from "./restconf/root-discovery.js";
 export { createRestconfYangPatchRequest, readYangPatchStatus } from "./restconf/yang-patch.js";
 export type { YangPatchEdit, YangPatchOptions, YangPatchRequest, YangPatchOperation, YangPatchWhere, YangPatchStatus, YangPatchStatusEdit, YangPatchStatusError } from "./restconf/yang-patch.js";
