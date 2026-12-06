@@ -1196,6 +1196,23 @@ try {
 }
 ```
 
+### Établir une souscription (`establishRestconfSubscription`)
+
+`establishRestconfSubscription` envoie le RPC `establish-subscription` de RFC 8650 / RFC 8639 — POST sur `{root}/operations/ietf-subscribed-notifications:establish-subscription` — et lit l'`id` et le `uri` de la réponse HTTP 200 (jamais un 204 : le corps doit porter les deux). L'entrée est aplatie comme dans l'exemple A.1.1 de RFC 8650 : `stream` (obligatoire), puis au choix `stream-xpath-filter`, `stream-subtree-filter` ou `stream-filter-name` (les trois formes de filtre de RFC 8639 §2.4.2), `replay-start-time`, `stop-time` et `encoding`, tous à l'intérieur de `ietf-subscribed-notifications:input`. La sortie est tolérée nue (`{ id, uri }`) ou enveloppée dans `ietf-subscribed-notifications:output` ; si le serveur a revu le début de relecture, `replay-start-time-revision` est renvoyé en `replayStartTimeRevision`. Un `id` non numérique ou un `uri` manquant lève une erreur ; les erreurs RPC arrivent telles quelles via le client (voir les identités typées ci-dessus).
+
+```ts
+import { establishRestconfSubscription } from "yang-browser-engine";
+
+const subscription = await establishRestconfSubscription(client, {
+  stream: "NETCONF",
+  filter: { kind: "xpath", expression: "/example-module:foo/" },
+  replayStartTime: "2026-12-01T00:00:00Z",
+  stopTime: "2026-12-07T00:00:00Z",
+  encoding: "encode-json",
+});
+// subscription : { id, uri, replayStartTimeRevision? }
+```
+
 ## 10. Sécurité des sources non fiables
 
 Le moteur parse du YANG **venu du réseau**. Trois lignes de défense :

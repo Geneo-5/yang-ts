@@ -3932,6 +3932,7 @@ var YangEngine = (() => {
     discoverRestconfRoot: () => discoverRestconfRoot,
     discoverSubscribedNotificationStreams: () => discoverSubscribedNotificationStreams,
     documentToYangJson: () => documentToYangJson,
+    establishRestconfSubscription: () => establishRestconfSubscription,
     evaluateCandidates: () => evaluateCandidates,
     findSchemaLibraryMismatches: () => findSchemaLibraryMismatches,
     formInputToRestconfBody: () => formInputToRestconfBody,
@@ -11123,6 +11124,51 @@ var YangEngine = (() => {
       rows.push(out);
     }
     return rows;
+  }
+  function filterLeaves(filter) {
+    switch (filter.kind) {
+      case "xpath":
+        if (!filter.expression) throw new Error("establishRestconfSubscription: xpath filter expression must not be empty");
+        return { "stream-xpath-filter": filter.expression };
+      case "subtree":
+        if (filter.spec === void 0) throw new Error("establishRestconfSubscription: subtree filter spec must not be undefined");
+        return { "stream-subtree-filter": filter.spec };
+      case "reference":
+        if (!filter.name) throw new Error("establishRestconfSubscription: reference filter name must not be empty");
+        return { "stream-filter-name": filter.name };
+    }
+  }
+  function outputOf(payload) {
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) return void 0;
+    const record = payload;
+    for (const key of ["ietf-subscribed-notifications:output", "output"]) {
+      const wrapper = record[key];
+      if (wrapper && typeof wrapper === "object" && !Array.isArray(wrapper)) return wrapper;
+    }
+    return record;
+  }
+  async function establishRestconfSubscription(client, options) {
+    if (!options.stream) throw new Error("establishRestconfSubscription: stream must not be empty");
+    const input = { stream: options.stream };
+    if (options.filter) Object.assign(input, filterLeaves(options.filter));
+    if (options.replayStartTime) input["replay-start-time"] = options.replayStartTime;
+    if (options.stopTime) input["stop-time"] = options.stopTime;
+    if (options.encoding) input["encoding"] = options.encoding;
+    const root = (options.restconfRoot ?? "/restconf").replace(/^\/+|\/+$/g, "");
+    const response = await client.send({
+      method: "POST",
+      path: `${root ? `/${root}` : ""}/operations/ietf-subscribed-notifications:establish-subscription`,
+      headers: { "Content-Type": "application/yang-data+json", Accept: "application/yang-data+json" },
+      body: { "ietf-subscribed-notifications:input": input }
+    });
+    const output = outputOf(await response.json());
+    if (!output) throw new Error("establishRestconfSubscription: the RPC returned no readable output");
+    const id = output["id"];
+    if (typeof id !== "number" || !Number.isFinite(id)) throw new Error("establishRestconfSubscription: the RPC output carries no numeric id");
+    const uri = textOf2(output["uri"]);
+    if (!uri) throw new Error("establishRestconfSubscription: the RPC output carries no uri");
+    const revision = textOf2(output["replay-start-time-revision"]);
+    return revision ? { id, uri, replayStartTimeRevision: revision } : { id, uri };
   }
 
   // src/restconf/library-watch.ts

@@ -89,3 +89,93 @@ export async function discoverSubscribedNotificationStreams(
   }
   return rows;
 }
+
+/** Filter forms of RFC 8639 §2.4.2 (within-subscription or by reference). */
+export type EstablishSubscriptionFilter =
+  | { kind: "xpath"; expression: string }
+  | { kind: "subtree"; spec: unknown }
+  | { kind: "reference"; name: string };
+
+export interface EstablishSubscriptionOptions {
+  /** Event stream to subscribe against (leafref to `/sn:streams/sn:stream/sn:name`). */
+  stream: string;
+  /** Filter applied to the stream; absent = no filter. */
+  filter?: EstablishSubscriptionFilter;
+  /** Replay request: event records at or after this time (must be in the past). */
+  replayStartTime?: string;
+  /** Time after which notification messages must not be sent. */
+  stopTime?: string;
+  /** Requested encoding identityref (e.g. `encode-json`); absent = the RPC's own encoding. */
+  encoding?: string;
+  /** RESTCONF root appended to the client's origin; default `/restconf`. */
+  restconfRoot?: string;
+}
+
+export interface EstablishedSubscription {
+  /** Subscription identifier (subscription-id, uint32). */
+  id: number;
+  /** Location of the subscription on the publisher (inet:uri). */
+  uri: string;
+  /** Revised replay start time, when the publisher revised the requested one. */
+  replayStartTimeRevision?: string;
+}
+
+function filterLeaves(filter: EstablishSubscriptionFilter): Record<string, unknown> {
+  switch (filter.kind) {
+    case "xpath":
+      if (!filter.expression) throw new Error("establishRestconfSubscription: xpath filter expression must not be empty");
+      return { "stream-xpath-filter": filter.expression };
+    case "subtree":
+      if (filter.spec === undefined) throw new Error("establishRestconfSubscription: subtree filter spec must not be undefined");
+      return { "stream-subtree-filter": filter.spec };
+    case "reference":
+      if (!filter.name) throw new Error("establishRestconfSubscription: reference filter name must not be empty");
+      return { "stream-filter-name": filter.name };
+  }
+}
+
+function outputOf(payload: unknown): Record<string, unknown> | undefined {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return undefined;
+  const record = payload as Record<string, unknown>;
+  for (const key of ["ietf-subscribed-notifications:output", "output"]) {
+    const wrapper = record[key];
+    if (wrapper && typeof wrapper === "object" && !Array.isArray(wrapper)) return wrapper as Record<string, unknown>;
+  }
+  return record;
+}
+
+/**
+ * POST `{root}/operations/ietf-subscribed-notifications:establish-subscription`
+ * (RFC 8650 §3.4, RFC 8639 §2.4.2) and read back the subscription `id` and
+ * `uri` from the HTTP 200 output — never a 204. The input is flattened per
+ * RFC 8639 Figure 2 / RFC 8650 A.1.1 (`stream`, filter leaf, `replay-start-time`,
+ * `stop-time`, `encoding` inside `ietf-subscribed-notifications:input`). The
+ * output is tolerated bare (`{ id, uri }`, as in RFC 8650 A.1.1) or wrapped in
+ * `ietf-subscribed-notifications:output`. A missing `id` or `uri` throws.
+ */
+export async function establishRestconfSubscription(
+  client: { send(request: import("./client.js").RestconfExecutableRequest): Promise<{ status: number; json(): Promise<unknown> }> },
+  options: EstablishSubscriptionOptions,
+): Promise<EstablishedSubscription> {
+  if (!options.stream) throw new Error("establishRestconfSubscription: stream must not be empty");
+  const input: Record<string, unknown> = { stream: options.stream };
+  if (options.filter) Object.assign(input, filterLeaves(options.filter));
+  if (options.replayStartTime) input["replay-start-time"] = options.replayStartTime;
+  if (options.stopTime) input["stop-time"] = options.stopTime;
+  if (options.encoding) input["encoding"] = options.encoding;
+  const root = (options.restconfRoot ?? "/restconf").replace(/^\/+|\/+$/g, "");
+  const response = await client.send({
+    method: "POST",
+    path: `${root ? `/${root}` : ""}/operations/ietf-subscribed-notifications:establish-subscription`,
+    headers: { "Content-Type": "application/yang-data+json", Accept: "application/yang-data+json" },
+    body: { "ietf-subscribed-notifications:input": input },
+  });
+  const output = outputOf(await response.json());
+  if (!output) throw new Error("establishRestconfSubscription: the RPC returned no readable output");
+  const id = output["id"];
+  if (typeof id !== "number" || !Number.isFinite(id)) throw new Error("establishRestconfSubscription: the RPC output carries no numeric id");
+  const uri = textOf(output["uri"]);
+  if (!uri) throw new Error("establishRestconfSubscription: the RPC output carries no uri");
+  const revision = textOf(output["replay-start-time-revision"]);
+  return revision ? { id, uri, replayStartTimeRevision: revision } : { id, uri };
+}
