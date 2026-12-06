@@ -3932,6 +3932,7 @@ var YangEngine = (() => {
     nodeToRestconfDatastorePath: () => nodeToRestconfDatastorePath,
     nodeToXPath: () => nodeToXPath,
     parseYang: () => parseYang,
+    readMountedYangLibrary: () => readMountedYangLibrary,
     readRestconfData: () => readRestconfData,
     readRestconfRpcOutput: () => readRestconfRpcOutput,
     readSchemaMounts: () => readSchemaMounts,
@@ -9542,6 +9543,213 @@ var YangEngine = (() => {
     return found;
   }
 
+  // src/restconf/paths.ts
+  function xpathPrefix(context, targetModule) {
+    if (targetModule === context.argument) {
+      const prefix2 = childOf(context, "prefix")?.argument;
+      if (!prefix2) throw new Error(`Module '${context.argument}' has no prefix statement`);
+      return prefix2;
+    }
+    const imported = childrenOf(context, "import").find((item) => item.argument === targetModule);
+    const prefix = imported && childOf(imported, "prefix")?.argument;
+    if (!prefix) throw new Error(`Module '${targetModule}' is not imported into XPath context '${context.argument}'`);
+    return prefix;
+  }
+  function xpathString(value) {
+    if (!value.includes("'")) return `'${value}'`;
+    if (!value.includes('"')) return `"${value}"`;
+    const pieces = value.split("'");
+    const args = [];
+    pieces.forEach((piece, index) => {
+      args.push(`'${piece}'`);
+      if (index < pieces.length - 1) args.push(`"'"`);
+    });
+    return `concat(${args.join(",")})`;
+  }
+  function nodeToXPath(contextModule, path) {
+    if (path.length === 0) return "/";
+    return path.map((segment) => {
+      const prefix = xpathPrefix(contextModule, segment.module);
+      const name2 = `${prefix}:${segment.name}`;
+      let result = name2;
+      for (const key of segment.keys ?? []) {
+        result += `[${prefix}:${key.name}=${xpathString(String(key.value))}]`;
+      }
+      if (segment.leafListValue !== void 0) result += `[.=${xpathString(String(segment.leafListValue))}]`;
+      return result;
+    }).reduce((expression, segment) => `${expression}/${segment}`, "");
+  }
+  function pathRoot(root) {
+    return `/${root.replace(/^\/+|\/+$/g, "")}`;
+  }
+  function encodeKeyValue(value) {
+    return encodeURIComponent(String(value)).replace(/[!'()*]/g, (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`);
+  }
+  function nodeToRestconfDataPath(path, restconfRoot = "/restconf") {
+    if (path.length === 0) return `${pathRoot(restconfRoot)}/data`;
+    let previousModule;
+    const encoded = path.map((segment) => {
+      const qualifiedName = previousModule === segment.module ? segment.name : `${segment.module}:${segment.name}`;
+      previousModule = segment.module;
+      let resource = qualifiedName;
+      if (segment.keys) {
+        if (segment.keys.length === 0) throw new Error(`List '${segment.name}' has no key values`);
+        resource += `=${segment.keys.map((key) => encodeKeyValue(key.value)).join(",")}`;
+      }
+      if (segment.leafListValue !== void 0) resource += `=${encodeKeyValue(segment.leafListValue)}`;
+      return resource;
+    });
+    return `${pathRoot(restconfRoot)}/data/${encoded.join("/")}`;
+  }
+  function nodeToRestconfDatastorePath(datastore, path = [], restconfRoot = "/restconf") {
+    if (!/^[A-Za-z_][A-Za-z0-9_.-]*:[A-Za-z_][A-Za-z0-9_.-]*$/.test(datastore)) {
+      throw new Error(`Datastore identity '${datastore}' must be module-qualified`);
+    }
+    const root = `${pathRoot(restconfRoot)}/ds/${datastore}`;
+    if (path.length === 0) return root;
+    const dataPath = nodeToRestconfDataPath(path, restconfRoot);
+    return `${root}${dataPath.slice(`${pathRoot(restconfRoot)}/data`.length)}`;
+  }
+  function restconfRpcPath(operation, restconfRoot = "/restconf") {
+    return `${pathRoot(restconfRoot)}/operations/${operation.module}:${operation.name}`;
+  }
+  function withQuery(path, query) {
+    if (!query) return path;
+    const parameters = [];
+    for (const [name2, value] of Object.entries(query)) {
+      if (name2 === "with-origin") {
+        if (value === true) parameters.push("with-origin");
+        else if (value !== false) throw new Error("with-origin is a presence-only query parameter; pass true or false");
+        continue;
+      }
+      parameters.push(`${encodeURIComponent(name2)}=${encodeURIComponent(String(value))}`);
+    }
+    return parameters.length ? `${path}?${parameters.join("&")}` : path;
+  }
+  function createRestconfDatastoreRequest(method, datastore, path = [], resource, query, restconfRoot = "/restconf") {
+    const target = nodeToRestconfDatastorePath(datastore, path, restconfRoot);
+    const hasBodyMethod = method === "POST" || method === "PUT" || method === "PATCH";
+    if (hasBodyMethod && !resource) throw new Error(`${method} requires a data resource body`);
+    if (!hasBodyMethod && resource) throw new Error(`${method} does not accept a data resource body`);
+    if ((method === "PUT" || method === "PATCH" || method === "DELETE") && path.length === 0) {
+      throw new Error(`${method} requires a target data resource`);
+    }
+    if (query?.["with-origin"] === true && method !== "GET") {
+      throw new Error("The with-origin query parameter is only valid on GET requests");
+    }
+    if (query?.["with-origin"] === true && datastore !== "ietf-datastores:operational") {
+      throw new Error("The with-origin query parameter requires the operational datastore");
+    }
+    const body = resource ? dataEnvelope(resource.module, resource.name, resource.data) : void 0;
+    return dataRequest(method, withQuery(target, query), body);
+  }
+  function createRestconfNmdaProbeRequest(restconfRoot = "/restconf") {
+    return createRestconfDatastoreRequest("HEAD", "ietf-datastores:operational", [], void 0, void 0, restconfRoot);
+  }
+  var DATA_ACCEPT = "application/yang-data+json";
+  var DATA_CONTENT_TYPE = "application/yang-data+json";
+  function dataRequest(method, path, body) {
+    const hasBody = body !== void 0;
+    return {
+      method,
+      path,
+      headers: { Accept: DATA_ACCEPT, ...hasBody ? { "Content-Type": DATA_CONTENT_TYPE } : {} },
+      ...hasBody ? { body } : {}
+    };
+  }
+  function dataEnvelope(module, name2, data) {
+    if (!module || !name2) throw new Error("A data resource module and name are required");
+    if (data === void 0 || data === null) throw new Error("RESTCONF data is required");
+    return { [`${module}:${name2}`]: data };
+  }
+  function createRestconfGetRequest(path = [], restconfRoot = "/restconf", query) {
+    return dataRequest("GET", withQuery(nodeToRestconfDataPath(path, restconfRoot), query));
+  }
+  function createRestconfAddRequest(parentPath, resource, restconfRoot = "/restconf", query) {
+    return dataRequest("POST", withQuery(nodeToRestconfDataPath(parentPath, restconfRoot), query), dataEnvelope(resource.module, resource.name, resource.data));
+  }
+  function createRestconfDeleteRequest(path, restconfRoot = "/restconf", query) {
+    if (path.length === 0) throw new Error("DELETE requires a target data resource");
+    return dataRequest("DELETE", withQuery(nodeToRestconfDataPath(path, restconfRoot), query));
+  }
+  function createRestconfSetRequest(path, resource, restconfRoot = "/restconf", query) {
+    if (path.length === 0) throw new Error("PUT requires a target data resource");
+    return dataRequest("PUT", withQuery(nodeToRestconfDataPath(path, restconfRoot), query), dataEnvelope(resource.module, resource.name, resource.data));
+  }
+  function createRestconfUpdateRequest(path, resource, restconfRoot = "/restconf", query) {
+    if (path.length === 0) throw new Error("PATCH requires a target data resource");
+    return dataRequest("PATCH", withQuery(nodeToRestconfDataPath(path, restconfRoot), query), dataEnvelope(resource.module, resource.name, resource.data));
+  }
+  function readRestconfData(response, module, name2) {
+    if (!response || typeof response !== "object" || Array.isArray(response)) return void 0;
+    return response[`${module}:${name2}`];
+  }
+  function createRestconfRpcRequest(operation, input, restconfRoot = "/restconf", query) {
+    if (!operation.hasInput && input !== void 0) throw new Error(`RPC '${operation.name}' has no input statement`);
+    const body = operation.hasInput && input !== void 0 ? { [`${operation.module}:input`]: input } : void 0;
+    return {
+      method: "POST",
+      path: withQuery(restconfRpcPath(operation, restconfRoot), query),
+      headers: { "Content-Type": "application/yang-data+json", Accept: "application/yang-data+json" },
+      ...body ? { body } : {}
+    };
+  }
+  function readRestconfRpcOutput(operation, response) {
+    if (!operation.hasOutput) return void 0;
+    if (!response || typeof response !== "object" || Array.isArray(response)) return void 0;
+    const wrapper = response[`${operation.module}:output`];
+    return wrapper && typeof wrapper === "object" && !Array.isArray(wrapper) ? wrapper : void 0;
+  }
+
+  // src/restconf/mount-library.ts
+  var YANG_LIBRARY_LEAF = "ietf-yang-library:yang-library";
+  var MODULES_STATE_LEAF = "ietf-yang-library:modules-state";
+  function asRecord3(value) {
+    return value !== null && typeof value === "object" && !Array.isArray(value) ? value : void 0;
+  }
+  function firstRecord2(object, keys) {
+    for (const key of keys) {
+      const record = asRecord3(object[key]);
+      if (record) return record;
+    }
+    return void 0;
+  }
+  function flavourOf(leaf) {
+    if (leaf === YANG_LIBRARY_LEAF || leaf === "yang-library") return "yang-library";
+    if (leaf === MODULES_STATE_LEAF || leaf === "modules-state") return "modules-state";
+    throw new Error(`libraryResource '${leaf}' is not a recognised YANG Library resource (expected ${YANG_LIBRARY_LEAF} or ${MODULES_STATE_LEAF})`);
+  }
+  function libraryId(payload, flavour) {
+    const object = asRecord3(payload);
+    if (!object) return void 0;
+    const keys = flavour === "yang-library" ? ["ietf-yang-library:yang-library", "yang-library"] : ["ietf-yang-library:modules-state", "modules-state"];
+    const record = firstRecord2(object, keys) ?? object;
+    const value = record[flavour === "yang-library" ? "content-id" : "module-set-id"];
+    return typeof value === "string" && value ? value : void 0;
+  }
+  async function readMountedYangLibrary(client, instancePath, options = {}) {
+    const leaves = options.libraryResource ? [options.libraryResource] : [YANG_LIBRARY_LEAF, MODULES_STATE_LEAF];
+    const base = options.datastore ? nodeToRestconfDatastorePath(options.datastore, instancePath) : nodeToRestconfDataPath(instancePath);
+    for (const leaf of leaves) {
+      const flavour = flavourOf(leaf);
+      let payload;
+      try {
+        const response = await client.send({
+          method: "GET",
+          path: `${base}/${leaf}`,
+          headers: { Accept: "application/yang-data+json" }
+        });
+        payload = await response.json();
+      } catch (error) {
+        if (error instanceof RestconfRequestError && error.status === 404) continue;
+        throw error;
+      }
+      const id = libraryId(payload, flavour);
+      return { inventory: yangLibraryInventory(payload), ...id ? { id } : {}, flavour };
+    }
+    return void 0;
+  }
+
   // src/restconf/schema-mismatch.ts
   var revisionOf3 = (module) => childOf(module, "revision")?.argument || void 0;
   function findSchemaLibraryMismatches(schema, inventory) {
@@ -9890,164 +10098,6 @@ var YangEngine = (() => {
       }
     }
     return result;
-  }
-
-  // src/restconf/paths.ts
-  function xpathPrefix(context, targetModule) {
-    if (targetModule === context.argument) {
-      const prefix2 = childOf(context, "prefix")?.argument;
-      if (!prefix2) throw new Error(`Module '${context.argument}' has no prefix statement`);
-      return prefix2;
-    }
-    const imported = childrenOf(context, "import").find((item) => item.argument === targetModule);
-    const prefix = imported && childOf(imported, "prefix")?.argument;
-    if (!prefix) throw new Error(`Module '${targetModule}' is not imported into XPath context '${context.argument}'`);
-    return prefix;
-  }
-  function xpathString(value) {
-    if (!value.includes("'")) return `'${value}'`;
-    if (!value.includes('"')) return `"${value}"`;
-    const pieces = value.split("'");
-    const args = [];
-    pieces.forEach((piece, index) => {
-      args.push(`'${piece}'`);
-      if (index < pieces.length - 1) args.push(`"'"`);
-    });
-    return `concat(${args.join(",")})`;
-  }
-  function nodeToXPath(contextModule, path) {
-    if (path.length === 0) return "/";
-    return path.map((segment) => {
-      const prefix = xpathPrefix(contextModule, segment.module);
-      const name2 = `${prefix}:${segment.name}`;
-      let result = name2;
-      for (const key of segment.keys ?? []) {
-        result += `[${prefix}:${key.name}=${xpathString(String(key.value))}]`;
-      }
-      if (segment.leafListValue !== void 0) result += `[.=${xpathString(String(segment.leafListValue))}]`;
-      return result;
-    }).reduce((expression, segment) => `${expression}/${segment}`, "");
-  }
-  function pathRoot(root) {
-    return `/${root.replace(/^\/+|\/+$/g, "")}`;
-  }
-  function encodeKeyValue(value) {
-    return encodeURIComponent(String(value)).replace(/[!'()*]/g, (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`);
-  }
-  function nodeToRestconfDataPath(path, restconfRoot = "/restconf") {
-    if (path.length === 0) return `${pathRoot(restconfRoot)}/data`;
-    let previousModule;
-    const encoded = path.map((segment) => {
-      const qualifiedName = previousModule === segment.module ? segment.name : `${segment.module}:${segment.name}`;
-      previousModule = segment.module;
-      let resource = qualifiedName;
-      if (segment.keys) {
-        if (segment.keys.length === 0) throw new Error(`List '${segment.name}' has no key values`);
-        resource += `=${segment.keys.map((key) => encodeKeyValue(key.value)).join(",")}`;
-      }
-      if (segment.leafListValue !== void 0) resource += `=${encodeKeyValue(segment.leafListValue)}`;
-      return resource;
-    });
-    return `${pathRoot(restconfRoot)}/data/${encoded.join("/")}`;
-  }
-  function nodeToRestconfDatastorePath(datastore, path = [], restconfRoot = "/restconf") {
-    if (!/^[A-Za-z_][A-Za-z0-9_.-]*:[A-Za-z_][A-Za-z0-9_.-]*$/.test(datastore)) {
-      throw new Error(`Datastore identity '${datastore}' must be module-qualified`);
-    }
-    const root = `${pathRoot(restconfRoot)}/ds/${datastore}`;
-    if (path.length === 0) return root;
-    const dataPath = nodeToRestconfDataPath(path, restconfRoot);
-    return `${root}${dataPath.slice(`${pathRoot(restconfRoot)}/data`.length)}`;
-  }
-  function restconfRpcPath(operation, restconfRoot = "/restconf") {
-    return `${pathRoot(restconfRoot)}/operations/${operation.module}:${operation.name}`;
-  }
-  function withQuery(path, query) {
-    if (!query) return path;
-    const parameters = [];
-    for (const [name2, value] of Object.entries(query)) {
-      if (name2 === "with-origin") {
-        if (value === true) parameters.push("with-origin");
-        else if (value !== false) throw new Error("with-origin is a presence-only query parameter; pass true or false");
-        continue;
-      }
-      parameters.push(`${encodeURIComponent(name2)}=${encodeURIComponent(String(value))}`);
-    }
-    return parameters.length ? `${path}?${parameters.join("&")}` : path;
-  }
-  function createRestconfDatastoreRequest(method, datastore, path = [], resource, query, restconfRoot = "/restconf") {
-    const target = nodeToRestconfDatastorePath(datastore, path, restconfRoot);
-    const hasBodyMethod = method === "POST" || method === "PUT" || method === "PATCH";
-    if (hasBodyMethod && !resource) throw new Error(`${method} requires a data resource body`);
-    if (!hasBodyMethod && resource) throw new Error(`${method} does not accept a data resource body`);
-    if ((method === "PUT" || method === "PATCH" || method === "DELETE") && path.length === 0) {
-      throw new Error(`${method} requires a target data resource`);
-    }
-    if (query?.["with-origin"] === true && method !== "GET") {
-      throw new Error("The with-origin query parameter is only valid on GET requests");
-    }
-    if (query?.["with-origin"] === true && datastore !== "ietf-datastores:operational") {
-      throw new Error("The with-origin query parameter requires the operational datastore");
-    }
-    const body = resource ? dataEnvelope(resource.module, resource.name, resource.data) : void 0;
-    return dataRequest(method, withQuery(target, query), body);
-  }
-  function createRestconfNmdaProbeRequest(restconfRoot = "/restconf") {
-    return createRestconfDatastoreRequest("HEAD", "ietf-datastores:operational", [], void 0, void 0, restconfRoot);
-  }
-  var DATA_ACCEPT = "application/yang-data+json";
-  var DATA_CONTENT_TYPE = "application/yang-data+json";
-  function dataRequest(method, path, body) {
-    const hasBody = body !== void 0;
-    return {
-      method,
-      path,
-      headers: { Accept: DATA_ACCEPT, ...hasBody ? { "Content-Type": DATA_CONTENT_TYPE } : {} },
-      ...hasBody ? { body } : {}
-    };
-  }
-  function dataEnvelope(module, name2, data) {
-    if (!module || !name2) throw new Error("A data resource module and name are required");
-    if (data === void 0 || data === null) throw new Error("RESTCONF data is required");
-    return { [`${module}:${name2}`]: data };
-  }
-  function createRestconfGetRequest(path = [], restconfRoot = "/restconf", query) {
-    return dataRequest("GET", withQuery(nodeToRestconfDataPath(path, restconfRoot), query));
-  }
-  function createRestconfAddRequest(parentPath, resource, restconfRoot = "/restconf", query) {
-    return dataRequest("POST", withQuery(nodeToRestconfDataPath(parentPath, restconfRoot), query), dataEnvelope(resource.module, resource.name, resource.data));
-  }
-  function createRestconfDeleteRequest(path, restconfRoot = "/restconf", query) {
-    if (path.length === 0) throw new Error("DELETE requires a target data resource");
-    return dataRequest("DELETE", withQuery(nodeToRestconfDataPath(path, restconfRoot), query));
-  }
-  function createRestconfSetRequest(path, resource, restconfRoot = "/restconf", query) {
-    if (path.length === 0) throw new Error("PUT requires a target data resource");
-    return dataRequest("PUT", withQuery(nodeToRestconfDataPath(path, restconfRoot), query), dataEnvelope(resource.module, resource.name, resource.data));
-  }
-  function createRestconfUpdateRequest(path, resource, restconfRoot = "/restconf", query) {
-    if (path.length === 0) throw new Error("PATCH requires a target data resource");
-    return dataRequest("PATCH", withQuery(nodeToRestconfDataPath(path, restconfRoot), query), dataEnvelope(resource.module, resource.name, resource.data));
-  }
-  function readRestconfData(response, module, name2) {
-    if (!response || typeof response !== "object" || Array.isArray(response)) return void 0;
-    return response[`${module}:${name2}`];
-  }
-  function createRestconfRpcRequest(operation, input, restconfRoot = "/restconf", query) {
-    if (!operation.hasInput && input !== void 0) throw new Error(`RPC '${operation.name}' has no input statement`);
-    const body = operation.hasInput && input !== void 0 ? { [`${operation.module}:input`]: input } : void 0;
-    return {
-      method: "POST",
-      path: withQuery(restconfRpcPath(operation, restconfRoot), query),
-      headers: { "Content-Type": "application/yang-data+json", Accept: "application/yang-data+json" },
-      ...body ? { body } : {}
-    };
-  }
-  function readRestconfRpcOutput(operation, response) {
-    if (!operation.hasOutput) return void 0;
-    if (!response || typeof response !== "object" || Array.isArray(response)) return void 0;
-    const wrapper = response[`${operation.module}:output`];
-    return wrapper && typeof wrapper === "object" && !Array.isArray(wrapper) ? wrapper : void 0;
   }
 
   // src/index.ts

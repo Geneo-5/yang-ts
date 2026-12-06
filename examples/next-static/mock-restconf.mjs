@@ -66,6 +66,12 @@ export function createMockRestconfServer({
     if (!key || key === url.pathname) return send(404, restconfError("invalid-value", "Unknown RESTCONF path"));
     if (request.method === "GET") {
       if (!resources.has(key)) return send(404, restconfError("data-missing", "Resource not found"));
+      // YANG Library leaves under a mount-point instance are served wrapped
+      // under their own leaf, exactly like the top-level yang-library resource.
+      const libraryLeaf = key.match(/\/(ietf-yang-library:(?:yang-library|modules-state))$/);
+      if (libraryLeaf) {
+        return send(200, { [libraryLeaf[1]]: structuredClone(resources.get(key)) }, { ETag: `"${revision}"` });
+      }
       return send(200, { [key]: structuredClone(resources.get(key)) }, { ETag: `"${revision}"` });
     }
     if (!["POST", "PUT", "PATCH", "DELETE"].includes(request.method ?? "")) {
