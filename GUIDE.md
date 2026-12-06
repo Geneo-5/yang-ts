@@ -515,6 +515,16 @@ explicitement, jamais interprété approximativement.
 
 ## 9. RESTCONF : chargement de schéma, librairie et requêtes
 
+**Transport et authentification restent du ressort du serveur et de l'hôte.**
+RFC 8040 §2.1 et RFC 8650 §3.1 imposent que la session HTTP soit établie sur
+TLS ; le moteur ne voit qu'une `baseUrl` et ne peut ni vérifier ni imposer ce
+choix — il ne refuse ni n'avertit une origine `http:`, et ne fournit aucune
+méthode d'authentification (bearer, basic, cookies, mTLS… : trop de modes).
+C'est au serveur de sécuriser la ligne et à l'hôte de fournir les en-têtes ou
+les cookies via le `headers`/`credentials` du client (§9.4) ou le `headers` du
+flux de notifications (§9.6). Une page HTTPS ne peut pas appeler un endpoint
+RESTCONF en HTTP simple (contenu mixte) — voir `NEXTJS.md`.
+
 ### 9.0 Trouver la racine RESTCONF (RFC 8040 §3.1)
 
 Avant tout autre accès, un client détermine où vit l'API RESTCONF : il lit

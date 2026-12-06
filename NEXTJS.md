@@ -81,7 +81,10 @@ package (compiled to ES2022) needs no transpilation.
   `Location`, `Last-Modified`) or same-origin hosting. The engine's
   `RestconfNetworkError` carries the CORS checklist when a browser blocks the
   preflight. An HTTPS page cannot call a plain-HTTP RESTCONF endpoint
-  (mixed content).
+  (mixed content). RFC 8040 §2.1 and RFC 8650 §3.1 require the session to be
+  established over TLS: the engine neither verifies nor blocks a non-`https:`
+  origin — transport security and authentication are the server's and the
+  host's choice, never the package's.
 
 ## 3. Routing guidance
 

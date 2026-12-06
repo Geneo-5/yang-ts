@@ -9403,6 +9403,56 @@ var YangEngine = (() => {
     };
   }
 
+  // src/restconf/sse-lifecycle.ts
+  function createSseLifecycle(options) {
+    const reconnectDelay = options.delayMs ?? 500;
+    const maxDelay = options.maxDelayMs ?? 3e4;
+    const signal = options.signal;
+    let closed = false;
+    let attempts = 0;
+    let timer;
+    let abortListener;
+    const isClosed = () => closed || (signal?.aborted ?? false);
+    const pacedWait = () => Math.min(maxDelay, reconnectDelay * 2 ** attempts);
+    const schedule = (fn2, wait) => {
+      if (isClosed()) return;
+      const waitMs = wait ?? pacedWait();
+      attempts++;
+      timer = setTimeout(() => {
+        timer = void 0;
+        fn2();
+      }, waitMs);
+    };
+    const resetAttempts = () => {
+      attempts = 0;
+    };
+    const attachSignal = (onAbort) => {
+      if (!signal) return;
+      if (signal.aborted) {
+        onAbort();
+        return;
+      }
+      abortListener = () => onAbort();
+      signal.addEventListener("abort", abortListener, { once: true });
+    };
+    const close = () => {
+      if (closed) return;
+      closed = true;
+      if (timer !== void 0) clearTimeout(timer);
+      if (abortListener && signal) signal.removeEventListener("abort", abortListener);
+    };
+    return {
+      get closed() {
+        return isClosed();
+      },
+      attachSignal,
+      pacedWait,
+      schedule,
+      resetAttempts,
+      close
+    };
+  }
+
   // src/restconf/yang-json.ts
   var YangJsonError = class extends Error {
     constructor(message, path) {
@@ -9858,23 +9908,18 @@ var YangEngine = (() => {
   function createRestconfNotificationStream(options) {
     const streamQuery = buildStreamQuery(options.query);
     const fetchImpl = options.fetchImpl ?? globalThis.fetch?.bind(globalThis);
-    const reconnectDelay = options.reconnect?.delayMs ?? 500;
-    const maxDelay = options.reconnect?.maxDelayMs ?? 3e4;
     const signal = options.signal;
-    let closed = false;
-    let attempts = 0;
+    const lifecycle = createSseLifecycle({ ...options.reconnect?.delayMs !== void 0 ? { delayMs: options.reconnect.delayMs } : {}, ...options.reconnect?.maxDelayMs !== void 0 ? { maxDelayMs: options.reconnect.maxDelayMs } : {}, ...signal ? { signal } : {} });
     let current;
-    let timer;
-    let abortListener;
     let resolvedUrl;
+    let done = false;
     const emit = (state) => {
       options.onStateChange?.(state);
     };
     const close = () => {
-      if (closed) return;
-      closed = true;
-      if (timer !== void 0) clearTimeout(timer);
-      if (abortListener && signal) signal.removeEventListener("abort", abortListener);
+      if (done) return;
+      done = true;
+      lifecycle.close();
       try {
         current?.close();
       } catch {
@@ -9884,14 +9929,14 @@ var YangEngine = (() => {
     };
     const openForever = (makeSource, url) => {
       const open = () => {
-        if (closed) return;
+        if (lifecycle.closed) return;
         current = makeSource(url);
         current.onopen = () => {
-          attempts = 0;
+          lifecycle.resetAttempts();
           emit("open");
         };
         current.onerror = () => {
-          if (closed) return;
+          if (lifecycle.closed) return;
           if (current) {
             try {
               current.close();
@@ -9899,11 +9944,10 @@ var YangEngine = (() => {
             }
           }
           emit("reconnecting");
-          timer = setTimeout(open, Math.min(maxDelay, reconnectDelay * 2 ** attempts));
-          attempts++;
+          lifecycle.schedule(open);
         };
         current.onmessage = (event) => {
-          if (!closed) options.onNotification?.({ data: String(event.data) });
+          if (!lifecycle.closed) options.onNotification?.({ data: String(event.data) });
         };
       };
       open();
@@ -9911,10 +9955,7 @@ var YangEngine = (() => {
     const ready = (async () => {
       if (!fetchImpl) throw new Error("No fetch implementation available: pass fetchImpl in RestconfNotificationStreamOptions");
       if (signal?.aborted) throw signal.reason ?? new DOMException("Notification stream closed before opening", "AbortError");
-      if (abortListener === void 0 && signal) {
-        abortListener = () => close();
-        signal.addEventListener("abort", abortListener, { once: true });
-      }
+      lifecycle.attachSignal(() => close());
       const streamName = options.stream ?? "NETCONF";
       const encoding = options.encoding ?? "json";
       const root = (options.restconfRoot ?? "/restconf").replace(/^\/+|\/+$/g, "");
@@ -10784,26 +10825,18 @@ var YangEngine = (() => {
   // src/restconf/fetch-event-source.ts
   function createFetchEventSource(options) {
     const fetchImpl = options.fetchImpl ?? globalThis.fetch?.bind(globalThis);
-    const reconnectDelay = options.reconnect?.delayMs ?? 500;
-    const maxDelay = options.reconnect?.maxDelayMs ?? 3e4;
     const signal = options.signal;
+    const lifecycle = createSseLifecycle({ ...options.reconnect?.delayMs !== void 0 ? { delayMs: options.reconnect.delayMs } : {}, ...options.reconnect?.maxDelayMs !== void 0 ? { maxDelayMs: options.reconnect.maxDelayMs } : {}, ...signal ? { signal } : {} });
     const internal = new AbortController();
-    let closed = false;
-    let attempts = 0;
-    let timer;
     let retryOverride;
     let lastId;
     let buffer = "";
-    const abortFromSignal = () => internal.abort();
-    if (signal) {
-      if (signal.aborted) internal.abort();
-      else signal.addEventListener("abort", abortFromSignal, { once: true });
-    }
+    let done = false;
+    lifecycle.attachSignal(() => internal.abort());
     const close = () => {
-      if (closed) return;
-      closed = true;
-      if (timer !== void 0) clearTimeout(timer);
-      if (signal) signal.removeEventListener("abort", abortFromSignal);
+      if (done) return;
+      done = true;
+      lifecycle.close();
       try {
         internal.abort();
       } catch {
@@ -10837,7 +10870,7 @@ var YangEngine = (() => {
       if (dataLines.length === 0) return;
       const message = { data: dataLines.join("\n") };
       if (lastId !== void 0) message.id = lastId;
-      if (!closed) source.onmessage?.(message);
+      if (!lifecycle.closed) source.onmessage?.(message);
     };
     const processChunk = (text) => {
       buffer += text;
@@ -10846,16 +10879,15 @@ var YangEngine = (() => {
       for (const frame of parts) dispatchFrame(frame);
     };
     const scheduleReconnect = () => {
-      if (closed || signal?.aborted) return;
-      const wait = retryOverride ?? Math.min(maxDelay, reconnectDelay * 2 ** attempts);
+      if (lifecycle.closed) return;
+      const wait = retryOverride ?? lifecycle.pacedWait();
       retryOverride = void 0;
-      attempts++;
-      timer = setTimeout(() => {
+      lifecycle.schedule(() => {
         void connect();
       }, wait);
     };
     const connect = async () => {
-      if (closed || signal?.aborted) return;
+      if (lifecycle.closed) return;
       if (!fetchImpl) {
         emitError();
         return;
@@ -10886,19 +10918,19 @@ var YangEngine = (() => {
         const reader = response.body.getReader();
         const decoder = new TextDecoder();
         for (; ; ) {
-          const { done, value } = await reader.read();
-          if (done) break;
+          const { done: done2, value } = await reader.read();
+          if (done2) break;
           processChunk(decoder.decode(value, { stream: true }));
         }
         processChunk(decoder.decode());
       } catch {
       }
-      if (closed || signal?.aborted) return;
+      if (lifecycle.closed) return;
       emitError();
       scheduleReconnect();
     };
     const emitError = () => {
-      if (!closed) source.onerror?.();
+      if (!lifecycle.closed) source.onerror?.();
     };
     const source = {
       onopen: null,

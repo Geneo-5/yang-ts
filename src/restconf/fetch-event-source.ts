@@ -10,6 +10,7 @@
  */
 import type { RestconfHeaderSource } from "./client.js";
 import type { RestconfReconnectOptions } from "./notifications.js";
+import { createSseLifecycle } from "./sse-lifecycle.js";
 
 export interface FetchEventSourceMessage {
   /** The accumulated `data` of one frame (lines joined with a newline). */
@@ -45,28 +46,20 @@ export interface FetchEventSource {
 
 export function createFetchEventSource(options: FetchEventSourceOptions): FetchEventSource {
   const fetchImpl = options.fetchImpl ?? globalThis.fetch?.bind(globalThis);
-  const reconnectDelay = options.reconnect?.delayMs ?? 500;
-  const maxDelay = options.reconnect?.maxDelayMs ?? 30_000;
   const signal = options.signal;
+  const lifecycle = createSseLifecycle({ ...(options.reconnect?.delayMs !== undefined ? { delayMs: options.reconnect.delayMs } : {}), ...(options.reconnect?.maxDelayMs !== undefined ? { maxDelayMs: options.reconnect.maxDelayMs } : {}), ...(signal ? { signal } : {}) });
   const internal = new AbortController();
-  let closed = false;
-  let attempts = 0;
-  let timer: ReturnType<typeof setTimeout> | undefined;
   let retryOverride: number | undefined;
   let lastId: string | undefined;
   let buffer = "";
+  let done = false;
 
-  const abortFromSignal = (): void => internal.abort();
-  if (signal) {
-    if (signal.aborted) internal.abort();
-    else signal.addEventListener("abort", abortFromSignal, { once: true });
-  }
+  lifecycle.attachSignal(() => internal.abort());
 
   const close = (): void => {
-    if (closed) return;
-    closed = true;
-    if (timer !== undefined) clearTimeout(timer);
-    if (signal) signal.removeEventListener("abort", abortFromSignal);
+    if (done) return;
+    done = true;
+    lifecycle.close();
     try { internal.abort(); } catch { /* already aborted */ }
   };
 
@@ -99,7 +92,7 @@ export function createFetchEventSource(options: FetchEventSourceOptions): FetchE
     if (dataLines.length === 0) return;
     const message: FetchEventSourceMessage = { data: dataLines.join("\n") };
     if (lastId !== undefined) message.id = lastId;
-    if (!closed) source.onmessage?.(message);
+    if (!lifecycle.closed) source.onmessage?.(message);
   };
 
   const processChunk = (text: string): void => {
@@ -110,15 +103,14 @@ export function createFetchEventSource(options: FetchEventSourceOptions): FetchE
   };
 
   const scheduleReconnect = (): void => {
-    if (closed || signal?.aborted) return;
-    const wait = retryOverride ?? Math.min(maxDelay, reconnectDelay * 2 ** attempts);
+    if (lifecycle.closed) return;
+    const wait = retryOverride ?? lifecycle.pacedWait();
     retryOverride = undefined;
-    attempts++;
-    timer = setTimeout(() => { void connect(); }, wait);
+    lifecycle.schedule(() => { void connect(); }, wait);
   };
 
   const connect = async (): Promise<void> => {
-    if (closed || signal?.aborted) return;
+    if (lifecycle.closed) return;
     if (!fetchImpl) { emitError(); return; }
     let response: Response;
     try {
@@ -154,12 +146,12 @@ export function createFetchEventSource(options: FetchEventSourceOptions): FetchE
     } catch {
       // fall through to the reconnect path — a torn stream is a failure
     }
-    if (closed || signal?.aborted) return;
+    if (lifecycle.closed) return;
     emitError();
     scheduleReconnect();
   };
 
-  const emitError = (): void => { if (!closed) source.onerror?.(); };
+  const emitError = (): void => { if (!lifecycle.closed) source.onerror?.(); };
 
   const source: FetchEventSource = {
     onopen: null,

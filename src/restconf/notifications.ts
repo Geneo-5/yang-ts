@@ -1,5 +1,6 @@
 import { childOf } from "../yang/parser.js";
 import type { CompiledOperation, CompiledSchemaNode, CompiledYangSchema } from "../yang/compiler.js";
+import { createSseLifecycle } from "./sse-lifecycle.js";
 import { yangJsonToDocument } from "./yang-json.js";
 import { validateDataTree, type ValidationIssue } from "../validation/validate-instance.js";
 
@@ -279,26 +280,21 @@ const joinUrl = (base: string, path: string): string => `${base.replace(/\/+$/, 
 export function createRestconfNotificationStream(options: RestconfNotificationStreamOptions): RestconfNotificationStream {
   const streamQuery = buildStreamQuery(options.query);
   const fetchImpl = options.fetchImpl ?? globalThis.fetch?.bind(globalThis);
-  const reconnectDelay = options.reconnect?.delayMs ?? 500;
-  const maxDelay = options.reconnect?.maxDelayMs ?? 30_000;
   const signal = options.signal;
+  const lifecycle = createSseLifecycle({ ...(options.reconnect?.delayMs !== undefined ? { delayMs: options.reconnect.delayMs } : {}), ...(options.reconnect?.maxDelayMs !== undefined ? { maxDelayMs: options.reconnect.maxDelayMs } : {}), ...(signal ? { signal } : {}) });
 
-  let closed = false;
-  let attempts = 0;
   let current: EventSource | undefined;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let abortListener: (() => void) | undefined;
   let resolvedUrl: string | undefined;
+  let done = false;
 
   const emit = (state: RestconfStreamState): void => {
     options.onStateChange?.(state);
   };
 
   const close = (): void => {
-    if (closed) return;
-    closed = true;
-    if (timer !== undefined) clearTimeout(timer);
-    if (abortListener && signal) signal.removeEventListener("abort", abortListener);
+    if (done) return;
+    done = true;
+    lifecycle.close();
     try {
       current?.close();
     } catch {
@@ -310,14 +306,14 @@ export function createRestconfNotificationStream(options: RestconfNotificationSt
 
   const openForever = (makeSource: (url: string) => EventSource, url: string): void => {
     const open = (): void => {
-      if (closed) return;
+      if (lifecycle.closed) return;
       current = makeSource(url);
       current.onopen = () => {
-        attempts = 0;
+        lifecycle.resetAttempts();
         emit("open");
       };
       current.onerror = () => {
-        if (closed) return;
+        if (lifecycle.closed) return;
         if (current) {
           try {
             current.close();
@@ -326,11 +322,10 @@ export function createRestconfNotificationStream(options: RestconfNotificationSt
           }
         }
         emit("reconnecting");
-        timer = setTimeout(open, Math.min(maxDelay, reconnectDelay * 2 ** attempts));
-        attempts++;
+        lifecycle.schedule(open);
       };
       current.onmessage = (event: MessageEvent): void => {
-        if (!closed) options.onNotification?.({ data: String(event.data) });
+        if (!lifecycle.closed) options.onNotification?.({ data: String(event.data) });
       };
     };
     open();
@@ -339,10 +334,7 @@ export function createRestconfNotificationStream(options: RestconfNotificationSt
   const ready = (async (): Promise<void> => {
     if (!fetchImpl) throw new Error("No fetch implementation available: pass fetchImpl in RestconfNotificationStreamOptions");
     if (signal?.aborted) throw signal.reason ?? new DOMException("Notification stream closed before opening", "AbortError");
-    if (abortListener === undefined && signal) {
-      abortListener = () => close();
-      signal.addEventListener("abort", abortListener, { once: true });
-    }
+    lifecycle.attachSignal(() => close());
     const streamName = options.stream ?? "NETCONF";
     const encoding = options.encoding ?? "json";
     const root = (options.restconfRoot ?? "/restconf").replace(/^\/+|\/+$/g, "");
