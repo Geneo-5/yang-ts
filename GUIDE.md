@@ -864,6 +864,22 @@ const segments = parseRestconfDataPath("/restconf/data/acme-router:interfaces/in
 const created = parseLocationHeader(response.headers.get("Location")!, schema);
 ```
 
+Quand le serveur refuse une édition, l'en-tête d'erreur porte un `error-path` (instance-identifier, RFC 8040 §7). `restconfErrorToFieldPath(model, errorPath)` le résout vers le champ du formulaire visé — chemin nu du champ plus une entrée par liste traversée (clés rapportées par le serveur, valeurs en chaînes) — ou retourne `undefined` quand le chemin ne se parse pas, vise un nœud non-champ ou ne correspond à aucun champ. Les chemins d'exemple du RFC (`/<prefix>:restconf/<prefix>:data/…`) sont acceptés.
+
+```ts
+import { restconfErrorToFieldPath, RestconfRequestError } from "yang-browser-engine";
+
+try {
+  await client.send(editRequest);
+} catch (error) {
+  if (error instanceof RestconfRequestError && error.errorPath) {
+    const target = restconfErrorToFieldPath(model, error.errorPath);
+    // target?.fieldPath → le champ à marquer ; target?.listEntries → les instances de liste visées
+  }
+  throw error;
+}
+```
+
 ### 9.5 Le client RESTCONF (exécution des requêtes)
 
 Les constructeurs produisent les requêtes ; `createRestconfClient` les

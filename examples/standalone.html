@@ -3945,6 +3945,7 @@ var YangEngine = (() => {
     readRestconfRpcOutput: () => readRestconfRpcOutput,
     readSchemaMounts: () => readSchemaMounts,
     resolveModuleSet: () => resolveModuleSet,
+    restconfErrorToFieldPath: () => restconfErrorToFieldPath,
     restconfRpcPath: () => restconfRpcPath,
     serializeCompiledSchema: () => serializeCompiledSchema,
     validateDataTree: () => validateDataTree,
@@ -10611,6 +10612,55 @@ var YangEngine = (() => {
       }
     }
     return result;
+  }
+
+  // src/forms/error-path.ts
+  var LOCAL = /^(?:[A-Za-z_][A-Za-z0-9_-]*:)?([A-Za-z_][A-Za-z0-9_-]*)$/;
+  function parseInstanceIdentifier2(errorPath) {
+    const text = errorPath.trim();
+    if (!text.startsWith("/")) return void 0;
+    const parts = text.split("/").filter((part) => part !== "");
+    if (parts.length >= 2) {
+      const local = (part) => part.includes(":") ? part.slice(part.indexOf(":") + 1) : part;
+      if (local(parts[0]) === "restconf" && local(parts[1]) === "data") parts.splice(0, 2);
+    }
+    if (parts.length === 0) return void 0;
+    const segments = [];
+    for (const part of parts) {
+      const namePart = part.replace(/\[[^\]]*\]/g, "");
+      const match = LOCAL.exec(namePart);
+      if (!match) return void 0;
+      const predicates = [];
+      for (const predicate of part.matchAll(/\[([^\]=']+)='((?:[^']|'')*)'\]/g)) {
+        const key = predicate[1].trim();
+        if (key === ".") continue;
+        predicates.push({ key, value: predicate[2].replace(/''/g, "'") });
+      }
+      segments.push({ name: match[1], predicates });
+    }
+    return segments;
+  }
+  function restconfErrorToFieldPath(model, errorPath) {
+    const segments = parseInstanceIdentifier2(errorPath);
+    if (!segments) return void 0;
+    const bare = segments.map((segment) => segment.name);
+    for (const field of model.fields) {
+      const rawParts = field.path.split("/").filter(Boolean);
+      const fieldParts = rawParts.map((part) => part.replace(/\[[^\]]*\]/g, ""));
+      if (fieldParts.length !== bare.length) continue;
+      if (!fieldParts.every((part, index) => part === bare[index])) continue;
+      const listEntries = [];
+      for (let index = 0; index < rawParts.length; index++) {
+        if (!rawParts[index].includes("[*]")) continue;
+        listEntries.push({
+          module: model.module,
+          name: bare[index],
+          keys: segments[index].predicates.map((predicate) => ({ name: predicate.key, value: predicate.value }))
+        });
+      }
+      return { fieldPath: field.path, listEntries };
+    }
+    return void 0;
   }
 
   // src/index.ts
