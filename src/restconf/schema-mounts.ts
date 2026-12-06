@@ -37,6 +37,8 @@ export interface ReadSchemaMountsOptions {
    * for servers that expose state there.
    */
   path?: string;
+  /** Abort signal forwarded to the container request; absent = the client's base signal. */
+  signal?: AbortSignal;
 }
 
 const DEFAULT_PATH = "/restconf/data/ietf-yang-schema-mount:schema-mounts";
@@ -120,7 +122,7 @@ export async function readSchemaMounts(client: RestconfClient, options: ReadSche
       method: "GET",
       path,
       headers: { Accept: "application/yang-data+json" },
-    });
+    }, options.signal ? { signal: options.signal } : undefined);
     payload = await response.json();
   } catch (error) {
     if (error instanceof RestconfRequestError && error.status === 404) return { namespaces: {}, entries: {} };

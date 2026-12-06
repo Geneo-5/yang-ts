@@ -381,6 +381,22 @@ describe("compileMountedSchema (2.9.4)", () => {
     expect(result.reason).toContain("500");
   });
 
+  it("threads the abort signal to every schema fetch", async () => {
+    const controller = new AbortController();
+    const signals: (AbortSignal | undefined)[] = [];
+    const capturingFetch = (async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+      signals.push(init?.signal as AbortSignal | undefined);
+      return { ok: true, status: 200, text: async () => OVEN, headers: new Headers() } as unknown as Response;
+    }) as typeof fetch;
+    const result = await compileMountedSchema(
+      { modules: [{ name: "oven", location: "http://server/oven.yang" }], submodules: [] },
+      { ...BASE, fetchImpl: capturingFetch, signal: controller.signal },
+    );
+    expect(result.status).toBe("compiled");
+    expect(signals.length).toBeGreaterThan(0);
+    expect(signals.every(signal => signal === controller.signal)).toBe(true);
+  });
+
   it("throws when no fetch implementation is available", async () => {
     vi.stubGlobal("fetch", undefined);
     await expect(compileMountedSchema(

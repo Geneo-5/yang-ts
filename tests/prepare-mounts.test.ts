@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parseXml } from "./dom.js";
 import { compileYangModules, parseYang, resolveModuleSet, createRestconfClient } from "../src/index.js";
-import { prepareSchemaMounts } from "../src/restconf/prepare-mounts.js";
+import { prepareSchemaMounts, type PrepareSchemaMountsOptions } from "../src/restconf/prepare-mounts.js";
 import type { CompiledYangSchema } from "../src/yang/compiler.js";
 
 const MOUNTED_SOURCE = `module jail {
@@ -50,7 +50,12 @@ interface Routes {
   libraryStatus?: number;
   moduleSource?: string;
   moduleStatus?: number;
+  /** When the URL ends with this, call `abort` before answering (mid-preparation cancellation). */
+  abortOn?: string;
+  abort?: () => void;
 }
+
+interface SeenInit { url: string; signal: AbortSignal | undefined }
 
 function jsonResponse(payload: unknown): Response {
   return { ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload), headers: new Headers() } as unknown as Response;
@@ -62,10 +67,14 @@ function errorResponse(status: number): Response {
   return { ok: false, status, statusText: "Error", json: async () => ({}), text: async () => "", headers: new Headers() } as unknown as Response;
 }
 
-function fakeFetch(routes: Routes, seen: string[]): typeof fetch {
-  return (async (input: RequestInfo | URL): Promise<Response> => {
+function fakeFetch(routes: Routes, seen: string[], inits: SeenInit[] = []): typeof fetch {
+  return (async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const url = String(input);
     seen.push(url);
+    inits.push({ url, signal: init?.signal as AbortSignal | undefined });
+    if (routes.abortOn && url.endsWith(routes.abortOn)) routes.abort?.();
+    // Real fetch rejects once the signal aborts; mimic that contract.
+    if (init?.signal?.aborted) throw init.signal.reason ?? new DOMException("The operation was aborted.", "AbortError");
     if (url.endsWith("/ietf-yang-schema-mount:schema-mounts")) {
       if (routes.schemaMountsStatus !== undefined && routes.schemaMountsStatus !== 200) return errorResponse(routes.schemaMountsStatus);
       if (routes.schemaMounts === undefined) return errorResponse(404);
@@ -98,14 +107,15 @@ function schemaMountsPayload(mountPoints: unknown[], namespaces: unknown[] = [{ 
   return { namespace: namespaces, "mount-point": mountPoints };
 }
 
-async function setup(routes: Routes, documentSource = `<root xmlns="urn:mounted"><name>x</name></root>`, schemaSource = SCHEMA_SOURCE) {
+async function setup(routes: Routes, documentSource = `<root xmlns="urn:mounted"><name>x</name></root>`, schemaSource = SCHEMA_SOURCE, extra: Partial<PrepareSchemaMountsOptions> = {}) {
   const schema = await compile(schemaSource);
   const document = parseXml(documentSource);
   const seen: string[] = [];
-  const fetchImpl = fakeFetch(routes, seen);
+  const inits: SeenInit[] = [];
+  const fetchImpl = fakeFetch(routes, seen, inits);
   const client = createRestconfClient({ baseUrl: "http://unused", fetchImpl });
-  const prepared = await prepareSchemaMounts({ client, schema, document, baseUrl: "http://unused", fetchImpl });
-  return { schema, document, seen, prepared };
+  const prepared = await prepareSchemaMounts({ client, schema, document, baseUrl: "http://unused", fetchImpl, ...extra });
+  return { schema, document, seen, inits, prepared };
 }
 
 const JAIL_SOURCE = `module jail {
@@ -254,5 +264,121 @@ describe("prepareSchemaMounts (2.9.5)", () => {
     const mountPoint = prepared.report[0]!.mountPoint;
     const answer = prepared.provider.resolveMountedSchema(mountPoint, document);
     expect(typeof (answer as Promise<unknown>).then).toBe("function");
+  });
+});
+
+describe("prepareSchemaMounts — concurrency, budgets, cancellation (2.9.6)", () => {
+  const libraryGets = (seen: string[]) => seen.filter(url => url.endsWith("/ietf-yang-library:yang-library"));
+
+  it("rejects promptly when the signal is already aborted", async () => {
+    const controller = new AbortController();
+    controller.abort(new Error("host cancelled"));
+    await expect(setup(
+      { schemaMounts: schemaMountsPayload([INLINE_ENTRY]), library: libraryPayload() },
+      undefined,
+      undefined,
+      { signal: controller.signal },
+    )).rejects.toThrow();
+  });
+
+  it("threads one abort signal through every transport", async () => {
+    const controller = new AbortController();
+    const { inits } = await setup(
+      { schemaMounts: schemaMountsPayload([INLINE_ENTRY]), library: libraryPayload() },
+      undefined,
+      undefined,
+      { signal: controller.signal },
+    );
+    const schemaMountsInit = inits.find(entry => entry.url.endsWith("/ietf-yang-schema-mount:schema-mounts"));
+    const libraryInit = inits.find(entry => entry.url.endsWith("/ietf-yang-library:yang-library"));
+    const sourceInit = inits.find(entry => entry.url === "http://unused/jail.yang");
+    expect(schemaMountsInit?.signal).toBe(controller.signal);
+    expect(libraryInit?.signal).toBe(controller.signal);
+    expect(sourceInit?.signal).toBe(controller.signal);
+  });
+
+  it("rejects when the signal aborts mid-preparation", async () => {
+    const controller = new AbortController();
+    await expect(setup(
+      {
+        schemaMounts: schemaMountsPayload([INLINE_ENTRY]),
+        library: libraryPayload(),
+        abortOn: "/ietf-yang-schema-mount:schema-mounts",
+        abort: () => controller.abort(new Error("host cancelled mid-preparation")),
+      },
+      undefined,
+      undefined,
+      { signal: controller.signal },
+    )).rejects.toThrow();
+  });
+
+  it("reads a shared-schema library once per content-id, not once per instance", async () => {
+    const { seen, prepared } = await setup(
+      { schemaMounts: schemaMountsPayload([SHARED_ENTRY]), library: libraryPayload() },
+      `<data xmlns="urn:mounted">
+        <root><id>a</id><name>first</name></root>
+        <root><id>b</id><name>second</name></root>
+      </data>`,
+      LIST_SCHEMA_SOURCE,
+    );
+    expect(prepared.report).toHaveLength(2);
+    expect(prepared.report.every(verdict => verdict.status === "compiled")).toBe(true);
+    expect(libraryGets(seen)).toHaveLength(1);
+    expect(seen.filter(url => url === "http://unused/jail.yang")).toHaveLength(1);
+  });
+
+  it("falls back to per-instance reads when the anchored library read fails", async () => {
+    const { seen, prepared } = await setup(
+      { schemaMounts: schemaMountsPayload([SHARED_ENTRY]), library: libraryPayload(), libraryStatus: 500 },
+      `<data xmlns="urn:mounted">
+        <root><id>a</id><name>first</name></root>
+        <root><id>b</id><name>second</name></root>
+      </data>`,
+      LIST_SCHEMA_SOURCE,
+    );
+    expect(prepared.report).toHaveLength(2);
+    expect(prepared.report.every(verdict => verdict.status === "unavailable")).toBe(true);
+    expect(libraryGets(seen)).toHaveLength(2);
+  });
+
+  it("stops reading beyond the instance budget honestly", async () => {
+    const { seen, prepared } = await setup(
+      { schemaMounts: schemaMountsPayload([INLINE_ENTRY]), library: libraryPayload() },
+      `<data xmlns="urn:mounted">
+        <root><id>a</id><name>first</name></root>
+        <root><id>b</id><name>second</name></root>
+      </data>`,
+      LIST_SCHEMA_SOURCE,
+      { maxInstances: 1 },
+    );
+    expect(libraryGets(seen)).toHaveLength(1);
+    const exhausted = prepared.report.find(verdict => verdict.reason?.includes("budget"));
+    expect(exhausted).toBeDefined();
+    expect(exhausted?.status).toBe("unavailable");
+  });
+
+  it("does not let void or path-less instances consume the budget", async () => {
+    const { seen, prepared } = await setup(
+      { schemaMounts: schemaMountsPayload([SHARED_ENTRY]), library: libraryPayload() },
+      `<data xmlns="urn:mounted">
+        <root><name>first</name></root>
+        <root><id>b</id><name>second</name></root>
+      </data>`,
+      LIST_SCHEMA_SOURCE,
+      { maxInstances: 1 },
+    );
+    expect(libraryGets(seen)).toHaveLength(1);
+    expect(prepared.report[1]?.status).toBe("compiled");
+  });
+
+  it("rejects an invalid instance budget", async () => {
+    for (const maxInstances of [0, 1.5, "2" as unknown as number]) {
+      await expect(setup(
+        { schemaMounts: schemaMountsPayload([INLINE_ENTRY]), library: libraryPayload() },
+        undefined,
+        undefined,
+        { maxInstances },
+      )).rejects.toThrow(/positive integer/);
+    }
   });
 });

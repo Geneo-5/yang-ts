@@ -29,6 +29,8 @@ export interface ReadMountedYangLibraryOptions {
   libraryResource?: string;
   /** NMDA datastore to read the library from; absent = the RFC 8040 `/data/` subtree. */
   datastore?: RestconfDatastore;
+  /** Abort signal forwarded to every probe; absent = the client's base signal. */
+  signal?: AbortSignal;
 }
 
 const YANG_LIBRARY_LEAF = "ietf-yang-library:yang-library";
@@ -86,7 +88,7 @@ export async function readMountedYangLibrary(
         method: "GET",
         path: `${base}/${leaf}`,
         headers: { Accept: "application/yang-data+json" },
-      });
+      }, options.signal ? { signal: options.signal } : undefined);
       payload = await response.json();
     } catch (error) {
       if (error instanceof RestconfRequestError && error.status === 404) continue;

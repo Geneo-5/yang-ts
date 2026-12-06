@@ -633,6 +633,31 @@ compilé par `content-id`), un montage `inline` ne sert qu'une mount point à un
 seule instance ; plusieurs instances inline répondent `unavailable` plutôt que
 de servir un schéma deviné.
 
+Depuis 2.9.6, la préparation est bornée et annulable : un seul `signal` traverse
+tout le pipeline (`/schema-mounts`, chaque sonde de librairie, chaque fetch de
+schéma) et rejette immédiatement dès son abort — les retries viennent des règles
+du client (GET idempotents, configurées à la création du client) ; les fetch de
+sources de modules sont de simples GET et n'ont pas de retry. Une librairie
+`shared-schema` n'est lue qu'une fois par mount point (toutes les instances
+doivent porter le même `content-id` — RFC 8528 §3.3), avec repli sur des lectures
+par instance si la lecture ancrée échoue. `maxInstances` borne le nombre de
+lectures de librairie effectuées — les instances `void` ou sans chemin n'en
+consomment aucune — et les instances au-delà du budget sont rapportées
+`unavailable` avec le budget nommé, jamais servies :
+
+```ts
+import { prepareSchemaMounts, validateDataTree } from "yang-browser-engine";
+
+const controller = new AbortController();
+const prepared = await prepareSchemaMounts({
+  client, schema, document,
+  baseUrl: "https://host/restconf",
+  signal: controller.signal,
+  maxInstances: 25,
+});
+const verdict = validateDataTree(schema, document, { mounts: prepared.provider });
+```
+
 ### 9.3 Construire les requêtes (sans les envoyer)
 
 Les constructeurs de requêtes produisent des `RestconfDataRequest` /

@@ -53,6 +53,8 @@ export interface CompileMountedSchemaOptions {
   cache?: MountedSchemaCache;
   /** Fetch implementation; defaults to globalThis.fetch when available. */
   fetchImpl?: typeof fetch;
+  /** Abort signal forwarded to every schema fetch; absent = no signal. */
+  signal?: AbortSignal;
 }
 
 function firstLocation(entry: YangLibraryModuleEntry): string | undefined {
@@ -93,11 +95,11 @@ function findEntry(inventory: YangLibraryInventory, kind: "module" | "submodule"
   return [...candidates].sort((a, b) => (b.revision ?? "").localeCompare(a.revision ?? ""))[0];
 }
 
-function locationLoader(inventory: YangLibraryInventory, fetchImpl: typeof fetch): YangModuleLoader {
+function locationLoader(inventory: YangLibraryInventory, fetchImpl: typeof fetch, signal?: AbortSignal): YangModuleLoader {
   const sourceText = async (entry: YangLibraryModuleEntry): Promise<YangDocument | undefined> => {
     const url = firstLocation(entry);
     if (!url) return undefined;
-    const response = await fetchImpl(url, { headers: { accept: "application/yang" } });
+    const response = await fetchImpl(url, { headers: { accept: "application/yang" }, ...(signal ? { signal } : {}) });
     if (!response.ok) throw new Error(`Schema request failed: ${response.status} for ${url}`);
     return response.text();
   };
@@ -113,8 +115,8 @@ function locationLoader(inventory: YangLibraryInventory, fetchImpl: typeof fetch
   };
 }
 
-async function fetchRoot(entry: YangLibraryModuleEntry, url: string, fetchImpl: typeof fetch): Promise<YangModule | { status: "unavailable"; reason: string }> {
-  const response = await fetchImpl(url, { headers: { accept: "application/yang" } });
+async function fetchRoot(entry: YangLibraryModuleEntry, url: string, fetchImpl: typeof fetch, signal?: AbortSignal): Promise<YangModule | { status: "unavailable"; reason: string }> {
+  const response = await fetchImpl(url, { headers: { accept: "application/yang" }, ...(signal ? { signal } : {}) });
   if (!response.ok) return { status: "unavailable", reason: `Schema request failed: ${response.status} for ${url} (module '${entry.name}')` };
   const text = await response.text();
   try {
@@ -154,12 +156,12 @@ export async function compileMountedSchema(
   for (const entry of roots) {
     const url = firstLocation(entry);
     if (!url) return { status: "unavailable", reason: `Module '${entry.name}' carries no location` };
-    const result = await fetchRoot(entry, url, fetchImpl);
+    const result = await fetchRoot(entry, url, fetchImpl, options.signal);
     if ("status" in result) return result;
     parsedRoots.push(result);
   }
 
-  const set = await resolveModuleSet(parsedRoots, locationLoader(inventory, fetchImpl));
+  const set = await resolveModuleSet(parsedRoots, locationLoader(inventory, fetchImpl, options.signal));
   if (set.diagnostics.length > 0) {
     const summary = set.diagnostics.map(diagnostic => `${diagnostic.code}: ${diagnostic.message}`).join("; ");
     return { status: "unavailable", reason: `Module resolution failed: ${summary}` };
