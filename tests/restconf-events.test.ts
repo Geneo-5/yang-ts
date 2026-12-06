@@ -183,3 +183,51 @@ describe("createRestconfNotificationStream (§204)", () => {
     }
   });
 });
+
+describe("withCredentials passthrough (§204)", () => {
+  class FakeDefaultEventSource {
+    static instances: Array<{ url: string; init?: { withCredentials?: boolean } | undefined }> = [];
+    onopen: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    onmessage: ((event: { data: string }) => void) | null = null;
+    constructor(url: string, init?: { withCredentials?: boolean }) {
+      FakeDefaultEventSource.instances.push({ url, init });
+    }
+    close(): void {}
+  }
+
+  it("passes withCredentials to the default EventSource factory", async () => {
+    const real = globalThis.EventSource;
+    FakeDefaultEventSource.instances = [];
+    (globalThis as { EventSource?: unknown }).EventSource = FakeDefaultEventSource;
+    try {
+      const subscription = createRestconfNotificationStream({
+        baseUrl: "https://host",
+        fetchImpl: STREAM_DISCOVERY,
+        withCredentials: true,
+      });
+      await subscription.ready;
+      expect(FakeDefaultEventSource.instances[0]?.init).toEqual({ withCredentials: true });
+      subscription.close();
+    } finally {
+      (globalThis as { EventSource?: unknown }).EventSource = real;
+    }
+  });
+
+  it("omits the init object by default", async () => {
+    const real = globalThis.EventSource;
+    FakeDefaultEventSource.instances = [];
+    (globalThis as { EventSource?: unknown }).EventSource = FakeDefaultEventSource;
+    try {
+      const subscription = createRestconfNotificationStream({
+        baseUrl: "https://host",
+        fetchImpl: STREAM_DISCOVERY,
+      });
+      await subscription.ready;
+      expect(FakeDefaultEventSource.instances[0]?.init).toBeUndefined();
+      subscription.close();
+    } finally {
+      (globalThis as { EventSource?: unknown }).EventSource = real;
+    }
+  });
+});

@@ -15,7 +15,7 @@ const PUBLIC_VALUES = [
   "activeCaseFields", "activeRequiredValues", "listEntryFields", "listEntryValues", "withListEntry",
   "formValuesToRestconfBody", "formInputToRestconfBody", "formPathToYangPathSegments",
   "validateDataTree", "evaluateCandidates", "buildAccessibleTree", "createConstraintEvaluator",
-  "createRestconfModuleLoader", "findSchemaLibraryMismatches", "yangLibraryInventory", "compileInputsFromInventory", "yangJsonToDocument", "documentToYangJson", "YangJsonError", "restconfErrorToFieldPath", "conditionalHeaders", "discoverRestconfRoot", "readYangLibraryId", "watchYangLibrary", "createRestconfYangPatchRequest", "readYangPatchStatus", "createRestconfClient", "RestconfRequestError", "RestconfNetworkError", "parseRestconfNotification", "RestconfNotificationError",
+  "createRestconfModuleLoader", "findSchemaLibraryMismatches", "yangLibraryInventory", "compileInputsFromInventory", "yangJsonToDocument", "documentToYangJson", "YangJsonError", "restconfErrorToFieldPath", "conditionalHeaders", "discoverRestconfRoot", "readYangLibraryId", "watchYangLibrary", "createRestconfYangPatchRequest", "readYangPatchStatus", "createRestconfClient", "RestconfRequestError", "RestconfNetworkError", "parseRestconfNotification", "RestconfNotificationError", "createFetchEventSource",
   "createRestconfNotificationStream", "readSchemaMounts", "discoverMountPointInstances", "readMountedYangLibrary",
   "compileMountedSchema", "createMountedSchemaCache",
   "prepareSchemaMounts",

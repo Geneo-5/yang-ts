@@ -1043,6 +1043,34 @@ const stream = createRestconfNotificationStream({
 });
 ```
 
+### Authentifier le flux (`withCredentials`, `createFetchEventSource`)
+
+Un `EventSource` navigateur ne peut pas envoyer d'en-tête `Authorization` et n'envoie les cookies qu'avec
+`withCredentials`. L'option `withCredentials: true` de `createRestconfNotificationStream` est donc
+transmise à la fabrique par défaut — les hôtes fournissant leur propre `createEventSource` contrôlent
+l'objet eux-mêmes. Pour les cas qui exigent des en-têtes ou une réprise maîtrisée, `createFetchEventSource`
+parle SSE directement sur `fetch` : il réutilise la source d'en-têtes du client (objet statique ou fournisseur
+par connexion — même type que `createRestconfClient`), transmet les credentials, analyse les trames SSE
+(`data`, `id`, `retry`) et **reprend avec `Last-Event-ID`** à chaque reconnexion, avec le même cadre
+d'attente exponentielle plafonnée que le flux. Il pilote sa propre reconnexion ; il n'est pas une fabrique
+pour le wrapper (qui gère son propre cycle de vie) mais un consommateur autonome.
+
+```ts
+import { createFetchEventSource } from "yang-browser-engine";
+
+const source = createFetchEventSource({
+  url: streamUrl,
+  headers: { Authorization: "Bearer " + token },   // ou un fournisseur par connexion
+  credentials: "include",                          // cookies de session
+  signal: controller.signal,
+  reconnect: { delayMs: 500, maxDelayMs: 30_000 },
+});
+source.onopen = () => void 0;
+source.onmessage = ({ data, id }) => void [data, id];
+source.onerror = () => void 0;
+source.close();                                    // idempotent ; les trames tardives sont ignorées
+```
+
 ### Décoder une notification (`parseRestconfNotification`)
 
 Le flux livre des payloads SSE bruts ; `parseRestconfNotification` décode le

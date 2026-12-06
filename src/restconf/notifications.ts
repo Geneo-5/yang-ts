@@ -54,6 +54,8 @@ export interface RestconfNotificationStreamOptions {
   reconnect?: RestconfReconnectOptions;
   /** Appended to the discovered stream location; validated synchronously. */
   query?: RestconfStreamQuery;
+  /** Forwarded to the default browser `EventSource` factory (cookie sessions); hosts providing `createEventSource` control it themselves. */
+  withCredentials?: boolean;
 }
 
 function buildStreamQuery(query: RestconfStreamQuery | undefined): string {
@@ -365,7 +367,9 @@ export function createRestconfNotificationStream(options: RestconfNotificationSt
       if (typeof globalThis.EventSource !== "function") {
         throw new Error("No EventSource implementation available: pass createEventSource or run in a browser");
       }
-      return new globalThis.EventSource(candidate);
+      return options.withCredentials
+        ? new globalThis.EventSource(candidate, { withCredentials: true })
+        : new globalThis.EventSource(candidate);
     });
     emit("connecting");
     openForever(makeSource, resolvedUrl);

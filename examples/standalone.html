@@ -3911,6 +3911,7 @@ var YangEngine = (() => {
     compileYangModules: () => compileYangModules,
     conditionalHeaders: () => conditionalHeaders,
     createConstraintEvaluator: () => createConstraintEvaluator,
+    createFetchEventSource: () => createFetchEventSource,
     createFormModel: () => createFormModel,
     createMountedSchemaCache: () => createMountedSchemaCache,
     createRestconfActionRequest: () => createRestconfActionRequest,
@@ -9902,7 +9903,7 @@ var YangEngine = (() => {
         if (typeof globalThis.EventSource !== "function") {
           throw new Error("No EventSource implementation available: pass createEventSource or run in a browser");
         }
-        return new globalThis.EventSource(candidate);
+        return options.withCredentials ? new globalThis.EventSource(candidate, { withCredentials: true }) : new globalThis.EventSource(candidate);
       });
       emit("connecting");
       openForever(makeSource, resolvedUrl);
@@ -10742,6 +10743,138 @@ var YangEngine = (() => {
       }
     };
     return { provider, report };
+  }
+
+  // src/restconf/fetch-event-source.ts
+  function createFetchEventSource(options) {
+    const fetchImpl = options.fetchImpl ?? globalThis.fetch?.bind(globalThis);
+    const reconnectDelay = options.reconnect?.delayMs ?? 500;
+    const maxDelay = options.reconnect?.maxDelayMs ?? 3e4;
+    const signal = options.signal;
+    const internal = new AbortController();
+    let closed = false;
+    let attempts = 0;
+    let timer;
+    let retryOverride;
+    let lastId;
+    let buffer = "";
+    const abortFromSignal = () => internal.abort();
+    if (signal) {
+      if (signal.aborted) internal.abort();
+      else signal.addEventListener("abort", abortFromSignal, { once: true });
+    }
+    const close = () => {
+      if (closed) return;
+      closed = true;
+      if (timer !== void 0) clearTimeout(timer);
+      if (signal) signal.removeEventListener("abort", abortFromSignal);
+      try {
+        internal.abort();
+      } catch {
+      }
+    };
+    const resolveHeaders = async () => {
+      const source2 = options.headers;
+      if (!source2) return {};
+      const resolved = typeof source2 === "function" ? await source2({ method: "GET", path: options.url }) : source2;
+      return resolved ?? {};
+    };
+    const dispatchFrame = (raw) => {
+      const dataLines = [];
+      let retry;
+      let frameId;
+      for (const line of raw.split(/\r?\n/)) {
+        if (line === "" || line.startsWith(":")) continue;
+        const colon = line.indexOf(":");
+        const field = colon === -1 ? line : line.slice(0, colon);
+        let value = colon === -1 ? "" : line.slice(colon + 1);
+        if (value.startsWith(" ")) value = value.slice(1);
+        if (field === "data") dataLines.push(value);
+        else if (field === "id") frameId = value;
+        else if (field === "retry") {
+          const parsed = Number.parseInt(value, 10);
+          if (Number.isFinite(parsed) && parsed >= 0) retry = parsed;
+        }
+      }
+      if (frameId !== void 0) lastId = frameId;
+      if (retry !== void 0) retryOverride = retry;
+      if (dataLines.length === 0) return;
+      const message = { data: dataLines.join("\n") };
+      if (lastId !== void 0) message.id = lastId;
+      if (!closed) source.onmessage?.(message);
+    };
+    const processChunk = (text) => {
+      buffer += text;
+      const parts = buffer.split(/\r?\n\r?\n/);
+      buffer = parts.pop() ?? "";
+      for (const frame of parts) dispatchFrame(frame);
+    };
+    const scheduleReconnect = () => {
+      if (closed || signal?.aborted) return;
+      const wait = retryOverride ?? Math.min(maxDelay, reconnectDelay * 2 ** attempts);
+      retryOverride = void 0;
+      attempts++;
+      timer = setTimeout(() => {
+        void connect();
+      }, wait);
+    };
+    const connect = async () => {
+      if (closed || signal?.aborted) return;
+      if (!fetchImpl) {
+        emitError();
+        return;
+      }
+      let response;
+      try {
+        const hostHeaders = await resolveHeaders();
+        const headers = new Headers({ Accept: "text/event-stream", ...hostHeaders });
+        if (lastId !== void 0) headers.set("Last-Event-ID", lastId);
+        response = await fetchImpl(options.url, {
+          headers,
+          ...options.credentials ? { credentials: options.credentials } : {},
+          signal: internal.signal,
+          cache: "no-cache"
+        });
+      } catch {
+        emitError();
+        scheduleReconnect();
+        return;
+      }
+      if (!response.ok || !response.body) {
+        emitError();
+        scheduleReconnect();
+        return;
+      }
+      source.onopen?.();
+      try {
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        for (; ; ) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          processChunk(decoder.decode(value, { stream: true }));
+        }
+        processChunk(decoder.decode());
+      } catch {
+      }
+      if (closed || signal?.aborted) return;
+      emitError();
+      scheduleReconnect();
+    };
+    const emitError = () => {
+      if (!closed) source.onerror?.();
+    };
+    const source = {
+      onopen: null,
+      onmessage: null,
+      onerror: null,
+      get lastEventId() {
+        return lastId;
+      },
+      close
+    };
+    void connect();
+    return source;
   }
 
   // src/restconf/schema-mismatch.ts

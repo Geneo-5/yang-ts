@@ -80,6 +80,8 @@ export {
   prepareSchemaMounts,
 } from "./restconf/prepare-mounts.js";
 export type { RestconfStreamState, RestconfStreamQuery, RestconfNotification, RestconfNotificationErrorCode, ParseRestconfNotificationOptions } from "./restconf/notifications.js";
+export { createFetchEventSource } from "./restconf/fetch-event-source.js";
+export type { FetchEventSource, FetchEventSourceMessage, FetchEventSourceOptions } from "./restconf/fetch-event-source.js";
 export {
   findSchemaLibraryMismatches,
 } from "./restconf/schema-mismatch.js";
