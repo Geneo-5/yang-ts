@@ -9365,6 +9365,21 @@ var YangEngine = (() => {
   }
 
   // src/restconf/notifications.ts
+  function buildStreamQuery(query) {
+    if (!query) return "";
+    const parts = [];
+    for (const [wire, value, kind] of [
+      ["start-time", query.startTime, "time"],
+      ["stop-time", query.stopTime, "time"],
+      ["filter", query.filter, "text"]
+    ]) {
+      if (value === void 0) continue;
+      if (typeof value !== "string" || value.trim() === "") throw new Error(`Stream query '${wire}' must be a non-empty string`);
+      if (kind === "time" && Number.isNaN(Date.parse(value))) throw new Error(`Stream query '${wire}' is not a parseable time: '${value}'`);
+      parts.push(`${wire}=${encodeURIComponent(value)}`);
+    }
+    return parts.join("&");
+  }
   function findStreamLocation(payload, streamName, encoding) {
     if (!payload || typeof payload !== "object") return void 0;
     const wrapper = payload;
@@ -9386,6 +9401,7 @@ var YangEngine = (() => {
   }
   var joinUrl2 = (base, path) => `${base.replace(/\/+$/, "")}/${path.replace(/^\/+/, "")}`;
   function createRestconfNotificationStream(options) {
+    const streamQuery = buildStreamQuery(options.query);
     const fetchImpl = options.fetchImpl ?? globalThis.fetch?.bind(globalThis);
     const reconnectDelay = options.reconnect?.delayMs ?? 500;
     const maxDelay = options.reconnect?.maxDelayMs ?? 3e4;
@@ -9462,7 +9478,8 @@ var YangEngine = (() => {
       if (!location) {
         throw new Error(`The server announces no '${streamName}' stream access with ${encoding} encoding`);
       }
-      resolvedUrl = /^[\w+.-]+:\/\//.test(location) ? location : joinUrl2(options.baseUrl, location);
+      const base = /^[\w+.-]+:\/\//.test(location) ? location : joinUrl2(options.baseUrl, location);
+      resolvedUrl = streamQuery ? `${base}${base.includes("?") ? "&" : "?"}${streamQuery}` : base;
       const makeSource = options.createEventSource ?? ((candidate) => {
         if (typeof globalThis.EventSource !== "function") {
           throw new Error("No EventSource implementation available: pass createEventSource or run in a browser");

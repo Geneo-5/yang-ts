@@ -16,7 +16,7 @@ const DOCUMENTED_APIS = [
   "activeCaseFields", "activeRequiredValues", "listEntryFields", "listEntryValues", "withListEntry",
   "yangJsonToDocument", "documentToYangJson", "YangJsonError", "restconfErrorToFieldPath", "conditionalHeaders", "discoverRestconfRoot", "readYangLibraryId", "watchYangLibrary", "createRestconfYangPatchRequest", "readYangPatchStatus",
   "createRestconfModuleLoader", "findSchemaLibraryMismatches", "yangLibraryInventory", "compileInputsFromInventory",
-  "nodeToRestconfDataPath", "nodeToRestconfDatastorePath", "nodeToXPath",
+  "nodeToRestconfDataPath", "nodeToRestconfDatastorePath", "nodeToXPath", "createRestconfNotificationStream",
   "createRestconfGetRequest", "createRestconfDatastoreRequest", "createRestconfNmdaProbeRequest",
   "createRestconfSetRequest", "createRestconfAddRequest", "createRestconfUpdateRequest",
   "createRestconfDeleteRequest", "createRestconfRpcRequest", "createRestconfActionRequest",

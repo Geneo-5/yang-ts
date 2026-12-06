@@ -1021,6 +1021,28 @@ stream.streamUrl;          // l'URL découverte
 stream.close();            // libère l'EventSource ; idempotent
 ```
 
+Le flux peut porter des paramètres de requête RFC 8040 §4.8 via l'option
+`query` : `startTime` et `stopTime` (heures lisibles — elles doivent se
+parser, sinon l'appel lève immédiatement) et `filter` (syntaxe propre au
+serveur, seul le caractère non vide est vérifié). Les valeurs sont encodées
+et jointes à l'URL découverte (avec `&` si elle porte déjà une requête) ;
+le serveur décide s'il les honore (RFC 8040 §6.3.1 les autorise, ne les
+impose pas).
+
+```ts
+const stream = createRestconfNotificationStream({
+  baseUrl: window.location.origin,
+  restconfRoot: "/restconf",
+  encoding: "json",
+  query: {
+    startTime: "2026-12-01T00:00:00Z",
+    stopTime: "2026-12-06T00:00:00Z",
+    filter: "ietf-restconf-monitoring:interface-up",
+  },
+  onNotification: ({ data }) => void data,
+});
+```
+
 ## 10. Sécurité des sources non fiables
 
 Le moteur parse du YANG **venu du réseau**. Trois lignes de défense :

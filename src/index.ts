@@ -77,7 +77,7 @@ export {
 export {
   prepareSchemaMounts,
 } from "./restconf/prepare-mounts.js";
-export type { RestconfStreamState } from "./restconf/notifications.js";
+export type { RestconfStreamState, RestconfStreamQuery } from "./restconf/notifications.js";
 export {
   findSchemaLibraryMismatches,
 } from "./restconf/schema-mismatch.js";

@@ -16,6 +16,16 @@ export interface RestconfReconnectOptions {
   maxDelayMs?: number;
 }
 
+/** Stream query parameters (RFC 8040 §4.8, §6.3.1 — MAY-supported by the server). */
+export interface RestconfStreamQuery {
+  /** Replay buffer start time (RFC 3339-ish; must parse). */
+  startTime?: string;
+  /** Replay buffer stop time (RFC 3339-ish; must parse). */
+  stopTime?: string;
+  /** Boolean notification filter; server-specific syntax, only checked non-empty. */
+  filter?: string;
+}
+
 export interface RestconfNotificationStreamOptions {
   /** Origin of the server, e.g. `https://host`. */
   baseUrl: string;
@@ -37,6 +47,24 @@ export interface RestconfNotificationStreamOptions {
   signal?: AbortSignal;
   /** Reconnect pacing (capped exponential). */
   reconnect?: RestconfReconnectOptions;
+  /** Appended to the discovered stream location; validated synchronously. */
+  query?: RestconfStreamQuery;
+}
+
+function buildStreamQuery(query: RestconfStreamQuery | undefined): string {
+  if (!query) return "";
+  const parts: string[] = [];
+  for (const [wire, value, kind] of [
+    ["start-time", query.startTime, "time"],
+    ["stop-time", query.stopTime, "time"],
+    ["filter", query.filter, "text"],
+  ] as const) {
+    if (value === undefined) continue;
+    if (typeof value !== "string" || value.trim() === "") throw new Error(`Stream query '${wire}' must be a non-empty string`);
+    if (kind === "time" && Number.isNaN(Date.parse(value))) throw new Error(`Stream query '${wire}' is not a parseable time: '${value}'`);
+    parts.push(`${wire}=${encodeURIComponent(value)}`);
+  }
+  return parts.join("&");
 }
 
 export interface RestconfNotificationStream {
@@ -77,6 +105,7 @@ function findStreamLocation(payload: unknown, streamName: string, encoding: stri
 const joinUrl = (base: string, path: string): string => `${base.replace(/\/+$/, "")}/${path.replace(/^\/+/, "")}`;
 
 export function createRestconfNotificationStream(options: RestconfNotificationStreamOptions): RestconfNotificationStream {
+  const streamQuery = buildStreamQuery(options.query);
   const fetchImpl = options.fetchImpl ?? globalThis.fetch?.bind(globalThis);
   const reconnectDelay = options.reconnect?.delayMs ?? 500;
   const maxDelay = options.reconnect?.maxDelayMs ?? 30_000;
@@ -160,7 +189,8 @@ export function createRestconfNotificationStream(options: RestconfNotificationSt
     if (!location) {
       throw new Error(`The server announces no '${streamName}' stream access with ${encoding} encoding`);
     }
-    resolvedUrl = /^[\w+.-]+:\/\//.test(location) ? location : joinUrl(options.baseUrl, location);
+    const base = /^[\w+.-]+:\/\//.test(location) ? location : joinUrl(options.baseUrl, location);
+    resolvedUrl = streamQuery ? `${base}${base.includes("?") ? "&" : "?"}${streamQuery}` : base;
     const makeSource = options.createEventSource ?? ((candidate: string): EventSource => {
       if (typeof globalThis.EventSource !== "function") {
         throw new Error("No EventSource implementation available: pass createEventSource or run in a browser");
