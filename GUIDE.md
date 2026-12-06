@@ -889,6 +889,19 @@ const read = await client.send(createRestconfGetRequest(path));
 await client.send(editRequest, { headers: conditionalHeaders(read) });
 ```
 
+Pour des éditions atomiques multi-nœuds, `createRestconfYangPatchRequest(edits, options)` construit un `PATCH` en `application/yang-patch+json` (RFC 8072) : chaque édition porte un `edit-id` unique, une opération (`create`, `delete`, `insert`, `merge`, `move`, `replace`, `remove`) et une cible — absolue commençant par `/` dont le premier nœud est de premier niveau pour la cible données (jamais `/` seul), ou `/` (la ressource visée elle-même) ou `/<enfant>…` pour une cible de configuration. `point` est requis pour `insert`|`move` avec `where` `before`|`after` et refusé sinon ; `where` n'existe que pour `insert`|`move` ; `value` est requis pour `create`|`merge`|`replace`|`insert` et refusé pour les autres. Le `patch-id` est obligatoire (traçabilité) ; `targetPath` vise une ressource de configuration (vide = racine données). Le plain PATCH reste la valeur par défaut. `readYangPatchStatus(body)` lit la réponse `yang-patch-status` : `patchId`, `ok` (vrai seulement si le wrapper porte `ok` et qu'aucune erreur globale ou par édition n'existe), `globalErrors` et `edits` (chaque édition porte son `edit-id`, son `ok` et ses erreurs typées) ; retourne `undefined` sans le wrapper.
+
+```ts
+import { createRestconfYangPatchRequest, readYangPatchStatus } from "yang-browser-engine";
+
+const patch = createRestconfYangPatchRequest([
+  { editId: "edit1", operation: "create", target: "/jb:song=Rope", value: { song: [{ index: 7 }] } },
+], { patchId: "playlist-edit-1", comment: "Ajouter un titre" });
+const response = await client.send(patch);
+const status = readYangPatchStatus(response.json);
+if (status && !status.ok) console.warn(status.globalErrors, status.edits);
+```
+
 ### 9.5 Le client RESTCONF (exécution des requêtes)
 
 Les constructeurs produisent les requêtes ; `createRestconfClient` les

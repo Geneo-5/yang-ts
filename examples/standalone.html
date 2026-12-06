@@ -3924,6 +3924,7 @@ var YangEngine = (() => {
     createRestconfRpcRequest: () => createRestconfRpcRequest,
     createRestconfSetRequest: () => createRestconfSetRequest,
     createRestconfUpdateRequest: () => createRestconfUpdateRequest,
+    createRestconfYangPatchRequest: () => createRestconfYangPatchRequest,
     deserializeCompiledSchema: () => deserializeCompiledSchema,
     discoverMountPointInstances: () => discoverMountPointInstances,
     documentToYangJson: () => documentToYangJson,
@@ -3945,6 +3946,7 @@ var YangEngine = (() => {
     readRestconfData: () => readRestconfData,
     readRestconfRpcOutput: () => readRestconfRpcOutput,
     readSchemaMounts: () => readSchemaMounts,
+    readYangPatchStatus: () => readYangPatchStatus,
     resolveModuleSet: () => resolveModuleSet,
     restconfErrorToFieldPath: () => restconfErrorToFieldPath,
     restconfRpcPath: () => restconfRpcPath,
@@ -10623,6 +10625,114 @@ var YangEngine = (() => {
     const lastModified = response.headers.get("last-modified");
     if (lastModified) headers["If-Unmodified-Since"] = lastModified;
     return headers;
+  }
+
+  // src/restconf/yang-patch.ts
+  var OPERATIONS = ["create", "delete", "insert", "merge", "move", "replace", "remove"];
+  var WHERES = ["before", "after", "first", "last"];
+  var VALUE_OPS = ["create", "merge", "replace", "insert"];
+  var POINT_OPS = ["insert", "move"];
+  function requireTarget(target, configuration) {
+    if (typeof target !== "string" || target.trim() === "") throw new Error("YANG Patch edit target is required");
+    if (!target.startsWith("/")) throw new Error(`YANG Patch target '${target}' must start with '/'`);
+    if (!configuration && target === "/") throw new Error("YANG Patch datastore target must not be exactly '/'");
+  }
+  function renderEdit(edit) {
+    const rendered = { "edit-id": edit.editId, operation: edit.operation, target: edit.target };
+    if (edit.point !== void 0) rendered.point = edit.point;
+    if (edit.where !== void 0) rendered.where = edit.where;
+    if (edit.value !== void 0) rendered.value = edit.value;
+    return rendered;
+  }
+  function createRestconfYangPatchRequest(edits, options) {
+    if (!Array.isArray(edits) || edits.length === 0) throw new Error("YANG Patch requires at least one edit");
+    if (typeof options?.patchId !== "string" || options.patchId.trim() === "") throw new Error("YANG Patch requires a non-empty patchId");
+    if (options.comment !== void 0 && typeof options.comment !== "string") throw new Error("YANG Patch comment must be a string");
+    const configuration = (options.targetPath?.length ?? 0) > 0;
+    const seen = /* @__PURE__ */ new Set();
+    for (const edit of edits) {
+      if (typeof edit?.editId !== "string" || edit.editId.trim() === "") throw new Error("YANG Patch edit requires a non-empty edit-id");
+      if (seen.has(edit.editId)) throw new Error(`YANG Patch edit-id '${edit.editId}' is duplicated`);
+      seen.add(edit.editId);
+      if (!OPERATIONS.includes(edit.operation)) throw new Error(`YANG Patch operation '${edit.operation}' is not one of: ${OPERATIONS.join(", ")}`);
+      requireTarget(edit.target, configuration);
+      if (edit.point !== void 0 && (typeof edit.point !== "string" || !edit.point.startsWith("/"))) {
+        throw new Error(`YANG Patch point '${edit.point}' must be an absolute path expression starting with '/'`);
+      }
+      const needsPoint = POINT_OPS.includes(edit.operation) && (edit.where === "before" || edit.where === "after");
+      if (needsPoint && edit.point === void 0) throw new Error(`YANG Patch ${edit.operation} with where '${edit.where}' requires a point`);
+      if (!needsPoint && edit.point !== void 0) throw new Error(`YANG Patch point is only valid for insert|move with where before|after`);
+      if (edit.where !== void 0) {
+        if (!WHERES.includes(edit.where)) throw new Error(`YANG Patch where '${edit.where}' is not one of: ${WHERES.join(", ")}`);
+        if (!POINT_OPS.includes(edit.operation)) throw new Error(`YANG Patch where is only valid for insert|move`);
+      }
+      if (VALUE_OPS.includes(edit.operation) && edit.value === void 0) throw new Error(`YANG Patch ${edit.operation} requires a value`);
+      if (!VALUE_OPS.includes(edit.operation) && edit.value !== void 0) throw new Error(`YANG Patch ${edit.operation} does not accept a value`);
+    }
+    const wrapper = { "patch-id": options.patchId };
+    if (options.comment !== void 0) wrapper.comment = options.comment;
+    wrapper.edit = edits.map(renderEdit);
+    return {
+      method: "PATCH",
+      path: nodeToRestconfDataPath(options.targetPath ?? [], options.restconfRoot),
+      headers: { "Content-Type": "application/yang-patch+json", Accept: "application/yang-patch-status+json" },
+      body: { "ietf-yang-patch:yang-patch": wrapper }
+    };
+  }
+  function textOf2(value) {
+    if (value === void 0 || value === null) return void 0;
+    if (Array.isArray(value)) return textOf2(value[0]);
+    if (typeof value === "string") return value;
+    if (typeof value === "number" || typeof value === "boolean") return String(value);
+    return void 0;
+  }
+  function errorOf(raw) {
+    if (raw === void 0 || raw === null || typeof raw !== "object" || Array.isArray(raw)) return void 0;
+    const record = raw;
+    const error = {};
+    const type = textOf2(record["error-type"]);
+    const tag = textOf2(record["error-tag"]);
+    const path = textOf2(record["error-path"]);
+    const message = textOf2(record["error-message"]);
+    if (type !== void 0) error.errorType = type;
+    if (tag !== void 0) error.errorTag = tag;
+    if (path !== void 0) error.errorPath = path;
+    if (message !== void 0) error.errorMessage = message;
+    return error;
+  }
+  function errorsOf(raw) {
+    if (raw === void 0 || raw === null || typeof raw !== "object" || Array.isArray(raw)) return [];
+    const list = raw.error;
+    if (!Array.isArray(list)) return [];
+    return list.map(errorOf).filter((error) => error !== void 0);
+  }
+  function readYangPatchStatus(body) {
+    if (body === void 0 || body === null || typeof body !== "object" || Array.isArray(body)) return void 0;
+    const wrapper = body["ietf-yang-patch:yang-patch-status"];
+    if (wrapper === void 0 || wrapper === null || typeof wrapper !== "object" || Array.isArray(wrapper)) return void 0;
+    const record = wrapper;
+    const globalErrors = errorsOf(record["global-errors"]).length > 0 ? errorsOf(record["global-errors"]) : errorsOf(record.errors);
+    const editStatus = record["edit-status"];
+    const edits = [];
+    if (editStatus !== void 0 && editStatus !== null && typeof editStatus === "object" && !Array.isArray(editStatus)) {
+      const list = editStatus.edit;
+      if (Array.isArray(list)) {
+        for (const entry of list) {
+          if (entry === void 0 || entry === null || typeof entry !== "object" || Array.isArray(entry)) continue;
+          const item = entry;
+          const editId = textOf2(item["edit-id"]);
+          if (editId === void 0) continue;
+          edits.push({ editId, ok: item.ok !== void 0, errors: errorsOf(item.errors) });
+        }
+      }
+    }
+    const wrapperOk = record.ok !== void 0;
+    return {
+      patchId: textOf2(record["patch-id"]),
+      ok: wrapperOk && globalErrors.length === 0 && edits.every((edit) => edit.ok),
+      globalErrors,
+      edits
+    };
   }
 
   // src/forms/error-path.ts
