@@ -1152,6 +1152,50 @@ try {
 }
 ```
 
+### Découvrir les flux proposés (`discoverSubscribedNotificationStreams`)
+
+`discoverSubscribedNotificationStreams` interroge le magasin opérationnel
+`ietf-subscribed-notifications:streams/stream` (RFC 8650 §3.2 — **pas**
+`ietf-restconf-monitoring`, dont le support n'est pas requis) et renvoie les
+lignes typées des flux que le serveur peut établir : `name` (clé de liste),
+`description`, `replaySupport` (vraie si la feuille `replay-support` est
+présente et non `false`), `replayLogCreationTime` et `replayLogAgedTime`.
+La découverte **ne crée rien** : établir une souscription est un RPC séparé.
+Un 404 renvoie une liste vide (le serveur n'offre aucun flux) ; toute autre
+réponse non-OK ou un corps illisible lève une erreur. Les lignes sans `name`
+chaîne sont ignorées.
+
+```ts
+import { discoverSubscribedNotificationStreams } from "yang-browser-engine";
+
+const streams = await discoverSubscribedNotificationStreams({
+  baseUrl: window.location.origin,
+  restconfRoot: "/restconf",   // défaut
+});
+// streams : [{ name, description?, replaySupport?, replayLogCreationTime?, replayLogAgedTime? }]
+```
+
+Les erreurs RPC de souscription portent aussi l'identité typée de RFC 8650
+§3.3 (Table 1) : `RestconfRequestError.subscriptionError` vaut l'une des six
+identités — `dscp-unavailable`, `encoding-unsupported`, `filter-unsupported`,
+`insufficient-resources`, `no-such-subscription`, `replay-unsupported` — quand
+l'`error-app-tag` répond au préfixe `ietf-subscribed-notifications:` et à une
+identité de la Table 1 ; `errorAppTag` conserve toujours la valeur brute, même
+inconnue. Sans `error-app-tag`, les deux sont `undefined`.
+
+```ts
+import { createRestconfClient, RestconfRequestError } from "yang-browser-engine";
+
+try {
+  await client.send(establishSubscriptionRequest);
+} catch (error) {
+  if (error instanceof RestconfRequestError) {
+    // error.subscriptionError : identité typée ou undefined
+    // error.errorAppTag : valeur brute, toujours conservée
+  }
+}
+```
+
 ## 10. Sécurité des sources non fiables
 
 Le moteur parse du YANG **venu du réseau**. Trois lignes de défense :

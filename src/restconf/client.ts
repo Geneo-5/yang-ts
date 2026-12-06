@@ -68,6 +68,29 @@ export interface RestconfClientResponse {
   json(): Promise<unknown>;
 }
 
+/** RFC 8650 §3.3 Table 1 — general subscription error identities (event streams, first cut). */
+export type SubscribedNotificationError =
+  | "dscp-unavailable"
+  | "encoding-unsupported"
+  | "filter-unsupported"
+  | "insufficient-resources"
+  | "no-such-subscription"
+  | "replay-unsupported";
+
+const SUBSCRIPTION_ERROR_IDS: ReadonlySet<string> = new Set([
+  "dscp-unavailable", "encoding-unsupported", "filter-unsupported",
+  "insufficient-resources", "no-such-subscription", "replay-unsupported",
+]);
+
+/** Derive the typed identity from an RFC 8650 §3.3 `error-app-tag` (`<module>:<identity>`). */
+function subscriptionErrorOf(appTag: string | undefined): SubscribedNotificationError | undefined {
+  if (!appTag) return undefined;
+  const match = /^ietf-subscribed-notifications:(.+)$/.exec(appTag);
+  if (!match) return undefined;
+  const identity = match[1]!;
+  return SUBSCRIPTION_ERROR_IDS.has(identity) ? identity as SubscribedNotificationError : undefined;
+}
+
 /** Per-call sending overrides: conditional headers (`If-Match`, …), a signal replacing the base one, and a timeout (§203). */
 export interface RestconfSendOptions {
   headers?: Readonly<Record<string, string>>;
@@ -111,6 +134,9 @@ export class RestconfRequestError extends Error {
   readonly errorType: string | undefined;
   readonly errorTag: string | undefined;
   readonly errorPath: string | undefined;
+  readonly errorAppTag: string | undefined;
+  /** RFC 8650 §3.3 typed identity when the `error-app-tag` is a Table 1 subscription identity. */
+  readonly subscriptionError: SubscribedNotificationError | undefined;
   readonly errorMessages: readonly string[];
 
   constructor(
@@ -120,6 +146,7 @@ export class RestconfRequestError extends Error {
       errorType?: string | undefined;
       errorTag?: string | undefined;
       errorPath?: string | undefined;
+      errorAppTag?: string | undefined;
       errorMessages?: readonly string[] | undefined;
     } = {},
   ) {
@@ -129,6 +156,8 @@ export class RestconfRequestError extends Error {
     this.errorType = details.errorType;
     this.errorTag = details.errorTag;
     this.errorPath = details.errorPath;
+    this.errorAppTag = details.errorAppTag;
+    this.subscriptionError = subscriptionErrorOf(details.errorAppTag);
     this.errorMessages = details.errorMessages ?? [];
   }
 }
@@ -137,6 +166,7 @@ interface RawRpcError {
   "error-type"?: unknown;
   "error-tag"?: unknown;
   "error-path"?: unknown;
+  "error-app-tag"?: unknown;
   "error-message"?: unknown;
 }
 
@@ -166,6 +196,7 @@ async function typedError(response: { status: number; statusText: string }, body
     errorType: textOf(first["error-type"]),
     errorTag: textOf(first["error-tag"]),
     errorPath: textOf(first["error-path"]),
+    errorAppTag: textOf(first["error-app-tag"]),
     ...(messages.length > 0 ? { errorMessages: messages } : { errorMessages: errorPlaceholders }),
   });
 }

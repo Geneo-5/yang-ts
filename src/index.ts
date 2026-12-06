@@ -57,7 +57,7 @@ export {
   RestconfRequestError,
   RestconfNetworkError,
 } from "./restconf/client.js";
-export type { RestconfClient, RestconfClientResponse, RestconfSendOptions, RestconfHeaderSource, RestconfExecutableRequest, RestconfRetryOptions } from "./restconf/client.js";
+export type { RestconfClient, RestconfClientResponse, RestconfSendOptions, RestconfHeaderSource, RestconfExecutableRequest, RestconfRetryOptions, SubscribedNotificationError } from "./restconf/client.js";
 export {
   createRestconfNotificationStream,
   parseRestconfNotification,
@@ -118,6 +118,8 @@ export type { YangModule, YangStatement } from "./yang/ast.js";
 export type { FormField, FormControlKind, FormValidationStatus, FormRpcOperation } from "./forms/form-model.js";
 export { conditionalHeaders } from "./restconf/conditional.js";
 export { discoverRestconfRoot } from "./restconf/root-discovery.js";
+export { discoverSubscribedNotificationStreams } from "./restconf/subscriptions.js";
+export type { SubscribedNotificationStream, DiscoverSubscribedNotificationStreamsOptions } from "./restconf/subscriptions.js";
 export { readYangLibraryId, watchYangLibrary } from "./restconf/library-watch.js";
 export type { LibraryFlavour, YangLibraryId, ReadYangLibraryIdOptions, WatchYangLibraryOptions, WatchYangLibraryTrigger } from "./restconf/library-watch.js";
 export type { DiscoverRestconfRootOptions } from "./restconf/root-discovery.js";
