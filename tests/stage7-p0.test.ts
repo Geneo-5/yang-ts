@@ -1,4 +1,3 @@
-import { DOMParser } from "@xmldom/xmldom";
 import { describe, expect, it } from "vitest";
 import {
   buildAccessibleTree, compileYangModules, parseYang, resolveModuleSet,

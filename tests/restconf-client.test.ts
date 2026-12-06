@@ -5,11 +5,9 @@ import {
   createRestconfGetRequest,
   createRestconfDeleteRequest,
   createRestconfNmdaProbeRequest,
-  createRestconfRpcRequest,
   createRestconfSetRequest,
 } from "../src/index.js";
 import type { RestconfRequestError } from "../src/index.js";
-import type { RestconfDataRequest } from "../src/index.js";
 import type { YangPathSegment } from "../src/index.js";
 
 interface RecordedCall {
@@ -210,7 +208,7 @@ describe("createRestconfClient (§199)", () => {
 
   it("retries idempotent methods on transport failure and 5xx (§203)", async () => {
     let calls = 0;
-    const flaky = (async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const flaky = (async (): Promise<Response> => {
       calls++;
       if (calls === 1) throw new TypeError("network hiccup");
       if (calls === 2) return { ok: false, status: 503, statusText: "unavailable", headers: { get: () => null }, json: async () => undefined } as unknown as Response;

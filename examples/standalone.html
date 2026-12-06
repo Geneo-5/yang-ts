@@ -4478,6 +4478,7 @@ var YangEngine = (() => {
   // src/types/xsd-pattern.ts
   var xsdPatternCache = /* @__PURE__ */ new Map();
   var MAX_PATTERN_LENGTH = 256;
+  var MAX_QUANTIFIER_BOUND = 999;
   function compileXsdPattern(pattern) {
     if (xsdPatternCache.size >= 2048) xsdPatternCache.clear();
     if (xsdPatternCache.has(pattern)) return xsdPatternCache.get(pattern);
@@ -4858,8 +4859,8 @@ var YangEngine = (() => {
   function oversizedQuantifierBound(pattern) {
     const bounds = pattern.matchAll(/\{(\d+)(?:\s*,\s*(\d*))?\}/g);
     for (const match of bounds) {
-      if (match[1].length > 3) return true;
-      if (match[2] !== void 0 && match[2].length > 3) return true;
+      if (Number(match[1]) > MAX_QUANTIFIER_BOUND) return true;
+      if (match[2] !== void 0 && match[2] !== "" && Number(match[2]) > MAX_QUANTIFIER_BOUND) return true;
     }
     return false;
   }
@@ -5006,7 +5007,7 @@ var YangEngine = (() => {
   }
   var revisionOf2 = (module) => childOf(module, "revision")?.argument ?? "";
   var moduleId = (module) => `${module.argument}@${revisionOf2(module)}`;
-  function importedModule(context, prefix, modules, submodules = []) {
+  function importedModule(context, prefix, modules) {
     if (childOf(context, "prefix")?.argument === prefix) return context;
     const belongsTo = childOf(context, "belongs-to");
     if (belongsTo && childOf(belongsTo, "prefix")?.argument === prefix) {
@@ -5019,11 +5020,11 @@ var YangEngine = (() => {
     if (pinnedRevision) return candidates.find((candidate) => revisionOf2(candidate) === pinnedRevision);
     return candidates.sort((a, b) => revisionOf2(b).localeCompare(revisionOf2(a)))[0];
   }
-  function resolveQName(context, qname, modules, submodules = []) {
+  function resolveQName(context, qname, modules) {
     const split = qname.split(":");
     if (split.length === 1) return { module: context, name: split[0] };
     if (split.length !== 2) return void 0;
-    const module = importedModule(context, split[0], modules, submodules);
+    const module = importedModule(context, split[0], modules);
     return module ? { module, name: split[1] } : void 0;
   }
   function dataChildren(node) {
@@ -5221,7 +5222,7 @@ var YangEngine = (() => {
       const name2 = type.argument ?? "";
       if (builtinTypes.has(name2)) return name2;
       const entry = name2.includes(":") ? (() => {
-        const resolved = resolveQName(owner, name2, modules, submodules);
+        const resolved = resolveQName(owner, name2, modules);
         return resolved ? familyIndexOf(resolved.module).typedefs.get(resolved.name) : void 0;
       })() : findSymbol("typedef", scope, owner, name2);
       if (!entry) return void 0;
@@ -5278,9 +5279,6 @@ var YangEngine = (() => {
     const builtinTypes = BUILTIN_TYPES;
     const featureCache = /* @__PURE__ */ new Map();
     const evaluatingFeatures = /* @__PURE__ */ new Set();
-    const featureExists = (module, name2) => relatedSources(module).some(
-      (source) => childrenOf(source, "feature").some((feature) => feature.argument === name2)
-    );
     const evaluateFeature = (moduleName, expression, source) => {
       const cacheKey = `${moduleName}:${expression}`;
       if (featureCache.has(cacheKey)) return featureCache.get(cacheKey);
@@ -5308,7 +5306,7 @@ var YangEngine = (() => {
         }
         const token = tokens[index++];
         if (!token || token === "and" || token === "or" || token === ")") throw new Error("Expected feature identifier");
-        const resolved = resolveQName(context, token, modules, submodules);
+        const resolved = resolveQName(context, token, modules);
         const feature = resolved ? relatedSources(resolved.module).flatMap((declared) => childrenOf(declared, "feature")).find((declared) => declared.argument === resolved.name) : void 0;
         if (!resolved || !feature) {
           report("unresolved-feature", `Feature '${token}' could not be resolved`, context, source);
@@ -5360,7 +5358,7 @@ var YangEngine = (() => {
       const typeName = type.argument ?? "";
       if (builtinTypes.has(typeName)) return { name: typeName, chain: [], chainModules: [] };
       const entry = typeName.includes(":") ? (() => {
-        const resolved = resolveQName(owner, typeName, modules, submodules);
+        const resolved = resolveQName(owner, typeName, modules);
         return resolved ? familyIndexOf(resolved.module).typedefs.get(resolved.name) : void 0;
       })() : findSymbol("typedef", scope, owner, typeName);
       if (!entry) return { chain: [], chainModules: [] };
@@ -5419,7 +5417,7 @@ var YangEngine = (() => {
       if (statement.keyword === "uses") {
         const rawName = statement.argument ?? "";
         const entry = rawName.includes(":") ? (() => {
-          const resolved = resolveQName(sourceModule, rawName, modules, submodules);
+          const resolved = resolveQName(sourceModule, rawName, modules);
           return resolved ? familyIndexOf(resolved.module).groupings.get(resolved.name) : void 0;
         })() : findSymbol("grouping", groupingStack, sourceModule, rawName);
         if (!entry) {
@@ -5457,7 +5455,7 @@ var YangEngine = (() => {
           let siblings = nodes;
           let found;
           for (const name3 of names) {
-            const resolved = resolveQName(sourceModule, name3, modules, submodules);
+            const resolved = resolveQName(sourceModule, name3, modules);
             const local = resolved ? resolved.name : name3;
             found = siblings.find((node2) => node2.name === local && (!resolved || resolved.module.argument === owner.argument || resolved.module.argument === entry.document.argument || node2.namespace === childOf(resolved.module, "namespace")?.argument));
             if (!found) return void 0;
@@ -5580,7 +5578,7 @@ var YangEngine = (() => {
       );
       if (kind === "list") {
         for (const key of keys) {
-          const resolvedKey = resolveQName(instantiatingModule, key, modules, submodules);
+          const resolvedKey = resolveQName(instantiatingModule, key, modules);
           const keyLeaf = resolvedKey && node.children.find(
             (child) => child.kind === "leaf" && child.name === resolvedKey.name && child.module === resolvedKey.module.argument
           );
@@ -5647,7 +5645,7 @@ var YangEngine = (() => {
     for (const module of modules) checkDuplicates(roots.filter((node) => node.module === module.argument), module);
     const qnamePath = (module, path) => {
       const parts = path.split("/").filter(Boolean);
-      const resolved = parts.map((part) => resolveQName(module, part, modules, submodules));
+      const resolved = parts.map((part) => resolveQName(module, part, modules));
       return resolved.every(Boolean) ? resolved : void 0;
     };
     const findTarget = (path) => {
@@ -5939,7 +5937,7 @@ var YangEngine = (() => {
           if (options.enabledFeatures && !featureRequirementsEnabled(requirements)) continue;
           const bases = [];
           for (const base of childrenOf(statement, "base")) {
-            const resolved = resolveQName(source, base.argument ?? "", modules, submodules);
+            const resolved = resolveQName(source, base.argument ?? "", modules);
             if (!resolved) {
               report("unresolved-identity", `Identity base '${base.argument ?? ""}' could not be resolved`, module, base);
               continue;
@@ -7372,7 +7370,7 @@ var YangEngine = (() => {
       }
       if (result.status === "indeterminate") indeterminate = true;
     };
-    const reportUnmatchedMountPointData = (mountPoint, element, unmatched) => {
+    const reportUnmatchedMountPointData = (mountPoint, element) => {
       const resolved = resolveMountSchema(mountPoint);
       if (resolved === "unavailable") {
         indeterminate = true;
@@ -7653,7 +7651,7 @@ var YangEngine = (() => {
     const walkMountPoints = (schemaNode, element) => {
       if (schemaNode.mountPoint) {
         const unmatched = unmatchedMountPointChildren(element, schemaNode);
-        if (unmatched.length) reportUnmatchedMountPointData(schemaNode, element, unmatched);
+        if (unmatched.length) reportUnmatchedMountPointData(schemaNode, element);
       }
       for (const child of schemaNode.children) {
         if (child.kind === "choice" || child.kind === "case") {
@@ -8227,7 +8225,7 @@ var YangEngine = (() => {
       const errorMessage = childOf(statement, "error-message")?.argument;
       out.push({ kind: "must", expression: statement.argument ?? "", ...errorMessage ? { errorMessage } : {}, source: statement });
     }
-    for (const [index, statement] of node.whenConstraints.entries()) {
+    for (const statement of node.whenConstraints) {
       out.push({ kind: "when", expression: statement.argument ?? "", source: statement });
     }
     return out;
@@ -9271,7 +9269,6 @@ var YangEngine = (() => {
     const reconnectDelay = options.reconnect?.delayMs ?? 500;
     const maxDelay = options.reconnect?.maxDelayMs ?? 3e4;
     const signal = options.signal;
-    let streamState = "connecting";
     let closed = false;
     let attempts = 0;
     let current;
@@ -9279,7 +9276,6 @@ var YangEngine = (() => {
     let abortListener;
     let resolvedUrl;
     const emit = (state) => {
-      streamState = state;
       options.onStateChange?.(state);
     };
     const close = () => {
@@ -9375,7 +9371,12 @@ var YangEngine = (() => {
     if (!object) throw new Error("/schema-mounts payload is not a JSON object");
     for (const key of ["ietf-yang-schema-mount:schema-mounts", "schema-mounts"]) {
       const record = asRecord2(object[key]);
-      if (record) return record;
+      if (record) {
+        if (record["namespace"] === void 0 && record["mount-point"] === void 0) {
+          throw new Error("/schema-mounts payload has no namespace or mount-point list");
+        }
+        return record;
+      }
     }
     if (asRecord2(object["namespace"]) || Array.isArray(object["namespace"]) || Array.isArray(object["mount-point"])) return object;
     throw new Error("/schema-mounts payload has no namespace or mount-point list");

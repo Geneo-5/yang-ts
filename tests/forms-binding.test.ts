@@ -13,7 +13,6 @@ import {
   activeCaseFields, activeRequiredValues, listEntryFields, listEntryValues, withListEntry,
 } from "../src/index.js";
 import type { CompiledYangSchema } from "../src/yang/compiler.js";
-import type { FormModel } from "../src/forms/form-model.js";
 import type { FormValues } from "../src/forms/restconf-body.js";
 
 const compile = async (text: string): Promise<CompiledYangSchema> =>

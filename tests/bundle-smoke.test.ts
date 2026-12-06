@@ -65,9 +65,7 @@ describe("browser smoke suite over the built bundle", () => {
     const declaration = readFileSync(fileURLToPath(new URL("../dist/index.d.ts", import.meta.url)), "utf8");
     const exports = [...source.matchAll(/^export (?:type )?\{[\s\S]*?\} from "\.\/(.+)";$/gm)].map(match => match[1]);
     expect(exports.length).toBeGreaterThanOrEqual(12);
-    for (const module of exports.slice(0, 5)) {
-      expect(declaration.length, "dist/index.d.ts should be non-empty").toBeGreaterThan(0);
-    }
+    expect(declaration.length, "dist/index.d.ts should be non-empty").toBeGreaterThan(0);
     for (const module of ["validation/validate-instance", "validation/candidates", "restconf/library-loader", "restconf/paths"]) {
       expect(declaration).toContain(module);
     }

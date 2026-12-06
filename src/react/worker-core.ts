@@ -6,13 +6,13 @@
  */
 import { parseYang } from "../yang/parser.js";
 import { resolveModuleSet } from "../yang/module-set.js";
-import { compileYangModules, type CompilerDiagnostic, type CompiledYangSchema } from "../yang/compiler.js";
+import { compileYangModules, type CompiledYangSchema } from "../yang/compiler.js";
 import { validateDataTree } from "../validation/validate-instance.js";
 import { evaluateCandidates } from "../validation/candidates.js";
 import { createFormModel } from "../forms/form-model.js";
 import type {
   YangCompileRequest, YangCompileResult,
-  YangWorkerRequest, YangWorkerSchemaPayload,
+  YangWorkerRequest,
 } from "./worker-protocol.js";
 
 /** The host supplies the DOM parser (browser `DOMParser`, xmldom in tests/SSR). */

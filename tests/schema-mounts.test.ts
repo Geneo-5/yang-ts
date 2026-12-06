@@ -75,6 +75,26 @@ describe("readSchemaMounts (RFC 8528 §3.2)", () => {
     await expect(readSchemaMounts(client)).rejects.toThrow(/500/);
   });
 
+  it("accepts a bare payload (no wrapper) carrying namespace and mount-point lists", async () => {
+    // Servers that do not wrap the container serve the bare shape; the mock
+    // always wraps, so answer through a fake fetch instead.
+    const bareFetch = async (): Promise<Response> => ({
+      ok: true, status: 200,
+      json: async () => ({ namespace: [{ prefix: "p", uri: "urn:p" }], "mount-point": [{ module: "m", label: "l", inline: {} }] }),
+      headers: new Headers(),
+    }) as unknown as Response;
+    const client = createRestconfClient({ baseUrl: "http://unused", fetchImpl: bareFetch });
+    const result = await readSchemaMounts(client);
+    expect(result.namespaces).toEqual({ p: "urn:p" });
+    expect(result.entries["m:l"]?.kind).toBe("inline");
+  });
+
+  it("throws on a payload that carries neither namespace nor mount-point", async () => {
+    const base = await mockWith({ "ietf-yang-schema-mount:schema-mounts": { unexpected: true } });
+    const client = createRestconfClient({ baseUrl: base });
+    await expect(readSchemaMounts(client)).rejects.toThrow(/no namespace or mount-point/i);
+  });
+
   it("throws on a mount-point entry that carries neither inline nor shared-schema", async () => {
     const base = await mockWith({
       "ietf-yang-schema-mount:schema-mounts": {

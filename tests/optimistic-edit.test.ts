@@ -21,7 +21,6 @@ import { RestconfRequestError } from "../src/restconf/client.js";
 import type { RestconfClient, RestconfClientResponse } from "../src/restconf/client.js";
 import type { RestconfDataRequest } from "../src/restconf/paths.js";
 import type { FormModel } from "../src/forms/form-model.js";
-import type { FormValues } from "../src/forms/restconf-body.js";
 
 // Same contract as tests/react-hooks.test.ts: `act` only works when the
 // environment declares itself as a React act environment.

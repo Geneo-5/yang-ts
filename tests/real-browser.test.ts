@@ -1,4 +1,4 @@
-import { createServer, type Server } from "node:http";
+import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -63,7 +63,6 @@ async function startServer(): Promise<{ url: string; close: () => Promise<void> 
 describe("real-browser run of the standalone example (Playwright headless Chromium)", async () => {
   const status = await chromiumExecutableStatus();
   chromiumAvailable = status.available;
-  // eslint-disable-next-line no-console
   if (!chromiumAvailable) console.warn(`Skipping real-browser suite: ${status.reason}`);
 
   beforeAll(async () => {

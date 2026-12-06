@@ -1,4 +1,3 @@
-import { DOMParser } from "@xmldom/xmldom";
 import { describe, expect, it } from "vitest";
 import { compileYangModules, createFormModel, parseYang, resolveModuleSet, validateFormValue } from "../src/index.js";
 import { parseXml } from "./dom.js";

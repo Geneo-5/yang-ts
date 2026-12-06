@@ -50,7 +50,12 @@ function unwrap(payload: unknown): Record<string, unknown> {
   if (!object) throw new Error("/schema-mounts payload is not a JSON object");
   for (const key of ["ietf-yang-schema-mount:schema-mounts", "schema-mounts"]) {
     const record = asRecord(object[key]);
-    if (record) return record;
+    if (record) {
+      if (record["namespace"] === undefined && record["mount-point"] === undefined) {
+        throw new Error("/schema-mounts payload has no namespace or mount-point list");
+      }
+      return record;
+    }
   }
   if (asRecord(object["namespace"]) || Array.isArray(object["namespace"]) || Array.isArray(object["mount-point"])) return object;
   throw new Error("/schema-mounts payload has no namespace or mount-point list");

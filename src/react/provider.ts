@@ -33,27 +33,28 @@ const YangSchemaContext = createContext<YangSchemaState | undefined>(undefined);
 
 /** Exposes a compiled schema; initialization happens in an effect, never in render. */
 export function YangProvider(props: YangProviderProps): ReactElement {
+  const { schema, compile, children } = props;
   const [state, setState] = useState<YangSchemaState>(() =>
-    props.schema
-      ? { status: "ready", schema: props.schema }
+    schema
+      ? { status: "ready", schema }
       : { status: "loading" });
   useEffect(() => {
-    if (props.schema) {
+    if (schema) {
       setState(previous =>
-        previous.status === "ready" && previous.schema === props.schema
+        previous.status === "ready" && previous.schema === schema
           ? previous
-          : { status: "ready", schema: props.schema! });
+          : { status: "ready", schema });
       return;
     }
-    if (!props.compile) return; // no source: stay loading (the caller decides)
+    if (!compile) return; // no source: stay loading (the caller decides)
     let cancelled = false;
-    props.compile().then(
-      schema => { if (!cancelled) setState(previous => previous.status === "ready" && previous.schema === schema ? previous : { status: "ready", schema }); },
+    compile().then(
+      resolved => { if (!cancelled) setState(previous => previous.status === "ready" && previous.schema === resolved ? previous : { status: "ready", schema: resolved }); },
       error => { if (!cancelled) setState({ status: "error", error: error instanceof Error ? error.message : String(error) }); },
     );
     return () => { cancelled = true; };
-  }, [props.schema, props.compile]);
-  return createElement(YangSchemaContext.Provider, { value: state }, props.children ?? null);
+  }, [schema, compile]);
+  return createElement(YangSchemaContext.Provider, { value: state }, children ?? null);
 }
 
 /** Current schema state; using hooks outside a provider reports an explicit error state. */

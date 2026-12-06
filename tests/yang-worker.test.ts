@@ -4,7 +4,6 @@
  * and the main-thread fallback (identical answers from the same handler).
  */
 import { describe, expect, it } from "vitest";
-import { DOMParser } from "@xmldom/xmldom";
 import { parseXml as parser } from "./dom.js";
 import {
   createYangRunner, handleYangTask, YangTaskCancelledError,

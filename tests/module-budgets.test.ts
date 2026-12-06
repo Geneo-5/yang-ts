@@ -1,10 +1,8 @@
-import { DOMParser } from "@xmldom/xmldom";
 import { describe, expect, it } from "vitest";
 import { compileYangModules, evaluateCandidates, parseYang, resolveModuleSet, validateDataTree } from "../src/index.js";
 import { compileXsdPattern } from "../src/types/xsd-pattern.js";
 import { parseXml } from "./dom.js";
 
-const TEST = "urn:test";
 const module = (name: string, imports: string[] = []) => `module ${name} {
   namespace "urn:test"; prefix t;
   ${imports.map(imported => `import ${imported} { prefix ${imported}; }`).join("\n  ")}

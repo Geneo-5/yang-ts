@@ -26,10 +26,6 @@ export interface AccessibleTree {
   contextNode: Node;
 }
 
-const OPERATION_CONTEXTS: ReadonlySet<AccessibleTreeContext> = new Set([
-  "rpc-input", "rpc-output", "action-input", "action-output",
-]);
-
 /**
  * Build the accessible tree for evaluating `must`/`when` expressions against
  * instance data. Instance elements that do not match the effective schema are

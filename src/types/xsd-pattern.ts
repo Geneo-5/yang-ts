@@ -482,8 +482,8 @@ function translateXsdPattern(pattern: string): string | undefined {
 function oversizedQuantifierBound(pattern: string): boolean {
   const bounds = pattern.matchAll(/\{(\d+)(?:\s*,\s*(\d*))?\}/g);
   for (const match of bounds) {
-    if (match[1]!.length > 3) return true;
-    if (match[2] !== undefined && match[2].length > 3) return true;
+    if (Number(match[1]) > MAX_QUANTIFIER_BOUND) return true;
+    if (match[2] !== undefined && match[2] !== "" && Number(match[2]) > MAX_QUANTIFIER_BOUND) return true;
   }
   return false;
 }

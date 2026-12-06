@@ -61,7 +61,6 @@ describe("curated public API barrel", () => {
 describe("MountedSchemaProvider contract (RFC 8528 §3.3)", () => {
   it("is exported from the public barrel with the documented shape", async () => {
     const { expectTypeOf } = await import("vitest");
-    const { validateDataTree } = await import("../src/index.js");
     type MountedSchemaProvider = import("../src/index.js").MountedSchemaProvider;
     type MountedSchemaResult = import("../src/index.js").MountedSchemaResult;
     type CompiledSchemaNode = import("../src/index.js").CompiledSchemaNode;
@@ -75,7 +74,7 @@ describe("MountedSchemaProvider contract (RFC 8528 §3.3)", () => {
     expectTypeOf<MountedSchemaResult>().toHaveProperty("schema");
     expectTypeOf<MountedSchemaResult["schema"]>().toEqualTypeOf<import("../src/index.js").CompiledYangSchema>();
     // The option is accepted by validateDataTree's options (type-level lock).
-    type Options = Parameters<typeof validateDataTree>[2];
+    type Options = Parameters<typeof import("../src/index.js").validateDataTree>[2];
     const options: Options = { mounts: { resolveMountedSchema: () => undefined } };
     expect(options?.mounts).toBeDefined();
   });

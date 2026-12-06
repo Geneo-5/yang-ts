@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { DOMParser } from "@xmldom/xmldom";
 import { describe, expect, it } from "vitest";
 import { buildAccessibleTree, compileYangModules, createConstraintEvaluator, parseYang, resolveModuleSet } from "../src/index.js";
 import { parseXml } from "./dom.js";

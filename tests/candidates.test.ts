@@ -1,8 +1,6 @@
-import { DOMParser } from "@xmldom/xmldom";
 import { describe, expect, it } from "vitest";
 import { compileYangModules, evaluateCandidates, parseYang, resolveModuleSet } from "../src/index.js";
 import { finiteDomainOf } from "../src/internal.js";
-import { CompiledSchemaNode, CompiledYangSchema } from "../src/index.js";
 import { parseXml } from "./dom.js";
 
 const instance = (xml: string) => parseXml(xml);

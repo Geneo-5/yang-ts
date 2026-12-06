@@ -1,5 +1,5 @@
 /** §208 — headless hooks over the form model, validation and RESTCONF resources. */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { CompiledYangSchema } from "../yang/compiler.js";
 import type { InstanceValidationOptions, InstanceValidationResult } from "../validation/validate-instance.js";
 import { validateDataTree } from "../validation/validate-instance.js";
@@ -106,11 +106,8 @@ export function useRestconfResource(
   const [state, setState] = useState<RestconfResourceState>({ status: "loading", data: undefined, error: undefined, httpStatus: undefined });
   const pathKey = JSON.stringify(path);
   const sendKey = options.send ? JSON.stringify({ headers: options.send.headers }) : "";
-  // Latest-run guard: only the newest effect may commit results.
-  const run = useRef(0);
   useEffect(() => {
     if (!client) return;
-    const token = ++run.current;
     const controller = new AbortController();
     // Keep previously loaded data visible while the next request is in flight.
     setState(previous => ({ status: "loading", data: previous.data, error: undefined, httpStatus: undefined }));
@@ -119,11 +116,10 @@ export function useRestconfResource(
       signal: controller.signal,
     }).then(async response => {
       const body = await response.json();
-      if (token !== run.current) return;
+      if (controller.signal.aborted) return;
       const selected = options.select ? options.select(body) : (options.resource ? readRestconfData(body, options.resource.module, options.resource.name) : body);
       setState({ status: "ready", data: selected, error: undefined, httpStatus: response.status });
     }).catch(error => {
-      if (token !== run.current) return;
       if (controller.signal.aborted || (error as Error)?.name === "AbortError") return;
       setState({
         status: "error", data: undefined,
@@ -133,7 +129,6 @@ export function useRestconfResource(
     });
     return () => {
       controller.abort();
-      run.current++;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [client, pathKey, sendKey, nonce]);

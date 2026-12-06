@@ -80,7 +80,6 @@ export function createRestconfNotificationStream(options: RestconfNotificationSt
   const maxDelay = options.reconnect?.maxDelayMs ?? 30_000;
   const signal = options.signal;
 
-  let streamState: RestconfStreamState = "connecting";
   let closed = false;
   let attempts = 0;
   let current: EventSource | undefined;
@@ -89,7 +88,6 @@ export function createRestconfNotificationStream(options: RestconfNotificationSt
   let resolvedUrl: string | undefined;
 
   const emit = (state: RestconfStreamState): void => {
-    streamState = state;
     options.onStateChange?.(state);
   };
 

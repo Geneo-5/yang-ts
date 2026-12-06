@@ -1,7 +1,7 @@
 import { YangStatement } from "../yang/ast.js";
 import { childOf, childrenOf } from "../yang/parser.js";
 import { CompiledSchemaNode, CompiledYangSchema } from "../yang/compiler.js";
-import { createConstraintEvaluator, ConstraintEvaluation, compileModuleExpression } from "../xpath/evaluate-constraints.js";
+import { createConstraintEvaluator, ConstraintEvaluation } from "../xpath/evaluate-constraints.js";
 import { buildAccessibleTree, schemaNodeChainByPath, flattenDataChildren } from "../xpath/accessible-tree.js";
 
 export type CandidateStatus = "allowed" | "blocked" | "indeterminate";

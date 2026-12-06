@@ -135,7 +135,6 @@ async function main(): Promise<void> {
     schemaFile: "yang-schema.json",
     modules: [],
   };
-  const names = new Set(schema.modules.map(module => module.argument));
   const sourceByModule = new Map<string, string>();
   for (let index = 0; index < parsed.length; index += 1) {
     const module = parsed[index]!;

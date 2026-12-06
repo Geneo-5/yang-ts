@@ -276,7 +276,7 @@ function constraintsOfNode(node: CompiledSchemaNode): FormConstraint[] {
     const errorMessage = childOf(statement, "error-message")?.argument;
     out.push({ kind: "must", expression: statement.argument ?? "", ...(errorMessage ? { errorMessage } : {}), source: statement });
   }
-  for (const [index, statement] of node.whenConstraints.entries()) {
+  for (const statement of node.whenConstraints) {
     out.push({ kind: "when", expression: statement.argument ?? "", source: statement });
   }
   return out;
@@ -544,6 +544,7 @@ function inIntervals(value: bigint, expression: string, decimalDigits?: number, 
   });
 }
 
+// eslint-disable-next-line complexity -- ROADMAP refactor candidate (59); ceiling tightens as it splits
 function validateType(field: FormField, value: unknown, errors: FormError[]): boolean | undefined {
   if (field.unresolvedType || (field.control === "unsupported" && field.yangType !== "union")) return undefined;
   if (field.yangType === "union") {

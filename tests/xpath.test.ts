@@ -1,4 +1,3 @@
-import { DOMParser } from "@xmldom/xmldom";
 import { describe, expect, it } from "vitest";
 import { compileYangModules, parseYang, resolveModuleSet } from "../src/index.js";
 import { compileYangXPath, createYangFunctionLibrary, qualifyYangXPathNodeTests } from "../src/internal.js";

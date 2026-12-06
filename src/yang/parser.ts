@@ -21,6 +21,7 @@ export interface ParseYangOptions {
   deadlineMs?: number;
 }
 
+// eslint-disable-next-line complexity -- ROADMAP refactor candidate (42); ceiling tightens as it splits
 function tokenize(input: string, check?: () => void): { tokens: Token[]; eof: SourceLocation } {
   const out: Token[] = [];
   let i = 0, line = 1, column = 1;

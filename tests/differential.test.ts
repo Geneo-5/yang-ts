@@ -1,4 +1,3 @@
-import { DOMParser, XMLSerializer } from "@xmldom/xmldom";
 import { describe, expect, it } from "vitest";
 import { compileYangXPath, qualifyYangXPathNodeTests } from "../src/internal.js";
 import { parseXml, serializeNode } from "./dom.js";
@@ -49,7 +48,7 @@ const STEPS: Step[] = [
 const PREDICATE_PAIRS: Array<(prefixed: boolean) => string> = [
   prefixed => `[${prefixed ? "if:name" : "name"}='eth0']`,
   prefixed => `[${prefixed ? "if:enabled" : "enabled"}='true']`,
-  prefixed => `[position() < 3]`,
+  () => `[position() < 3]`,
   prefixed => `[contains(${prefixed ? "if:name" : "name"}, 'and-or-div')]`,
   prefixed => `[string(${prefixed ? "if:speed" : "speed"})='10']`,
 ];

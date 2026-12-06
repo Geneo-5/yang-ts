@@ -169,7 +169,7 @@ function metadataOf(statement: YangStatement): Record<string, YangStatement[]> |
 const revisionOf = (module: YangModule) => childOf(module, "revision")?.argument ?? "";
 const moduleId = (module: YangModule) => `${module.argument}@${revisionOf(module)}`;
 
-function importedModule(context: YangModule, prefix: string, modules: readonly YangModule[], submodules: readonly YangModule[] = []): YangModule | undefined {
+function importedModule(context: YangModule, prefix: string, modules: readonly YangModule[]): YangModule | undefined {
   if (childOf(context, "prefix")?.argument === prefix) return context;
   const belongsTo = childOf(context, "belongs-to");
   if (belongsTo && childOf(belongsTo, "prefix")?.argument === prefix) {
@@ -183,11 +183,11 @@ function importedModule(context: YangModule, prefix: string, modules: readonly Y
   return candidates.sort((a, b) => revisionOf(b).localeCompare(revisionOf(a)))[0];
 }
 
-function resolveQName(context: YangModule, qname: string, modules: readonly YangModule[], submodules: readonly YangModule[] = []): { module: YangModule; name: string } | undefined {
+function resolveQName(context: YangModule, qname: string, modules: readonly YangModule[]): { module: YangModule; name: string } | undefined {
   const split = qname.split(":");
   if (split.length === 1) return { module: context, name: split[0]! };
   if (split.length !== 2) return undefined;
-  const module = importedModule(context, split[0]!, modules, submodules);
+  const module = importedModule(context, split[0]!, modules);
   return module ? { module, name: split[1]! } : undefined;
 }
 
@@ -196,6 +196,7 @@ function dataChildren(node: YangStatement): YangStatement[] {
 }
 
 /** Compile data trees and apply schema-node augments; type and expression statements remain source-linked for later passes. */
+// eslint-disable-next-line complexity -- ROADMAP refactor candidate (95); ceiling tightens as it splits
 export function compileYangModules(moduleSet: YangModuleSet, options: YangCompilerOptions = {}): CompiledYangSchema {
   const diagnostics: CompilerDiagnostic[] = [];
   // RFC 8528 §3.3: mount-point index keyed by `module:label`. The module where
@@ -423,7 +424,7 @@ export function compileYangModules(moduleSet: YangModuleSet, options: YangCompil
     if (builtinTypes.has(name)) return name;
     const entry = name.includes(":")
       ? (() => {
-        const resolved = resolveQName(owner, name, modules, submodules);
+        const resolved = resolveQName(owner, name, modules);
         return resolved ? familyIndexOf(resolved.module).typedefs.get(resolved.name) : undefined;
       })()
       : findSymbol("typedef", scope, owner, name);
@@ -493,9 +494,6 @@ export function compileYangModules(moduleSet: YangModuleSet, options: YangCompil
   const builtinTypes = BUILTIN_TYPES;
   const featureCache = new Map<string, boolean>();
   const evaluatingFeatures = new Set<string>();
-  const featureExists = (module: YangModule, name: string) => relatedSources(module).some(source =>
-    childrenOf(source, "feature").some(feature => feature.argument === name),
-  );
   const evaluateFeature = (moduleName: string, expression: string, source: YangStatement): boolean => {
     const cacheKey = `${moduleName}:${expression}`;
     if (featureCache.has(cacheKey)) return featureCache.get(cacheKey)!;
@@ -520,7 +518,7 @@ export function compileYangModules(moduleSet: YangModuleSet, options: YangCompil
       }
       const token = tokens[index++];
       if (!token || token === "and" || token === "or" || token === ")") throw new Error("Expected feature identifier");
-      const resolved = resolveQName(context, token, modules, submodules);
+      const resolved = resolveQName(context, token, modules);
       const feature = resolved
         ? relatedSources(resolved.module).flatMap(declared => childrenOf(declared, "feature")).find(declared => declared.argument === resolved.name)
         : undefined;
@@ -573,7 +571,7 @@ export function compileYangModules(moduleSet: YangModuleSet, options: YangCompil
     if (builtinTypes.has(typeName)) return { name: typeName, chain: [], chainModules: [] };
     const entry = typeName.includes(":")
       ? (() => {
-        const resolved = resolveQName(owner, typeName, modules, submodules);
+        const resolved = resolveQName(owner, typeName, modules);
         return resolved ? familyIndexOf(resolved.module).typedefs.get(resolved.name) : undefined;
       })()
       : findSymbol("typedef", scope, owner, typeName);
@@ -644,6 +642,7 @@ export function compileYangModules(moduleSet: YangModuleSet, options: YangCompil
     // Prefixes of type/uses references resolve in the document that carries the
     // statement (module or submodule, RFC 7950 §5.6.2), not in the namespace module.
     sourceModule: YangModule = owner,
+  // eslint-disable-next-line complexity -- ROADMAP refactor candidate (89); ceiling tightens as it splits
   ): CompiledSchemaNode[] => {
     expandedNodes++;
     const maxSchemaNodes = options.budget?.maxSchemaNodes;
@@ -660,7 +659,7 @@ export function compileYangModules(moduleSet: YangModuleSet, options: YangCompil
       // names address the family (groupings are never imported).
       const entry = rawName.includes(":")
         ? (() => {
-          const resolved = resolveQName(sourceModule, rawName, modules, submodules);
+          const resolved = resolveQName(sourceModule, rawName, modules);
           return resolved ? familyIndexOf(resolved.module).groupings.get(resolved.name) : undefined;
         })()
         : findSymbol("grouping", groupingStack, sourceModule, rawName);
@@ -702,7 +701,7 @@ export function compileYangModules(moduleSet: YangModuleSet, options: YangCompil
           // (descendant) schema node identifiers whose prefixes resolve in this
           // document; the resolved module either instantiates the grouping (its
           // namespace owns the nodes) or defines it.
-          const resolved = resolveQName(sourceModule, name, modules, submodules);
+          const resolved = resolveQName(sourceModule, name, modules);
           const local = resolved ? resolved.name : name;
           found = siblings.find(node => node.name === local
             && (!resolved
@@ -829,7 +828,7 @@ export function compileYangModules(moduleSet: YangModuleSet, options: YangCompil
     );
     if (kind === "list") {
       for (const key of keys) {
-        const resolvedKey = resolveQName(instantiatingModule, key, modules, submodules);
+        const resolvedKey = resolveQName(instantiatingModule, key, modules);
         const keyLeaf = resolvedKey && node.children.find(child =>
           child.kind === "leaf" && child.name === resolvedKey.name && child.module === resolvedKey.module.argument,
         );
@@ -890,7 +889,7 @@ export function compileYangModules(moduleSet: YangModuleSet, options: YangCompil
 
   const qnamePath = (module: YangModule, path: string): Array<{ module: YangModule; name: string }> | undefined => {
     const parts = path.split("/").filter(Boolean);
-    const resolved = parts.map(part => resolveQName(module, part, modules, submodules));
+    const resolved = parts.map(part => resolveQName(module, part, modules));
     return resolved.every(Boolean) ? resolved as Array<{ module: YangModule; name: string }> : undefined;
   };
   const findTarget = (path: Array<{ module: YangModule; name: string }>): CompiledSchemaNode | undefined => {
@@ -1172,7 +1171,7 @@ export function compileYangModules(moduleSet: YangModuleSet, options: YangCompil
         if (options.enabledFeatures && !featureRequirementsEnabled(requirements)) continue;
         const bases: string[] = [];
         for (const base of childrenOf(statement, "base")) {
-      const resolved = resolveQName(source, base.argument ?? "", modules, submodules);
+      const resolved = resolveQName(source, base.argument ?? "", modules);
           if (!resolved) {
             report("unresolved-identity", `Identity base '${base.argument ?? ""}' could not be resolved`, module, base);
             continue;

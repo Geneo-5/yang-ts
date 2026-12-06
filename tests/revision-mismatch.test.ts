@@ -69,7 +69,6 @@ describe("precompiled schema ↔ device YANG Library revision check", () => {
   });
 
   it("checks submodules too", async () => {
-    const schema = await compile([R1]);
     const set = await resolveModuleSet([parseYang(R1)], {
       async loadModule() { return undefined; },
       async loadSubmodule() { return undefined; },

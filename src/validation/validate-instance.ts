@@ -488,7 +488,7 @@ export function validateDataTree(
     }
     if (result.status === "indeterminate") indeterminate = true;
   };
-  const reportUnmatchedMountPointData = (mountPoint: CompiledSchemaNode, element: Element, unmatched: Element[]): void => {
+  const reportUnmatchedMountPointData = (mountPoint: CompiledSchemaNode, element: Element): void => {
     const resolved = resolveMountSchema(mountPoint);
     if (resolved === "unavailable") {
       indeterminate = true;
@@ -811,7 +811,7 @@ export function validateDataTree(
   const walkMountPoints = (schemaNode: CompiledSchemaNode, element: Element): void => {
     if (schemaNode.mountPoint) {
       const unmatched = unmatchedMountPointChildren(element, schemaNode);
-      if (unmatched.length) reportUnmatchedMountPointData(schemaNode, element, unmatched);
+      if (unmatched.length) reportUnmatchedMountPointData(schemaNode, element);
     }
     for (const child of schemaNode.children) {
       if (child.kind === "choice" || child.kind === "case") {
