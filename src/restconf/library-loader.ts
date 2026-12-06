@@ -184,8 +184,14 @@ export function yangLibraryEntries(payload: unknown): YangLibraryModuleEntry[] {
 }
 
 export interface RestconfLoaderOptions {
-  /** RESTCONF root, e.g. `https://host/restconf`. */
+  /**
+   * Server origin, e.g. `https://host`. A value that already ends with the
+   * RESTCONF root keeps working until the next major (one-time deprecation
+   * note): it is treated as origin + root.
+   */
   baseUrl: string;
+  /** RESTCONF root appended to the origin; default `/restconf`. */
+  restconfRoot?: string;
   /** Fetch implementation; defaults to globalThis.fetch when available. */
   fetchImpl?: typeof fetch;
   /**
@@ -208,6 +214,28 @@ function joinUrl(base: string, path: string): string {
   return `${base.replace(/\/+$/, "")}/${path.replace(/^\/+/, "")}`;
 }
 
+function normalizeRoot(root: string): string {
+  const trimmed = root.replace(/^\/+|\/+$/g, "");
+  return trimmed ? `/${trimmed}` : "/";
+}
+
+/**
+ * One meaning for `baseUrl`: the server origin. A value ending with the
+ * default root is the deprecated root-as-base form — frozen exactly as it was
+ * (library and schema fallback alike) with a one-time note. An explicit
+ * `restconfRoot` is never stripped.
+ */
+function resolveBase(options: RestconfLoaderOptions): { origin: string; root: string; deprecated: boolean } {
+  const root = normalizeRoot(options.restconfRoot ?? "/restconf");
+  const raw = options.baseUrl.replace(/\/+$/, "");
+  if (options.restconfRoot !== undefined) return { origin: raw, root, deprecated: false };
+  if (root !== "/" && raw.endsWith(root)) {
+    console.warn(`createRestconfModuleLoader: baseUrl ending with the RESTCONF root ('${root}') is deprecated — pass the server origin as baseUrl and restconfRoot explicitly (removed in the next major)`);
+    return { origin: raw.slice(0, raw.length - root.length), root, deprecated: true };
+  }
+  return { origin: raw, root, deprecated: false };
+}
+
 /** RFC 8040 §3.1: RESTCONF data resources live under the `/data` subtree. */
 function dataResource(resource: string): string {
   if (/^[\w+.-]+:\/\//.test(resource) || /^(data|operations)\/+/.test(resource)) return resource;
@@ -224,12 +252,16 @@ export function createRestconfModuleLoader(options: RestconfLoaderOptions): Yang
   const fetchImpl = options.fetchImpl ?? globalThis.fetch?.bind(globalThis);
   if (!fetchImpl) throw new Error("No fetch implementation available: pass fetchImpl in RestconfLoaderOptions");
 
+  const { origin, root, deprecated } = resolveBase(options);
+  // Deprecated form freezes the pre-10.1.2 URLs exactly; the new form puts the
+  // library under the root and the schema fallback at the server root.
+  const libraryBase = deprecated ? options.baseUrl.replace(/\/+$/, "") : `${origin}${root === "/" ? "" : root}`;
   let entriesPromise: Promise<YangLibraryInventory> | undefined;
   const inventory = (): Promise<YangLibraryInventory> => {
     entriesPromise ??= (async () => {
       if (options.libraryPayload !== undefined) return yangLibraryInventory(options.libraryPayload);
       const resource = options.libraryResource ?? "ietf-yang-library:modules-state";
-      const url = /^[\w+.-]+:\/\//.test(resource) ? resource : joinUrl(options.baseUrl, dataResource(resource));
+      const url = /^[\w+.-]+:\/\//.test(resource) ? resource : joinUrl(libraryBase, dataResource(resource));
       const response = await fetchImpl(url, { headers: jsonHeaders, ...(options.signal ? { signal: options.signal } : {}) });
       if (!response.ok) throw new Error(`YANG Library request failed: ${response.status} for ${url}`);
       return yangLibraryInventory(await response.json());
@@ -242,7 +274,7 @@ export function createRestconfModuleLoader(options: RestconfLoaderOptions): Yang
     const url = locations[0]
       ?? module.schema
       ?? options.schemaUrlTemplate?.({ name: module.name, ...(module.revision ? { revision: module.revision } : {}), ...(module.namespace ? { namespace: module.namespace } : {}) })
-      ?? joinUrl(options.baseUrl, `yang?module=${encodeURIComponent(module.name)}${module.revision ? `&revision=${encodeURIComponent(module.revision)}` : ""}`);
+      ?? joinUrl(deprecated ? options.baseUrl.replace(/\/+$/, "") : origin, `yang?module=${encodeURIComponent(module.name)}${module.revision ? `&revision=${encodeURIComponent(module.revision)}` : ""}`);
     const response = await fetchImpl(url, { headers: { accept: "application/yang" }, ...(options.signal ? { signal: options.signal } : {}) });
     if (!response.ok) throw new Error(`Schema request failed: ${response.status} for ${url}`);
     return response.text();

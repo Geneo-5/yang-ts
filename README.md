@@ -181,7 +181,7 @@ This is a pre-1.0 engine, not a conformance-tested YANG implementation. Where an
 - [GUIDE.md](./GUIDE.md) is the end-to-end usage guide (pipeline, validation, forms, RFC 7951 JSON, RESTCONF, precompilation, untrusted-source safety).
 - [ROADMAP.md](./ROADMAP.md) lists the open defects by stage and the priority order for fixing them.
 - `capabilities` in the bundle reports possession of a feature layer, not conformance; `validation` is `partial` (see `CONFORMANCE.md` for the exact rows).
-- The optional YANG Library loader (`createRestconfModuleLoader`) reads RFC 7895/8525 payloads — including RFC 8525 nested `submodule` lists and `import-only-module` entries — and forwards `AbortSignal`s; its request shapes are covered by simulated fetches and the in-memory HTTP mock used by the Next.js E2E example.
+- The optional YANG Library loader (`createRestconfModuleLoader`) reads RFC 7895/8525 payloads — `baseUrl` is the server origin and `restconfRoot` (default `/restconf`) carries the root (a root-suffixed `baseUrl` keeps working, deprecated), including RFC 8525 nested `submodule` lists and `import-only-module` entries — and forwards `AbortSignal`s; its request shapes are covered by simulated fetches and the in-memory HTTP mock used by the Next.js E2E example.
 - Resource budgets cover module loading (counts, source characters, deadline, `maxDepth`), grouping/`uses` fan-out (`maxSchemaNodes`) and validation/candidate evaluation (`deadlineMs`, `AbortSignal`); pattern compilation is guarded against oversized and ReDoS-shaped regexes. A single XPath expression still cannot be interrupted mid-evaluation — long-running stores need the host's worker isolation (see `createYangRunner`).
 
 ## Development

@@ -9112,6 +9112,20 @@ var YangEngine = (() => {
   function joinUrl(base, path) {
     return `${base.replace(/\/+$/, "")}/${path.replace(/^\/+/, "")}`;
   }
+  function normalizeRoot(root) {
+    const trimmed = root.replace(/^\/+|\/+$/g, "");
+    return trimmed ? `/${trimmed}` : "/";
+  }
+  function resolveBase(options) {
+    const root = normalizeRoot(options.restconfRoot ?? "/restconf");
+    const raw = options.baseUrl.replace(/\/+$/, "");
+    if (options.restconfRoot !== void 0) return { origin: raw, root, deprecated: false };
+    if (root !== "/" && raw.endsWith(root)) {
+      console.warn(`createRestconfModuleLoader: baseUrl ending with the RESTCONF root ('${root}') is deprecated \u2014 pass the server origin as baseUrl and restconfRoot explicitly (removed in the next major)`);
+      return { origin: raw.slice(0, raw.length - root.length), root, deprecated: true };
+    }
+    return { origin: raw, root, deprecated: false };
+  }
   function dataResource(resource) {
     if (/^[\w+.-]+:\/\//.test(resource) || /^(data|operations)\/+/.test(resource)) return resource;
     return `data/${resource}`;
@@ -9119,12 +9133,14 @@ var YangEngine = (() => {
   function createRestconfModuleLoader(options) {
     const fetchImpl = options.fetchImpl ?? globalThis.fetch?.bind(globalThis);
     if (!fetchImpl) throw new Error("No fetch implementation available: pass fetchImpl in RestconfLoaderOptions");
+    const { origin, root, deprecated } = resolveBase(options);
+    const libraryBase = deprecated ? options.baseUrl.replace(/\/+$/, "") : `${origin}${root === "/" ? "" : root}`;
     let entriesPromise;
     const inventory = () => {
       entriesPromise ?? (entriesPromise = (async () => {
         if (options.libraryPayload !== void 0) return yangLibraryInventory(options.libraryPayload);
         const resource = options.libraryResource ?? "ietf-yang-library:modules-state";
-        const url = /^[\w+.-]+:\/\//.test(resource) ? resource : joinUrl(options.baseUrl, dataResource(resource));
+        const url = /^[\w+.-]+:\/\//.test(resource) ? resource : joinUrl(libraryBase, dataResource(resource));
         const response = await fetchImpl(url, { headers: jsonHeaders, ...options.signal ? { signal: options.signal } : {} });
         if (!response.ok) throw new Error(`YANG Library request failed: ${response.status} for ${url}`);
         return yangLibraryInventory(await response.json());
@@ -9133,7 +9149,7 @@ var YangEngine = (() => {
     };
     const sourceText = async (module) => {
       const locations = module.location === void 0 ? [] : Array.isArray(module.location) ? module.location : [module.location];
-      const url = locations[0] ?? module.schema ?? options.schemaUrlTemplate?.({ name: module.name, ...module.revision ? { revision: module.revision } : {}, ...module.namespace ? { namespace: module.namespace } : {} }) ?? joinUrl(options.baseUrl, `yang?module=${encodeURIComponent(module.name)}${module.revision ? `&revision=${encodeURIComponent(module.revision)}` : ""}`);
+      const url = locations[0] ?? module.schema ?? options.schemaUrlTemplate?.({ name: module.name, ...module.revision ? { revision: module.revision } : {}, ...module.namespace ? { namespace: module.namespace } : {} }) ?? joinUrl(deprecated ? options.baseUrl.replace(/\/+$/, "") : origin, `yang?module=${encodeURIComponent(module.name)}${module.revision ? `&revision=${encodeURIComponent(module.revision)}` : ""}`);
       const response = await fetchImpl(url, { headers: { accept: "application/yang" }, ...options.signal ? { signal: options.signal } : {} });
       if (!response.ok) throw new Error(`Schema request failed: ${response.status} for ${url}`);
       return response.text();
@@ -9381,9 +9397,10 @@ var YangEngine = (() => {
       }
       const streamName = options.stream ?? "NETCONF";
       const encoding = options.encoding ?? "json";
+      const root = (options.restconfRoot ?? "/restconf").replace(/^\/+|\/+$/g, "");
       const discoveryUrl = joinUrl2(
         options.baseUrl,
-        `/restconf/data/ietf-restconf-monitoring:restconf-state/streams/stream=${encodeURIComponent(streamName)}`
+        `${root ? `/${root}` : ""}/data/ietf-restconf-monitoring:restconf-state/streams/stream=${encodeURIComponent(streamName)}`
       );
       const response = await fetchImpl(discoveryUrl, {
         headers: { Accept: "application/yang-data+json" },

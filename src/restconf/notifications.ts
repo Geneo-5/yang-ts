@@ -19,6 +19,8 @@ export interface RestconfReconnectOptions {
 export interface RestconfNotificationStreamOptions {
   /** Origin of the server, e.g. `https://host`. */
   baseUrl: string;
+  /** RESTCONF root appended to the origin for discovery; default `/restconf`. */
+  restconfRoot?: string;
   /** Fetch implementation used for the stream discovery; falls back to `globalThis.fetch` at call time. */
   fetchImpl?: typeof fetch;
   /** Stream name from `ietf-restconf-monitoring`; default `NETCONF`. */
@@ -142,9 +144,10 @@ export function createRestconfNotificationStream(options: RestconfNotificationSt
     }
     const streamName = options.stream ?? "NETCONF";
     const encoding = options.encoding ?? "json";
+    const root = (options.restconfRoot ?? "/restconf").replace(/^\/+|\/+$/g, "");
     const discoveryUrl = joinUrl(
       options.baseUrl,
-      `/restconf/data/ietf-restconf-monitoring:restconf-state/streams/stream=${encodeURIComponent(streamName)}`,
+      `${root ? `/${root}` : ""}/data/ietf-restconf-monitoring:restconf-state/streams/stream=${encodeURIComponent(streamName)}`,
     );
     const response = await fetchImpl(discoveryUrl, {
       headers: { Accept: "application/yang-data+json" },

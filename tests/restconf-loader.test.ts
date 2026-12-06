@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { compileYangModules, createRestconfModuleLoader, parseYang, resolveModuleSet } from "../src/index.js";
 import { yangLibraryEntries } from "../src/internal.js";
 
@@ -11,6 +11,11 @@ const BREAD = `module bread { yang-version 1.1;
   import oven { prefix o; }
   leaf crust { type string; }
 }`;
+
+// Legacy suite exercises the frozen deprecated baseUrl form; the deprecation
+// note itself is asserted in tests/root-meaning.test.ts.
+vi.spyOn(console, "warn").mockImplementation(() => undefined);
+afterEach(() => vi.restoreAllMocks());
 
 interface Call { url: string; accept?: string }
 

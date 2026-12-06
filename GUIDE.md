@@ -527,7 +527,8 @@ change.
 import { createRestconfModuleLoader, resolveModuleSet, parseYang } from "yang-browser-engine";
 
 const restconfLoader = createRestconfModuleLoader({
-  baseUrl: "https://host/restconf",
+  baseUrl: "https://host",                 // origine du serveur
+  restconfRoot: "/restconf",               // racine RESTCONF, défaut
   libraryResource: "ietf-yang-library:modules-state",
 });
 
@@ -540,7 +541,13 @@ const set2 = await resolveModuleSet([rootModule], restconfLoader, {
 Le chargeur enregistre les entrées de librairie au premier accès (une seule
 requête `modules-state`) puis charge chaque module via son `location`. Les
 option `fetchImpl` et `signal` permettent l'injection de test et
-l'annulation coopérative.
+l'annulation coopérative. `baseUrl` est l'**origine** du serveur partout : la
+racine RESTCONF vit dans `restconfRoot` (défaut `/restconf`) pour le chargeur
+et le flux de notifications, tandis que le client n'a pas d'option de racine —
+les chemins produits par les constructeurs la portent déjà. Un `baseUrl` qui
+se termine encore par la racine (`https://host/restconf`) fonctionne jusqu'à la
+prochaine majeure avec une note de dépréciation unique ; la branche de repli
+`yang?module=` suit l'origine, pas la racine.
 
 ### 9.2 Auditer les révisions (schéma embarqué vs serveur)
 
@@ -894,7 +901,8 @@ l'application (les payloads comme le XML de notification s'analysent avec le
 import { createRestconfNotificationStream } from "yang-browser-engine";
 
 const stream = createRestconfNotificationStream({
-  baseUrl: window.location.origin,
+  baseUrl: window.location.origin,   // origine ; la racine vit dans restconfRoot
+  restconfRoot: "/restconf",         // défaut, découverte sous cette racine
   encoding: "json",
   onNotification: ({ data }) => console.info("notification", data),
   onStateChange: (state) => void state,

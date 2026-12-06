@@ -29,7 +29,12 @@ export type RestconfHeaderSource =
     | Promise<Readonly<Record<string, string>>>);
 
 export interface RestconfClientOptions {
-  /** Origin of the server, e.g. `https://host`; the request path provides `/restconf/…`. */
+  /**
+   * Origin of the server, e.g. `https://host`. Request paths produced by the
+   * builders carry the RESTCONF root themselves (`/restconf/…` or whatever
+   * root the builders were called with) — there is deliberately no root
+   * option here, so origin and root can never disagree.
+   */
   baseUrl: string;
   /** Fetch implementation; required when `globalThis.fetch` is absent. */
   fetchImpl?: typeof fetch;
