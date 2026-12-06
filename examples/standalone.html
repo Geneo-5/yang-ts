@@ -3904,6 +3904,7 @@ var YangEngine = (() => {
     buildAccessibleTree: () => buildAccessibleTree,
     canonicalFormOf: () => canonicalFormOf,
     capabilities: () => capabilities,
+    compileInputsFromInventory: () => compileInputsFromInventory,
     compileYangModules: () => compileYangModules,
     createConstraintEvaluator: () => createConstraintEvaluator,
     createFormModel: () => createFormModel,
@@ -9003,14 +9004,37 @@ var YangEngine = (() => {
     const rawLocation = object["location"];
     const location = rawLocation === void 0 ? void 0 : typeof rawLocation === "string" ? rawLocation : Array.isArray(rawLocation) ? rawLocation.filter((item) => typeof item === "string") : void 0;
     const schema = typeof object["schema"] === "string" && object["schema"] ? object["schema"] : void 0;
+    const features = readStringList(object["feature"]);
+    const deviations = readDeviationRefs(object["deviation"]);
     return {
       name: name2,
       ...revision ? { revision } : {},
       ...namespace ? { namespace } : {},
       ...conformance ? { conformance } : {},
       ...location ? { location } : {},
-      ...schema ? { schema } : {}
+      ...schema ? { schema } : {},
+      ...features ? { features } : {},
+      ...deviations ? { deviations } : {}
     };
+  }
+  function readStringList(raw) {
+    const list = Array.isArray(raw) ? raw : raw !== void 0 ? [raw] : [];
+    const values = list.filter((item) => typeof item === "string" && item.length > 0);
+    return values.length ? values : void 0;
+  }
+  function readDeviationRefs(raw) {
+    const list = Array.isArray(raw) ? raw : raw !== void 0 ? [raw] : [];
+    const names = [];
+    for (const item of list) {
+      if (typeof item === "string" && item) {
+        names.push(item);
+        continue;
+      }
+      const record = asRecord(item);
+      const name2 = record && typeof record["name"] === "string" ? record["name"] : void 0;
+      if (name2) names.push(name2);
+    }
+    return names.length ? names : void 0;
   }
   function rowsToEntries(rows) {
     const list = Array.isArray(rows) ? rows : rows !== void 0 ? [rows] : [];
@@ -9054,6 +9078,21 @@ var YangEngine = (() => {
   }
   function inventoryOfModuleRows(rows) {
     return { modules: rowsToEntries(rows), submodules: submodulesOfRows(rows) };
+  }
+  function compileInputsFromInventory(inventory) {
+    const enabledFeatures = /* @__PURE__ */ new Set();
+    const deviationModules = [];
+    const seen = /* @__PURE__ */ new Set();
+    for (const entry of inventory.modules) {
+      if (entry.conformance === "import") continue;
+      for (const feature of entry.features ?? []) enabledFeatures.add(`${entry.name}:${feature}`);
+      for (const deviation of entry.deviations ?? []) {
+        if (seen.has(deviation)) continue;
+        seen.add(deviation);
+        deviationModules.push(deviation);
+      }
+    }
+    return { enabledFeatures, deviationModules };
   }
   function joinUrl(base, path) {
     return `${base.replace(/\/+$/, "")}/${path.replace(/^\/+/, "")}`;

@@ -51,6 +51,7 @@ export {
 export {
   createRestconfModuleLoader,
   yangLibraryInventory,
+  compileInputsFromInventory,
 } from "./restconf/library-loader.js";export {
   createRestconfClient,
   RestconfRequestError,
@@ -103,7 +104,7 @@ export type { InstanceValidationResult, ValidationIssue, ValidationIssueCode, Mo
 export type { CandidateEvaluation } from "./validation/candidates.js";
 export type { ConstraintEvaluation, ConstraintEvaluator } from "./xpath/evaluate-constraints.js";
 export type { RestconfDataRequest, RestconfRpcRequest, RestconfQueryParameters, RestconfDatastore, YangPathSegment, YangPathKey, RestconfScalar } from "./restconf/paths.js";
-export type { RestconfLoaderOptions, YangLibraryInventory, YangLibraryModuleEntry } from "./restconf/library-loader.js";
+export type { RestconfLoaderOptions, YangLibraryInventory, YangLibraryModuleEntry, InventoryCompileInputs } from "./restconf/library-loader.js";
 export type { SchemaMountEntry, SchemaMountsResult, ReadSchemaMountsOptions } from "./restconf/schema-mounts.js";
 export type { DiscoveredMountInstance } from "./restconf/mount-instances.js";
 export type { MountedYangLibrary, MountedLibraryFlavour, ReadMountedYangLibraryOptions } from "./restconf/mount-library.js";

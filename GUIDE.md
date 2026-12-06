@@ -538,6 +538,34 @@ correspondance exacte ne produit aucune entrée, et les modules `import` du
 serveur ne sont jamais signalés. Rejeter la session en cas d'écart évite de valider des données
 contre un schéma que le serveur ne reconnait pas.
 
+### 9.2 bis Features et déviations (librairie → compilation)
+
+Les lignes de librairie listent les features supportées et les modules de
+déviation utilisés par le serveur. `compileInputsFromInventory(inventory)`
+transforme l'inventaire en entrées de compilation : un ensemble plat
+`module:feature` pour `compileYangModules` (`enabledFeatures` — les entrées
+`import` sont exclues) et la liste des modules de déviation à charger à côté
+des modules `implement` (dédupliquée, dans l'ordre de première apparition ;
+les auto-références sont conservées — c'est au compilateur de juger). Le
+chargement lui-même reste au host : les noms sont répondus, jamais récupérés.
+
+```ts
+import { compileInputsFromInventory, compileYangModules, resolveModuleSet, parseYang } from "yang-browser-engine";
+
+const inputs = compileInputsFromInventory(library);
+const deviationModules = [];
+for (const name of inputs.deviationModules) {
+  const document = await restconfLoader.loadModule(name);
+  if (document) deviationModules.push(typeof document === "string" ? parseYang(document) : document);
+}
+const set = await resolveModuleSet([parseYang(rootSource), ...deviationModules], restconfLoader);
+const schema = compileYangModules(set, { enabledFeatures: inputs.enabledFeatures });
+```
+
+Limite assumée : les noms de features sont non qualifiés dans la librairie ;
+ils sont attribués au module de l'entrée (une feature définie dans un
+sous-module inclus est donc clé par le module parent).
+
 ### 9.3 Construire les requêtes (sans les envoyer)
 
 Les constructeurs de requêtes produisent des `RestconfDataRequest` /

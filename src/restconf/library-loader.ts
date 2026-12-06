@@ -11,6 +11,10 @@ export interface YangLibraryModuleEntry {
   location?: string | readonly string[];
   /** RFC 7895 `schema` leaf: URL for the XML-format schema resource. */
   schema?: string;
+  /** Feature names the server supports for this module (RFC 7895/8525 leaf-list); unqualified — the declaring module is the entry's. */
+  features?: readonly string[];
+  /** Deviation module names referenced by this entry (RFC 8525 leafrefs / RFC 7895 `{ name, revision? }` rows). */
+  deviations?: readonly string[];
 }
 
 const jsonHeaders = { accept: "application/yang-data+json" };
@@ -41,10 +45,32 @@ function normalizeEntry(row: unknown): YangLibraryModuleEntry | undefined {
     : typeof rawLocation === "string" ? rawLocation
       : Array.isArray(rawLocation) ? rawLocation.filter((item): item is string => typeof item === "string") : undefined;
   const schema = typeof object["schema"] === "string" && object["schema"] ? object["schema"] : undefined;
+  const features = readStringList(object["feature"]);
+  const deviations = readDeviationRefs(object["deviation"]);
   return {
     name, ...(revision ? { revision } : {}), ...(namespace ? { namespace } : {}),
     ...(conformance ? { conformance } : {}), ...(location ? { location } : {}), ...(schema ? { schema } : {}),
+    ...(features ? { features } : {}), ...(deviations ? { deviations } : {}),
   };
+}
+
+function readStringList(raw: unknown): string[] | undefined {
+  const list = Array.isArray(raw) ? raw : raw !== undefined ? [raw] : [];
+  const values = list.filter((item): item is string => typeof item === "string" && item.length > 0);
+  return values.length ? values : undefined;
+}
+
+/** RFC 8525 carries deviations as module-name leafrefs; RFC 7895 as `{ name, revision? }` rows. */
+function readDeviationRefs(raw: unknown): string[] | undefined {
+  const list = Array.isArray(raw) ? raw : raw !== undefined ? [raw] : [];
+  const names: string[] = [];
+  for (const item of list) {
+    if (typeof item === "string" && item) { names.push(item); continue; }
+    const record = asRecord(item);
+    const name = record && typeof record["name"] === "string" ? record["name"] : undefined;
+    if (name) names.push(name);
+  }
+  return names.length ? names : undefined;
 }
 
 function rowsToEntries(rows: unknown): YangLibraryModuleEntry[] {
@@ -114,6 +140,37 @@ function submodulesOfRows(rows: unknown): YangLibraryModuleEntry[] {
 /** Module rows whose nested `submodule` lists become inventory submodules. */
 function inventoryOfModuleRows(rows: unknown): YangLibraryInventory {
   return { modules: rowsToEntries(rows), submodules: submodulesOfRows(rows) };
+}
+
+export interface InventoryCompileInputs {
+  /** Flat `module:feature` set for `compileYangModules` — implement entries only (import-only carries none). */
+  enabledFeatures: ReadonlySet<string>;
+  /** Deviation module names referenced by implement entries, deduped in first-seen order (self-references kept — the compiler judges them). */
+  deviationModules: readonly string[];
+}
+
+/**
+ * Turn a device inventory into the compiler's inputs: the `enabledFeatures`
+ * set (one `module:feature` key per listed feature of each implement entry —
+ * unqualified feature names are attributed to the entry's module, so a
+ * feature defined in an included submodule is keyed by the parent module)
+ * and the deviation module names to load alongside the implement modules.
+ * Loading itself is the host's job: the names are answered, never fetched.
+ */
+export function compileInputsFromInventory(inventory: YangLibraryInventory): InventoryCompileInputs {
+  const enabledFeatures = new Set<string>();
+  const deviationModules: string[] = [];
+  const seen = new Set<string>();
+  for (const entry of inventory.modules) {
+    if (entry.conformance === "import") continue;
+    for (const feature of entry.features ?? []) enabledFeatures.add(`${entry.name}:${feature}`);
+    for (const deviation of entry.deviations ?? []) {
+      if (seen.has(deviation)) continue;
+      seen.add(deviation);
+      deviationModules.push(deviation);
+    }
+  }
+  return { enabledFeatures, deviationModules };
 }
 
 /**

@@ -15,7 +15,7 @@ const DOCUMENTED_APIS = [
   "createFormModel", "validateFormValue", "canonicalFormOf",
   "activeCaseFields", "activeRequiredValues", "listEntryFields", "listEntryValues", "withListEntry",
   "yangJsonToDocument", "documentToYangJson", "YangJsonError",
-  "createRestconfModuleLoader", "findSchemaLibraryMismatches", "yangLibraryInventory",
+  "createRestconfModuleLoader", "findSchemaLibraryMismatches", "yangLibraryInventory", "compileInputsFromInventory",
   "nodeToRestconfDataPath", "nodeToRestconfDatastorePath", "nodeToXPath",
   "createRestconfGetRequest", "createRestconfDatastoreRequest", "createRestconfNmdaProbeRequest",
   "createRestconfSetRequest", "createRestconfAddRequest", "createRestconfUpdateRequest",
