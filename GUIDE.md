@@ -447,6 +447,41 @@ tree.contextNode; // le noeud de contexte pour l'évaluation XPath
 Un XPath qui ne peut pas être évalué (fonction manquante, erreur d'arbre)
 produit le statut `indeterminate` avec le motif — jamais un silence.
 
+### 7.1 Montages de schéma (RFC 8528)
+
+Un nœud marqué `mount-point` est validé comme son propre schéma, dans un
+**jail** : le moteur copie l'instance de mount-point dans un document synthétique
+et valide ce sous-arbre avec le schéma monté (structure, `mandatory`,
+`must`/`when`, leafref ; les chemins absolus s'ancrent au mount point). Le schéma
+monté arrive par un **provider injecté par l'hôte** — jamais par un fetch dans le
+cœur — et répond de façon **synchrone** :
+
+```ts
+import { validateDataTree } from "yang-browser-engine";
+
+const mounts = {
+  // schéma déjà compilé et mis en cache par l'hôte — voir la section 9.2 ter et quater
+  resolveMountedSchema: () => ({ schema: mountedSchema, config: true }),
+};
+const verdict = validateDataTree(schema, document, { mounts });
+```
+
+Les verdicts de la règle (d) vivent dans ce contrat : pas de réponse →
+`pending.schema-mount-unavailable` (indéterminé, jamais invalide) ; réponse
+`undefined` → `schema-mount-void` (l'instance ne doit contenir que des données
+définies par le schéma parent, RFC 8528 §3.3) ; réponse avec `config: false` →
+le sous-arbre est validé en mode état (masqué sous `includeState: false`, pas de
+`mandatory`). Les montages imbriqués récurse (bornés par `deadlineMs`/`signal`,
+sains vis-à-vis des cycles) et `parent-reference` n'élargit l'arbre accessible
+qu'à l'évaluation XPath — jamais à la validation structurelle ni à RESTCONF.
+
+À la frontière, `deref()` et `instance-identifier` traversent dans les deux
+sens : monté → parent via le graft (le `must` A.3 reste `valid`) ; parent →
+monté rapporté `pending.schema-mount-boundary` (indéterminé, jamais `valid`) ;
+les formes absolues et relatives dans le jail s'ancrent sur le wrapper synthétique
+(le nœud virtuel de l'évaluateur). Pour préparer tout cela depuis RESTCONF, voir
+§9.2 ter et §9.2 quater.
+
 ## 8. Adapter du JSON (RFC 7951) aux documents XML
 
 Pour parler à un serveur RESTCONF il faut dé/sérialiser le JSON `iana-.+
