@@ -551,6 +551,8 @@ const set2 = await resolveModuleSet([rootModule], restconfLoader, {
 });
 ```
 
+Passer `libraryResource: "auto"` délègue le choix du format au serveur : le chargeur lit `{racine}/yang-library-version` (RFC 8040 §3.3.3) et choisit `ietf-yang-library:yang-library` (révision ≥ 2019-01-04, RFC 8525) ou `ietf-yang-library:modules-state` (plus ancien, RFC 7895) ; une réponse 404 retombe sur `modules-state`, toute autre panne de détection (réseau, statut non-OK, feuille absente) remonte dans les diagnostics au lieu d'être devinée. La détection n'est faite qu'au premier accès et n'est jamais déclenchée pour une valeur explicite.
+
 Le chargeur enregistre les entrées de librairie au premier accès (une seule
 requête `modules-state`) puis charge chaque module via son `location`. Les
 option `fetchImpl` et `signal` permettent l'injection de test et

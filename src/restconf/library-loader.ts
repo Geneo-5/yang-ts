@@ -199,7 +199,11 @@ export interface RestconfLoaderOptions {
    * `ietf-yang-library:modules-state`, requested under the RFC 8040 `/data/`
    * subtree. A pre-qualified path (`data/…`, `operations/…`) or an absolute
    * URL is used unchanged. Pass `ietf-yang-library:yang-library` for servers
-   * exposing the RFC 8525 datastore only.
+   * exposing the RFC 8525 datastore only. Pass `'auto'` to detect the flavour
+   * first: read `{root}/yang-library-version` (RFC 8040 §3.3.3) and choose
+   * `yang-library` (revision >= 2019-01-04, RFC 8525) or `modules-state`
+   * (anything older, RFC 7895); a 404 falls back to `modules-state`, other
+   * detection failures throw.
    */
   libraryResource?: string;
   /** Schema source template used when an entry carries no `location` URL. */
@@ -242,6 +246,51 @@ function dataResource(resource: string): string {
   return `data/${resource}`;
 }
 
+/** Revision at which ietf-yang-library switched from RFC 7895 to RFC 8525. */
+const RFC8525_LIBRARY_REVISION = "2019-01-04";
+
+function leafText(payload: unknown, keys: readonly string[]): string | undefined {
+  const object = asRecord(payload);
+  if (!object) return undefined;
+  for (const key of keys) {
+    const raw = object[key];
+    const value = Array.isArray(raw) ? raw[0] : raw;
+    if (typeof value === "string" && value) return value;
+  }
+  return undefined;
+}
+
+/**
+ * Pick the YANG Library flavour by reading `{root}/yang-library-version`
+ * (RFC 8040 §3.3.3). A 404 answers `modules-state` (pre-NMDA servers); any
+ * other failure — network, non-OK, missing leaf — throws, because guessing
+ * the deprecated shape against an NMDA server would load the wrong payload.
+ */
+async function detectLibraryFlavour(
+  libraryBase: string,
+  fetchImpl: typeof fetch,
+  signal: AbortSignal | undefined,
+): Promise<"ietf-yang-library:yang-library" | "ietf-yang-library:modules-state"> {
+  const url = joinUrl(libraryBase, "yang-library-version");
+  let response: Response;
+  try {
+    response = await fetchImpl(url, { headers: jsonHeaders, ...(signal ? { signal } : {}) });
+  } catch (error) {
+    throw new Error(`YANG Library flavour detection failed for ${url}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  if (response.status === 404) return "ietf-yang-library:modules-state";
+  if (!response.ok) throw new Error(`YANG Library flavour detection failed: ${response.status} for ${url}`);
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch {
+    throw new Error(`YANG Library flavour detection failed: unreadable yang-library-version body for ${url}`);
+  }
+  const version = leafText(payload, ["ietf-restconf:yang-library-version", "yang-library-version"]);
+  if (!version) throw new Error(`YANG Library flavour detection failed: yang-library-version leaf missing in ${url}`);
+  return version >= RFC8525_LIBRARY_REVISION ? "ietf-yang-library:yang-library" : "ietf-yang-library:modules-state";
+}
+
 /**
  * A YangModuleLoader that discovers the module set from an ietf-yang-library
  * RESTCONF resource and fetches YANG schema sources from each entry's
@@ -260,7 +309,9 @@ export function createRestconfModuleLoader(options: RestconfLoaderOptions): Yang
   const inventory = (): Promise<YangLibraryInventory> => {
     entriesPromise ??= (async () => {
       if (options.libraryPayload !== undefined) return yangLibraryInventory(options.libraryPayload);
-      const resource = options.libraryResource ?? "ietf-yang-library:modules-state";
+      const resource = options.libraryResource === "auto"
+        ? await detectLibraryFlavour(libraryBase, fetchImpl, options.signal)
+        : options.libraryResource ?? "ietf-yang-library:modules-state";
       const url = /^[\w+.-]+:\/\//.test(resource) ? resource : joinUrl(libraryBase, dataResource(resource));
       const response = await fetchImpl(url, { headers: jsonHeaders, ...(options.signal ? { signal: options.signal } : {}) });
       if (!response.ok) throw new Error(`YANG Library request failed: ${response.status} for ${url}`);

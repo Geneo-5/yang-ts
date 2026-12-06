@@ -9138,6 +9138,37 @@ var YangEngine = (() => {
     if (/^[\w+.-]+:\/\//.test(resource) || /^(data|operations)\/+/.test(resource)) return resource;
     return `data/${resource}`;
   }
+  var RFC8525_LIBRARY_REVISION = "2019-01-04";
+  function leafText(payload, keys) {
+    const object = asRecord(payload);
+    if (!object) return void 0;
+    for (const key of keys) {
+      const raw = object[key];
+      const value = Array.isArray(raw) ? raw[0] : raw;
+      if (typeof value === "string" && value) return value;
+    }
+    return void 0;
+  }
+  async function detectLibraryFlavour(libraryBase, fetchImpl, signal) {
+    const url = joinUrl(libraryBase, "yang-library-version");
+    let response;
+    try {
+      response = await fetchImpl(url, { headers: jsonHeaders, ...signal ? { signal } : {} });
+    } catch (error) {
+      throw new Error(`YANG Library flavour detection failed for ${url}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    if (response.status === 404) return "ietf-yang-library:modules-state";
+    if (!response.ok) throw new Error(`YANG Library flavour detection failed: ${response.status} for ${url}`);
+    let payload;
+    try {
+      payload = await response.json();
+    } catch {
+      throw new Error(`YANG Library flavour detection failed: unreadable yang-library-version body for ${url}`);
+    }
+    const version = leafText(payload, ["ietf-restconf:yang-library-version", "yang-library-version"]);
+    if (!version) throw new Error(`YANG Library flavour detection failed: yang-library-version leaf missing in ${url}`);
+    return version >= RFC8525_LIBRARY_REVISION ? "ietf-yang-library:yang-library" : "ietf-yang-library:modules-state";
+  }
   function createRestconfModuleLoader(options) {
     const fetchImpl = options.fetchImpl ?? globalThis.fetch?.bind(globalThis);
     if (!fetchImpl) throw new Error("No fetch implementation available: pass fetchImpl in RestconfLoaderOptions");
@@ -9147,7 +9178,7 @@ var YangEngine = (() => {
     const inventory = () => {
       entriesPromise ?? (entriesPromise = (async () => {
         if (options.libraryPayload !== void 0) return yangLibraryInventory(options.libraryPayload);
-        const resource = options.libraryResource ?? "ietf-yang-library:modules-state";
+        const resource = options.libraryResource === "auto" ? await detectLibraryFlavour(libraryBase, fetchImpl, options.signal) : options.libraryResource ?? "ietf-yang-library:modules-state";
         const url = /^[\w+.-]+:\/\//.test(resource) ? resource : joinUrl(libraryBase, dataResource(resource));
         const response = await fetchImpl(url, { headers: jsonHeaders, ...options.signal ? { signal: options.signal } : {} });
         if (!response.ok) throw new Error(`YANG Library request failed: ${response.status} for ${url}`);
