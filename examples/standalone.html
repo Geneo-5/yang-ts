@@ -3919,6 +3919,7 @@ var YangEngine = (() => {
     createRestconfSetRequest: () => createRestconfSetRequest,
     createRestconfUpdateRequest: () => createRestconfUpdateRequest,
     deserializeCompiledSchema: () => deserializeCompiledSchema,
+    discoverMountPointInstances: () => discoverMountPointInstances,
     documentToYangJson: () => documentToYangJson,
     evaluateCandidates: () => evaluateCandidates,
     findSchemaLibraryMismatches: () => findSchemaLibraryMismatches,
@@ -9450,6 +9451,95 @@ var YangEngine = (() => {
       entries[key] = entry;
     });
     return { namespaces, entries };
+  }
+
+  // src/restconf/mount-instances.ts
+  function elementChildrenOf2(element, schemaNode) {
+    return Array.from(element.childNodes).filter((child) => child !== null && child.nodeType === 1 && child.localName === schemaNode.name && child.namespaceURI === schemaNode.namespace);
+  }
+  function qualifiedKeys(schema, list) {
+    const prefixes = documentNamespacePrefixes(schema, list.declaredIn);
+    const resolved = list.keys.map((key) => {
+      const colon = key.indexOf(":");
+      if (colon < 0) return { localName: key, namespace: list.namespace };
+      const namespace = prefixes[key.slice(0, colon)];
+      return namespace ? { localName: key.slice(colon + 1), namespace } : void 0;
+    });
+    return resolved.some((key) => key === void 0) ? void 0 : resolved;
+  }
+  function readListKeys(schema, list, element) {
+    const qualified = qualifiedKeys(schema, list);
+    if (!qualified) return { reason: `list '${list.path}' declares unresolvable keys` };
+    const keys = [];
+    for (const key of qualified) {
+      const leaf = Array.from(element.childNodes).find((child) => child !== null && child.nodeType === 1 && child.localName === key.localName && child.namespaceURI === key.namespace);
+      if (!leaf) return { reason: `list '${list.path}' is missing key leaf '${key.localName}'` };
+      keys.push({ name: key.localName, value: leaf.textContent ?? "" });
+    }
+    return { keys };
+  }
+  function segmentOf(schema, node, element) {
+    const segment = { name: node.name, module: node.module };
+    if (node.kind !== "list") return { segment };
+    const { keys, reason } = readListKeys(schema, node, element);
+    if (!keys) return { reason };
+    segment.keys = keys;
+    return { segment };
+  }
+  function discoverMountPointInstances(schema, document2) {
+    const found = [];
+    const visit = (node, element, segments, poisonReason) => {
+      if (node.mountPoint) {
+        const label = node.mountPoint.argument?.trim() ?? node.name;
+        if (segments === void 0) {
+          found.push({ key: `${node.module}:${label}`, mountPoint: node, reason: poisonReason ?? `list '${node.path}' has no readable keys` });
+          return;
+        }
+        const { segment, reason } = segmentOf(schema, node, element);
+        if (!segment) {
+          found.push({ key: `${node.module}:${label}`, mountPoint: node, reason: reason ?? `list '${node.path}' has no readable keys` });
+          return;
+        }
+        found.push({ key: `${node.module}:${label}`, mountPoint: node, path: [...segments, segment] });
+        return;
+      }
+      if (node.kind !== "container" && node.kind !== "list") return;
+      let next;
+      let nextPoison = poisonReason;
+      if (segments !== void 0) {
+        const { segment, reason } = segmentOf(schema, node, element);
+        if (!segment) {
+          next = void 0;
+          nextPoison = reason ?? `list '${node.path}' has no readable keys`;
+        } else {
+          next = [...segments, segment];
+        }
+      }
+      for (const child of node.children) {
+        if (child.kind === "choice" || child.kind === "case") {
+          for (const member of child.children) {
+            if (member.kind === "case") {
+              for (const caseMember of member.children) {
+                for (const entry of elementChildrenOf2(element, caseMember)) visit(caseMember, entry, next, nextPoison);
+              }
+            } else {
+              for (const entry of elementChildrenOf2(element, member)) visit(member, entry, next, nextPoison);
+            }
+          }
+          continue;
+        }
+        for (const entry of elementChildrenOf2(element, child)) visit(child, entry, next, nextPoison);
+      }
+    };
+    for (const root of schema.roots) {
+      if (root.kind === "choice" || root.kind === "case") continue;
+      const rootElement = document2.documentElement;
+      if (!rootElement) continue;
+      const sameAsRoot = rootElement.localName === root.name && rootElement.namespaceURI === root.namespace;
+      if (sameAsRoot) visit(root, rootElement, []);
+      else for (const entry of elementChildrenOf2(rootElement, root)) visit(root, entry, []);
+    }
+    return found;
   }
 
   // src/restconf/schema-mismatch.ts

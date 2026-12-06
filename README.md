@@ -129,6 +129,8 @@ const schema = deserializeCompiledSchema(payload); // → CompiledYangSchema
 
 `readSchemaMounts(client)` reads the `/schema-mounts` container (RFC 8528 §3.2) through a RESTCONF client: it returns the namespace prefix → URI map and the mount-point entries keyed `module:label` (`config`, `inline` | `shared-schema`, `parent-reference`), answers with no mounts when the container is missing, and propagates any other failure. Pass `{ path }` to read an NMDA operational datastore instead of the default `/restconf/data/` subtree.
 
+`discoverMountPointInstances(schema, document)` walks a loaded operational document against the compiled schema and produces, for every mount-point instance, its `module:label` key and its RESTCONF data path with list keys (`YangPathSegment[]`). Descent stops at each mount-point element (mounted data is not parent-defined); a path whose key leaves cannot be read is reported with a reason, never invented.
+
 For devices whose models are not known at build time, `createRestconfModuleLoader` fetches the device's YANG Library and compiles in the browser. Check a precompiled bundle against the device before using it: `findSchemaLibraryMismatches(schema, yangLibraryInventory(payload))` returns the actionable differences (revision drift, modules the device dropped, `implement` modules the bundle lacks). The page chooses precompiled or discovered explicitly — a non-empty mismatch list is a decision, not an error the engine makes for you.
 
 ## RESTCONF JSON ↔ instance trees
