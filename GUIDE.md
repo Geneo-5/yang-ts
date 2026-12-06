@@ -515,6 +515,19 @@ explicitement, jamais interprété approximativement.
 
 ## 9. RESTCONF : chargement de schéma, librairie et requêtes
 
+### 9.0 Trouver la racine RESTCONF (RFC 8040 §3.1)
+
+Avant tout autre accès, un client détermine où vit l'API RESTCONF : il lit
+`/.well-known/host-meta` (`Accept: application/xrd+xml`) et prend le `href` du
+`<Link rel='restconf'>` de l'XRD. `discoverRestconfRoot({ baseUrl, fetchImpl?, parseXml? })` fait cela et retourne la racine (ex. `/top/restconf`). Quand la découverte ne peut pas s'exécuter — réseau coupé, réponse non-OK, XML illisible, aucun lien `restconf` — elle retourne `/restconf` (repli documenté) ; deux liens `restconf` ou un `href` d'une autre origine sont des violations du serveur et lèvent une erreur au lieu d'être devinés. Le `parseXml` est injectable pour les hôtes hors navigateur ; sans lui, le navigateur `DOMParser` est utilisé. Avertissement CORS : dans un navigateur, la requête host-meta est cross-origin dès que la page et le serveur diffèrent — elle est bloquée sauf en-têtes CORS permissifs, et la découverte retombe alors sur `/restconf` ; un hôte derrière une racine personnalisée doit fixer la racine explicitement.
+
+```ts
+import { discoverRestconfRoot } from "yang-browser-engine";
+
+const root = await discoverRestconfRoot({ baseUrl: "https://host" });
+const loader = createRestconfModuleLoader({ baseUrl: "https://host", restconfRoot: root });
+```
+
 ### 9.1 Charger les modules depuis le serveur
 
 Un serveur RESTCONF expose sa librairie de schémas

@@ -112,6 +112,8 @@ export type { CompiledSchemaJson } from "./yang/serialization.js";
 export type { YangModule, YangStatement } from "./yang/ast.js";
 export type { FormField, FormControlKind, FormValidationStatus, FormRpcOperation } from "./forms/form-model.js";
 export { conditionalHeaders } from "./restconf/conditional.js";
+export { discoverRestconfRoot } from "./restconf/root-discovery.js";
+export type { DiscoverRestconfRootOptions } from "./restconf/root-discovery.js";
 export { createRestconfYangPatchRequest, readYangPatchStatus } from "./restconf/yang-patch.js";
 export type { YangPatchEdit, YangPatchOptions, YangPatchRequest, YangPatchOperation, YangPatchWhere, YangPatchStatus, YangPatchStatusEdit, YangPatchStatusError } from "./restconf/yang-patch.js";
 export { restconfErrorToFieldPath } from "./forms/error-path.js";

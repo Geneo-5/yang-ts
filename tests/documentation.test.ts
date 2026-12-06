@@ -14,7 +14,7 @@ const DOCUMENTED_APIS = [
   "buildAccessibleTree", "createConstraintEvaluator", "validateDataTree", "evaluateCandidates",
   "createFormModel", "validateFormValue", "canonicalFormOf",
   "activeCaseFields", "activeRequiredValues", "listEntryFields", "listEntryValues", "withListEntry",
-  "yangJsonToDocument", "documentToYangJson", "YangJsonError", "restconfErrorToFieldPath", "conditionalHeaders", "createRestconfYangPatchRequest", "readYangPatchStatus",
+  "yangJsonToDocument", "documentToYangJson", "YangJsonError", "restconfErrorToFieldPath", "conditionalHeaders", "discoverRestconfRoot", "createRestconfYangPatchRequest", "readYangPatchStatus",
   "createRestconfModuleLoader", "findSchemaLibraryMismatches", "yangLibraryInventory", "compileInputsFromInventory",
   "nodeToRestconfDataPath", "nodeToRestconfDatastorePath", "nodeToXPath",
   "createRestconfGetRequest", "createRestconfDatastoreRequest", "createRestconfNmdaProbeRequest",
