@@ -88,6 +88,10 @@ export interface RestconfResourceState {
   error: string | undefined;
   /** HTTP status when the server answered (undefined for transport errors). */
   httpStatus: number | undefined;
+  /** ETag of the ready read (undefined while loading or on error). */
+  etag: string | undefined;
+  /** Last-Modified of the ready read (undefined while loading or on error). */
+  lastModified: string | undefined;
 }
 
 export interface RestconfResourceOptions {
@@ -110,14 +114,14 @@ export function useRestconfResource(
   options: RestconfResourceOptions = {},
 ): RestconfResourceState & { refetch: () => void } {
   const [nonce, setNonce] = useState(0);
-  const [state, setState] = useState<RestconfResourceState>({ status: "loading", data: undefined, error: undefined, httpStatus: undefined });
+  const [state, setState] = useState<RestconfResourceState>({ status: "loading", data: undefined, error: undefined, httpStatus: undefined, etag: undefined, lastModified: undefined });
   const pathKey = JSON.stringify(path);
   const sendKey = options.send ? JSON.stringify({ headers: options.send.headers }) : "";
   useEffect(() => {
     if (!client) return;
     const controller = new AbortController();
     // Keep previously loaded data visible while the next request is in flight.
-    setState(previous => ({ status: "loading", data: previous.data, error: undefined, httpStatus: undefined }));
+    setState(previous => ({ status: "loading", data: previous.data, error: undefined, httpStatus: undefined, etag: previous.etag, lastModified: previous.lastModified }));
     client.send(createRestconfGetRequest(JSON.parse(pathKey)), {
       ...options.send,
       signal: controller.signal,
@@ -125,13 +129,18 @@ export function useRestconfResource(
       const body = await response.json();
       if (controller.signal.aborted) return;
       const selected = options.select ? options.select(body) : (options.resource ? readRestconfData(body, options.resource.module, options.resource.name) : body);
-      setState({ status: "ready", data: selected, error: undefined, httpStatus: response.status });
+      setState({
+        status: "ready", data: selected, error: undefined, httpStatus: response.status,
+        etag: response.headers.get("etag") ?? undefined,
+        lastModified: response.headers.get("last-modified") ?? undefined,
+      });
     }).catch(error => {
       if (controller.signal.aborted || (error as Error)?.name === "AbortError") return;
       setState({
         status: "error", data: undefined,
         error: error instanceof Error ? error.message : String(error),
         httpStatus: (error as { status?: number }).status,
+        etag: undefined, lastModified: undefined,
       });
     });
     return () => {

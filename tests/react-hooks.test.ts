@@ -253,6 +253,34 @@ describe("useRestconfResource (§208)", () => {
     view.unmount();
   });
 
+  it("exposes the ETag and Last-Modified of the ready read (10.4.4b)", async () => {
+    const send = vi.fn().mockResolvedValue({
+      status: 200,
+      headers: { get: (name: string) => ({ etag: '"w1"', "last-modified": "Wed, 01 Jan 2026 00:00:00 GMT" })[name.toLowerCase()] ?? null },
+      json: () => Promise.resolve({ "probe:enabled": true }),
+    });
+    const client = { send } as unknown as RestconfClient;
+    const probe = probeOf(() => useRestconfResource(client, [], { resource: { module: "probe", name: "enabled" } }));
+    const view = mount(createElement(probe.Probe));
+    await flush();
+    expect(probe.last()[0]).toMatchObject({
+      status: "ready",
+      etag: '"w1"',
+      lastModified: "Wed, 01 Jan 2026 00:00:00 GMT",
+    });
+    view.unmount();
+  });
+
+  it("leaves etag and lastModified undefined when the server sends neither", async () => {
+    const send = vi.fn().mockResolvedValue(fakeResponse(200, { "probe:enabled": true }));
+    const client = { send } as unknown as RestconfClient;
+    const probe = probeOf(() => useRestconfResource(client, [], { resource: { module: "probe", name: "enabled" } }));
+    const view = mount(createElement(probe.Probe));
+    await flush();
+    expect(probe.last()[0]).toMatchObject({ status: "ready", etag: undefined, lastModified: undefined });
+    view.unmount();
+  });
+
   it("reports transport failures without an http status", async () => {
     const send = vi.fn().mockRejectedValue(new Error("Failed to fetch"));
     const client = { send } as unknown as RestconfClient;

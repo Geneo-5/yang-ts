@@ -352,7 +352,9 @@ Les hooks: `useYangSchema()` (état loading/ready/error), `useFormModel(options?
 (validation d'arbre complète), `useCandidates(document, path)` (candidats
 contextuels du §4) et `useRestconfResource(client, path, { resource })` (GET
 RFC 8040 avec donnees brutes JSON, état loading/ready/error, `refetch()`,
-abandon à démontage). Le flux d'édition optimiste se documente en §6.2 ci-dessous.
+abandon à démontage) ; l'état `ready` expose aussi `etag` et `lastModified`
+de la lecture — les validateurs conditionnels du §6.2 peuvent s'en servir
+(`conditionalHeaders`, 10.1.6). Le flux d'édition optimiste se documente en §6.2 ci-dessous.
 
 ## 6.1 Worker (roadmap Stage 8.4)
 
