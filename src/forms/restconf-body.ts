@@ -75,7 +75,8 @@ const stepsOf = (relative: string): Step[] =>
  * entry records keyed by full child field paths.
  */
 function buildBody(fields: readonly FormField[], values: FormValues, prefix: string): Record<string, unknown> {
-  const scoped = fields.filter(field => field.path.startsWith(prefix));
+  const container = prefix.slice(0, -1); // "/top" — a top-level list's children live at `<container>[*]/…`
+  const scoped = fields.filter(field => field.path.startsWith(prefix) || field.path.startsWith(`${container}[*]/`));
   const output: Record<string, unknown> = {};
   const containers = new Map<string, FormField[]>();
   for (const field of scoped) {
@@ -84,8 +85,8 @@ function buildBody(fields: readonly FormField[], values: FormValues, prefix: str
     if (local.length === 0) continue;
     // 1. Lists: the entries array lives at `/<prefix><list>[*]` in `values`.
     if (local[0]!.list) {
-      const marker = relative.indexOf("[*]");
-      const listPath = `${prefix.slice(0, -1)}/${relative.slice(0, marker + 3)}`;
+      const marker = field.path.indexOf("[*]");
+      const listPath = field.path.slice(0, marker + 3);
       const rawEntries = values[listPath];
       if (rawEntries === undefined) continue; // nothing submitted for this list
       if (!Array.isArray(rawEntries)) {
@@ -93,7 +94,7 @@ function buildBody(fields: readonly FormField[], values: FormValues, prefix: str
       }
       // The list field itself is never modeled (keys are): model children only.
       if (local.length === 1) continue;
-      const childPrefix = `${prefix.slice(0, -1)}/${relative.slice(0, marker + 3)}/`;
+      const childPrefix = `${listPath}/`;
       output[local[0]!.name] = rawEntries.map(entry => {
         if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
           throw new Error(`List entry for '${listPath}' must be a record of child field values`);

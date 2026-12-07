@@ -13,10 +13,10 @@
  * never triggers a required error locally (only the server knows what is
  * already stored). Everything the hook exposes is plain data (serializable).
  */
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { RestconfRequestError } from "../restconf/client.js";
 import type { RestconfClient, RestconfSendOptions } from "../restconf/client.js";
-import { createRestconfSetRequest, createRestconfUpdateRequest, type RestconfDataRequest, type RestconfResourceData } from "../restconf/paths.js";
+import { createRestconfSetRequest, createRestconfUpdateRequest, type RestconfDataRequest, type RestconfResourceData, type YangPathSegment } from "../restconf/paths.js";
 import { validateFormValue, type FormField, type FormModel } from "../forms/form-model.js";
 import { formValuesToRestconfBody, type FormValues } from "../forms/restconf-body.js";
 
@@ -110,8 +110,8 @@ export interface OptimisticEditOptions {
   model: FormModel;
   /** Target resource (module-qualified at the last step by the request builders). */
   resource: { module: string; name: string };
-  /** RESTCONF path segments to the resource; default = the top-level resource itself. */
-  path?: readonly { module: string; name: string }[] | undefined;
+  /** RESTCONF path segments to the resource (keys / leaf-list values included); default = the top-level resource itself. */
+  path?: readonly YangPathSegment[] | undefined;
   /** PATCH (merge) by default; PUT replaces the whole resource (§8040 §4.5). */
   method?: "PATCH" | "PUT" | undefined;
   restconfRoot?: string | undefined;
@@ -136,9 +136,14 @@ export type OptimisticEditState = {
 
 export function useOptimisticEdit(options: OptimisticEditOptions) {
   const [state, setState] = useState<OptimisticEditState>({ status: "idle", outcome: undefined });
+  // The latest options live in a ref so `submit` keeps a stable identity even
+  // when the caller passes a fresh literal every render; the ref is refreshed
+  // after each commit, before any event handler can fire.
+  const optionsRef = useRef(options);
+  useEffect(() => { optionsRef.current = options; });
 
   const submit = useCallback(async (values: FormValues, submitOptions: OptimisticSubmitOptions = {}): Promise<OptimisticEditOutcome> => {
-    const { client, model, resource, method = "PATCH", restconfRoot, onIndeterminate = "submit" } = options;
+    const { client, model, resource, method = "PATCH", restconfRoot, onIndeterminate = "submit" } = optionsRef.current;
     const verdict = validateOptimisticValues(model.fields, values);
     if (verdict.status === "invalid") {
       const outcome: OptimisticEditOutcome = { kind: "blocked", reason: "invalid", verdict };
@@ -173,7 +178,7 @@ export function useOptimisticEdit(options: OptimisticEditOptions) {
       return outcome;
     }
     const resourceData = data as RestconfResourceData;
-    const path = options.path ?? [{ module: resource.module, name: resource.name }];
+    const path = optionsRef.current.path ?? [{ module: resource.module, name: resource.name }];
     const request: RestconfDataRequest = method === "PUT"
       ? createRestconfSetRequest(path, { module: resource.module, name: resource.name, data: resourceData }, restconfRoot)
       : createRestconfUpdateRequest(path, { module: resource.module, name: resource.name, data: resourceData }, restconfRoot);
@@ -207,7 +212,7 @@ export function useOptimisticEdit(options: OptimisticEditOptions) {
       setState({ status: "failed", outcome });
       return outcome;
     }
-  }, [options]);
+  }, []);
 
   return { ...state, submit };
 }

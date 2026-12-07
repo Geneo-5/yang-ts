@@ -185,6 +185,59 @@ describe("useOptimisticEdit (§211)", () => {
     view.unmount();
   });
 
+  it("targets a list entry through a keyed path (10.4.3.1a)", async () => {
+    const schema = compileYangModules(
+      await resolveModuleSet([parseYang(`module conf { yang-version 1.1; namespace "urn:conf"; prefix c;
+        list interfaces {
+          key "name";
+          leaf name { type string; }
+          leaf speed { type uint8; }
+        } }`)], { async loadModule() { return undefined; } }),
+    );
+    const model = createFormModel(schema, { module: "conf" });
+    const send = vi.fn().mockResolvedValue(response(204));
+    const client = { send } as unknown as RestconfClient;
+    const view = mountHook(model, {
+      client,
+      resource: { module: "conf", name: "interfaces" },
+      path: [{ module: "conf", name: "interfaces", keys: [{ name: "name", value: "eth0" }] }],
+    });
+    await act(async () => {
+      const outcome = await view.last().submit({ "/interfaces[*]": [{ "/interfaces[*]/speed": 3 }] });
+      expect(outcome.kind).toBe("done");
+    });
+    const request = send.mock.calls[0]![0] as RestconfDataRequest;
+    expect(request.method).toBe("PATCH");
+    expect(request.path).toContain("interfaces=eth0");
+    view.unmount();
+  });
+
+  it("keeps submit stable across literal-options re-renders and follows the latest options (10.4.3.1e)", async () => {
+    const send = vi.fn().mockResolvedValue(response(204));
+    const client = { send } as unknown as RestconfClient;
+    const model = await compileModel();
+    let method: "PATCH" | "PUT" = "PATCH";
+    const submits: ((v: Record<string, unknown>) => Promise<unknown>)[] = [];
+    const Probe = (): ReactElement => {
+      // A fresh literal per render — the caller's everyday shape.
+      const edit = useOptimisticEdit({ client, model, resource: { module: "conf", name: "relay" }, path: [{ module: "conf", name: "relay" }], method });
+      submits.push(edit.submit as (v: Record<string, unknown>) => Promise<unknown>);
+      return createElement("div");
+    };
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    act(() => { root.render(createElement(Probe)); });
+    method = "PUT";
+    // Force a re-render by unmounting/remounting is not honest — bump via state instead.
+    act(() => { root.render(createElement(Probe)); });
+    expect(submits.length).toBeGreaterThanOrEqual(2);
+    expect(submits[0]).toBe(submits[submits.length - 1]);
+    await act(async () => { await submits[submits.length - 1]!({ "/relay/level": "3" }); });
+    const request = send.mock.calls[0]![0] as RestconfDataRequest;
+    expect(request.method).toBe("PUT");   // the LATEST literal wins
+    act(() => { root.unmount(); });
+  });
+
   it("blocks an empty body loudly instead of sending nothing", async () => {
     const send = vi.fn();
     const client = { send } as unknown as RestconfClient;
