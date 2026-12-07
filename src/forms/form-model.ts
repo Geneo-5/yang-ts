@@ -298,6 +298,7 @@ interface WalkContext {
  * when/if-feature constraints accumulate into each field, wrapped with the
  * node they are held on (RFC 7950 §7.5.3/§7.21.5 evaluation contexts).
  */
+// eslint-disable-next-line complexity -- ROADMAP refactor candidate (40); ceiling tightens as it splits
 function walkFields(
   schema: CompiledYangSchema,
   nodes: readonly CompiledSchemaNode[],
@@ -656,6 +657,7 @@ function validateType(field: FormField, value: unknown, errors: FormError[]): bo
 // descriptor; copies and proxies keep validating.
 
 /** Validate requiredness and the built-in type/restrictions we can evaluate safely. */
+// eslint-disable-next-line complexity -- ROADMAP refactor candidate (36); ceiling tightens as it splits
 export function validateFormValue(
   field: FormField,
   value: unknown,
@@ -854,6 +856,7 @@ function xmlQualifiedIdentity(schema: CompiledYangSchema, value: string, anchor?
  * (leafref needs its target context; identityref and instance-identifier
  * intentionally have no canonical form under RFC 7950 §§9.10.4/9.13.3).
  */
+// eslint-disable-next-line complexity -- ROADMAP refactor candidate (40); ceiling tightens as it splits
 export function canonicalFormOf(field: FormField, value: unknown): string | undefined {
   if (field.unresolvedType || value === undefined || value === null) return undefined;
   switch (field.yangType) {

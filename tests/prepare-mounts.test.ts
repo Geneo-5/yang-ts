@@ -67,6 +67,26 @@ function errorResponse(status: number): Response {
   return { ok: false, status, statusText: "Error", json: async () => ({}), text: async () => "", headers: new Headers() } as unknown as Response;
 }
 
+function routeSchemaMounts(routes: Routes, url: string): Response | undefined {
+  if (!url.endsWith("/ietf-yang-schema-mount:schema-mounts")) return undefined;
+  if (routes.schemaMountsStatus !== undefined && routes.schemaMountsStatus !== 200) return errorResponse(routes.schemaMountsStatus);
+  if (routes.schemaMounts === undefined) return errorResponse(404);
+  return jsonResponse(routes.schemaMounts);
+}
+
+function routeLibrary(routes: Routes, url: string): Response | undefined {
+  if (!url.endsWith("/ietf-yang-library:yang-library")) return undefined;
+  if (routes.libraryStatus !== undefined && routes.libraryStatus !== 200) return errorResponse(routes.libraryStatus);
+  if (routes.library === undefined) return errorResponse(404);
+  return jsonResponse({ "ietf-yang-library:yang-library": routes.library });
+}
+
+function routeModule(routes: Routes, url: string): Response | undefined {
+  if (url !== "http://unused/jail.yang") return undefined;
+  if (routes.moduleStatus !== undefined && routes.moduleStatus !== 200) return errorResponse(routes.moduleStatus);
+  return yangResponse(routes.moduleSource ?? MOUNTED_SOURCE);
+}
+
 function fakeFetch(routes: Routes, seen: string[], inits: SeenInit[] = []): typeof fetch {
   return (async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const url = String(input);
@@ -75,21 +95,7 @@ function fakeFetch(routes: Routes, seen: string[], inits: SeenInit[] = []): type
     if (routes.abortOn && url.endsWith(routes.abortOn)) routes.abort?.();
     // Real fetch rejects once the signal aborts; mimic that contract.
     if (init?.signal?.aborted) throw init.signal.reason ?? new DOMException("The operation was aborted.", "AbortError");
-    if (url.endsWith("/ietf-yang-schema-mount:schema-mounts")) {
-      if (routes.schemaMountsStatus !== undefined && routes.schemaMountsStatus !== 200) return errorResponse(routes.schemaMountsStatus);
-      if (routes.schemaMounts === undefined) return errorResponse(404);
-      return jsonResponse(routes.schemaMounts);
-    }
-    if (url.endsWith("/ietf-yang-library:yang-library")) {
-      if (routes.libraryStatus !== undefined && routes.libraryStatus !== 200) return errorResponse(routes.libraryStatus);
-      if (routes.library === undefined) return errorResponse(404);
-      return jsonResponse({ "ietf-yang-library:yang-library": routes.library });
-    }
-    if (url === "http://unused/jail.yang") {
-      if (routes.moduleStatus !== undefined && routes.moduleStatus !== 200) return errorResponse(routes.moduleStatus);
-      return yangResponse(routes.moduleSource ?? MOUNTED_SOURCE);
-    }
-    return errorResponse(404);
+    return routeSchemaMounts(routes, url) ?? routeLibrary(routes, url) ?? routeModule(routes, url) ?? errorResponse(404);
   }) as typeof fetch;
 }
 

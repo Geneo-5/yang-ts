@@ -33,8 +33,9 @@ export default tseslint.config(
       "eqeqeq": ["error", "always", { null: "ignore" }],
       // Test doubles and structural helpers keep their `any` annotations; src stays clean.
       "@typescript-eslint/no-explicit-any": "off",
-      // Tests: ceiling locked just above today's max (22, metadata-validation).
-      "complexity": ["error", { max: 25 }],
+      // Tests: ceiling locked just above today's max (20 — metadata-validation
+      // and prepare-mounts were split to fit).
+      "complexity": ["error", { max: 20 }],
     },
   },
   {
@@ -43,10 +44,11 @@ export default tseslint.config(
       // src has no `any` today; keep it that way.
       "@typescript-eslint/no-explicit-any": "error",
       // src ceiling locked just above the second-tier distribution (p95 ≈ 15,
-      // max ≈ 35): four known mega-functions exceed it and carry an inline,
+      // max ≈ 35): eight known mega-functions exceed it and carry an inline,
       // roadmap-tracked exception (compileYangModules, makeNode, validateType,
-      // tokenize). Tighten toward 30 as those are split.
-      "complexity": ["error", { max: 40 }],
+      // tokenize, walkFields, canonicalFormOf, validateFormValue, visit).
+      // Tighten toward 30 as those are split.
+      "complexity": ["error", { max: 35 }],
     },
   },
 );
