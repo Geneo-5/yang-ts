@@ -87,3 +87,74 @@ function parseSchemaUrl(value: unknown): string {
   }
   return yangAssetUrl(value);
 }
+
+export interface YangRuntimeConfigOptions {
+  /** Injected fetch (tests, custom transports); defaults to the ambient one. */
+  fetchImpl?: typeof fetch;
+  /** Drives the default file URL; absent = the inlined `NEXT_PUBLIC_BASE_PATH`. */
+  basePath?: string;
+  /** Explicit origin — wins over the file, which wins over `location.origin`. */
+  origin?: string;
+}
+
+export interface ResolvedYangRuntimeConfig {
+  restconfOrigin: string;
+  restconfRoot: string;
+  schemaUrl?: string | undefined;
+}
+
+/**
+ * Stage 8.5 — `loadYangRuntimeConfig(url?, { fetchImpl?, basePath?, origin? })`:
+ * fetch the runtime config file and resolve it against the defaults. A 404 means
+ * "no runtime config" and yields the defaults; a network failure, any other
+ * non-OK status, unreadable JSON or a shape violation throws a typed error —
+ * falling back would hide an outage or a broken deployment and send requests to
+ * the wrong origin. The file is revalidated on each load (`cache: "no-cache"`)
+ * so a redeployed `yang-config.json` takes effect without a rebuild.
+ */
+export async function loadYangRuntimeConfig(
+  url?: string,
+  options?: YangRuntimeConfigOptions,
+): Promise<ResolvedYangRuntimeConfig> {
+  const fetchImpl = options?.fetchImpl ?? fetch;
+  const target = url ?? yangAssetUrl("yang-config.json", { basePath: options?.basePath });
+  let response: Response;
+  try {
+    response = await fetchImpl(target, { cache: "no-cache" });
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new YangRuntimeConfigError(`runtime config fetch failed: ${detail}`);
+  }
+  if (response.status === 404) {
+    const origin = options?.origin ?? browserOrigin();
+    if (origin === undefined) {
+      throw new YangRuntimeConfigError("no runtime config and no explicit origin: pass origin or run in a browser");
+    }
+    return { restconfOrigin: origin, restconfRoot: "/restconf" };
+  }
+  if (!response.ok) {
+    throw new YangRuntimeConfigError(`runtime config fetch failed: HTTP ${response.status}`);
+  }
+  let parsed: unknown;
+  try {
+    parsed = await response.json();
+  } catch {
+    throw new YangRuntimeConfigError("runtime config is not readable JSON");
+  }
+  const file = parseYangRuntimeConfig(parsed);
+  const origin = options?.origin ?? file.restconfOrigin ?? browserOrigin();
+  if (origin === undefined) {
+    throw new YangRuntimeConfigError("no runtime config origin and no explicit origin: pass origin or run in a browser");
+  }
+  const resolved: ResolvedYangRuntimeConfig = {
+    restconfOrigin: origin,
+    restconfRoot: file.restconfRoot ?? "/restconf",
+  };
+  if (file.schemaUrl !== undefined) resolved.schemaUrl = file.schemaUrl;
+  return resolved;
+}
+
+function browserOrigin(): string | undefined {
+  if (typeof location === "undefined") return undefined;
+  return location.origin;
+}

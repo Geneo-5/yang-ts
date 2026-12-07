@@ -5,6 +5,6 @@ export {
 } from "./config.js";
 export { yangAssetUrl } from "./asset-url.js";
 export {
-  parseYangRuntimeConfig, YangRuntimeConfigError,
-  type YangRuntimeConfig,
+  parseYangRuntimeConfig, loadYangRuntimeConfig, YangRuntimeConfigError,
+  type YangRuntimeConfig, type YangRuntimeConfigOptions, type ResolvedYangRuntimeConfig,
 } from "./runtime-config.js";
