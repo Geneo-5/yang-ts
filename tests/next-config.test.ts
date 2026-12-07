@@ -64,6 +64,22 @@ describe("withYangEngine (roadmap Stage 8.5)", () => {
     expect(withYangEngine(undefined).env).toBeUndefined();
   });
 
+  it("forwards trailingSlash only when the caller did not set that key", () => {
+    const forwarded = withYangEngine(undefined, { trailingSlash: true });
+    expect(forwarded.trailingSlash).toBe(true);
+
+    const kept = withYangEngine({ trailingSlash: false }, { trailingSlash: true });
+    expect(kept.trailingSlash).toBe(false);
+
+    const omitted = withYangEngine(undefined);
+    expect(omitted.trailingSlash).toBeUndefined();
+
+    const original: YangNextConfig = { trailingSlash: false };
+    const snapshot = JSON.stringify(original);
+    withYangEngine(original, { trailingSlash: true });
+    expect(JSON.stringify(original)).toBe(snapshot);
+  });
+
   it("works with no arguments", () => {
     expect(withYangEngine().output).toBe("export");
     expect(withYangEngine().images).toEqual({ unoptimized: true });

@@ -31,6 +31,11 @@ export interface WithYangEngineOptions {
    * `assetPrefix`. Explicit caller values are never overridden.
    */
   basePath?: string | undefined;
+  /**
+   * Forwarded only when the caller did not set the key — no implicit default:
+   * an omitted option keeps Next.js's own default (`false`).
+   */
+  trailingSlash?: boolean | undefined;
 }
 
 export function withYangEngine(
@@ -61,6 +66,9 @@ export function withYangEngine(
     const env: { [key: string]: unknown } = { ...config.env };
     if (env.NEXT_PUBLIC_BASE_PATH === undefined) env.NEXT_PUBLIC_BASE_PATH = options.basePath;
     config.env = env;
+  }
+  if (options.trailingSlash !== undefined && config.trailingSlash === undefined) {
+    config.trailingSlash = options.trailingSlash;
   }
   return config;
 }
