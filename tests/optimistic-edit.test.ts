@@ -470,6 +470,62 @@ describe("useOptimisticEdit (§211)", () => {
     });
   });
 
+  describe("If-Match from the last read (10.4.3.3)", () => {
+    it("fills If-Match from a read of the SAME path only", async () => {
+      const send = vi.fn().mockResolvedValue(response(204));
+      const client = { send } as unknown as RestconfClient;
+      const model = await compileModel();
+      const view = mountHook(model, {
+        client, ...base,
+        read: { path: [{ module: "conf", name: "relay" }], etag: '"w9"' },
+      });
+      await act(async () => { await view.last().submit({ "/relay/level": "3" }); });
+      expect(send.mock.calls[0]![1]!.headers).toEqual({ "If-Match": '"w9"' });
+      view.unmount();
+    });
+
+    it("yields no header for an ancestor or descendant read — validators belong to one resource", async () => {
+      for (const readPath of [
+        [{ module: "conf", name: "top" }],
+        [{ module: "conf", name: "relay" }, { module: "conf", name: "level" }],
+      ]) {
+        const send = vi.fn().mockResolvedValue(response(204));
+        const client = { send } as unknown as RestconfClient;
+        const model = await compileModel();
+        const view = mountHook(model, { client, ...base, read: { path: readPath, etag: '"w9"' } });
+        await act(async () => { await view.last().submit({ "/relay/level": "3" }); });
+        expect(send.mock.calls[0]![1]!.headers).toBeUndefined();
+        view.unmount();
+      }
+    });
+
+    it("yields no header when the read carried no ETag", async () => {
+      const send = vi.fn().mockResolvedValue(response(204));
+      const client = { send } as unknown as RestconfClient;
+      const model = await compileModel();
+      const view = mountHook(model, {
+        client, ...base,
+        read: { path: [{ module: "conf", name: "relay" }], etag: undefined },
+      });
+      await act(async () => { await view.last().submit({ "/relay/level": "3" }); });
+      expect(send.mock.calls[0]![1]!.headers).toBeUndefined();
+      view.unmount();
+    });
+
+    it("lets an explicit per-submit etag win over the read", async () => {
+      const send = vi.fn().mockResolvedValue(response(204));
+      const client = { send } as unknown as RestconfClient;
+      const model = await compileModel();
+      const view = mountHook(model, {
+        client, ...base,
+        read: { path: [{ module: "conf", name: "relay" }], etag: '"w9"' },
+      });
+      await act(async () => { await view.last().submit({ "/relay/level": "3" }, { etag: '"explicit"' }); });
+      expect(send.mock.calls[0]![1]!.headers).toEqual({ "If-Match": '"explicit"' });
+      view.unmount();
+    });
+  });
+
   it("blocks an empty body loudly instead of sending nothing", async () => {
     const send = vi.fn();
     const client = { send } as unknown as RestconfClient;

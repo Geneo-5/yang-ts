@@ -403,6 +403,12 @@ const outcome = await edit.submit(values, { etag });
 // edit.status : "idle" → "sending" → "blocked" | "done" | "failed"
 ```
 
+Pour remplir `If-Match` depuis la dernière lecture, passez `read: { path, etag }`
+— le hook n'envoie l'en-tête que si le chemin lu **est** le chemin cible (un
+lecteur d'ancêtre ou de descendant n'est pas valide pour cette ressource) ;
+sinon l'en-tête est omis, jamais deviné, et un `etag` explicite par soumission
+gagne toujours.
+
 Le `path` accepte des segments complets (`keys`, `leafListValue` inclus) : une
 entrée de liste s'adresse par `{ module, name, keys: [{ name, value }] }` et le
 corps suit le contrat du §5 pour une liste racine. Quatre méthodes, chacune avec

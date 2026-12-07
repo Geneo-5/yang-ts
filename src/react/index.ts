@@ -13,7 +13,7 @@ export {
   useOptimisticEdit, validateOptimisticValues,
   type OptimisticEditOptions, type OptimisticEditOutcome, type OptimisticEditState,
   type OptimisticLocalVerdict, type OptimisticProblem, type OptimisticServerFailure,
-  type OptimisticSubmitOptions,
+  type OptimisticSubmitOptions, type OptimisticReadContext,
 } from "./optimistic.js";
 export {
   createYangRunner,

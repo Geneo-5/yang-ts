@@ -16,7 +16,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { RestconfRequestError } from "../restconf/client.js";
 import type { RestconfClient, RestconfSendOptions } from "../restconf/client.js";
-import { createRestconfAddRequest, createRestconfDeleteRequest, createRestconfSetRequest, createRestconfUpdateRequest, parseLocationHeader, type RestconfDataRequest, type RestconfResourceData, type YangPathSegment } from "../restconf/paths.js";
+import { createRestconfAddRequest, createRestconfDeleteRequest, createRestconfSetRequest, createRestconfUpdateRequest, nodeToRestconfDataPath, parseLocationHeader, type RestconfDataRequest, type RestconfResourceData, type YangPathSegment } from "../restconf/paths.js";
 import type { CompiledYangSchema } from "../yang/compiler.js";
 import { validateFormValue, type FormField, type FormModel } from "../forms/form-model.js";
 import { restconfErrorToFieldPath, type RestconfErrorFieldTarget } from "../forms/error-path.js";
@@ -120,12 +120,22 @@ export interface OptimisticEditOptions {
   method?: "PATCH" | "PUT" | "POST" | "DELETE" | undefined;
   /** Compiled schema — parses the create outcome's `Location` header back into segments (omit: location stays unparsed). */
   schema?: CompiledYangSchema | undefined;
+  /** The last read of the edit target — fills `If-Match` when its path IS the target (validators belong to one resource). */
+  read?: OptimisticReadContext | undefined;
   restconfRoot?: string | undefined;
   /**
    * `invalid` (default) and `empty-body` always block; `indeterminate` submits
    * with its pending reasons visible so the server stays the authority.
    */
   onIndeterminate?: "submit" | "block" | undefined;
+}
+
+/** The last read of the edit target — fills `If-Match` when its path IS the target. */
+export interface OptimisticReadContext {
+  /** The data-resource path the host read (exactly what `useRestconfResource` was pointed at). */
+  path: readonly YangPathSegment[];
+  /** ETag of that read (from the ready state); undefined → no header. */
+  etag: string | undefined;
 }
 
 /** Per-submit overrides (If-Match etag, extra headers, a signal). */
@@ -139,6 +149,110 @@ export type OptimisticEditState = {
   status: "idle" | "blocked" | "sending" | "done" | "failed";
   outcome: OptimisticEditOutcome | undefined;
 };
+
+/** Extract the edit payload from the model envelope — PATCH/PUT wrap the target resource, POST only the new child. */
+function deriveResourceData(
+  envelope: Record<string, unknown>,
+  path: readonly YangPathSegment[],
+  resource: { module: string; name: string },
+  method: "PATCH" | "PUT" | "POST" | "DELETE",
+): RestconfResourceData {
+  if (method !== "POST") {
+    return envelope[`${resource.module}:${resource.name}`] as RestconfResourceData;
+  }
+  const child = path[path.length - 1]!;
+  const intermediates = path.slice(0, -1);
+  if (intermediates.length === 0) {
+    return envelope[`${child.module}:${child.name}`] as RestconfResourceData;
+  }
+  const top = intermediates[0]!;
+  let subtree: unknown = envelope[`${top.module}:${top.name}`];
+  for (const segment of [...intermediates.slice(1), child]) {
+    subtree = (subtree as Record<string, unknown> | undefined)?.[segment.name];
+  }
+  return subtree as RestconfResourceData;
+}
+
+function isEmptyBody(data: RestconfResourceData): boolean {
+  return data === undefined
+    || (typeof data === "object" && data !== null && !Array.isArray(data) && Object.keys(data).length === 0);
+}
+
+function buildEditRequest(
+  method: "PATCH" | "PUT" | "POST" | "DELETE",
+  path: readonly YangPathSegment[],
+  resource: { module: string; name: string },
+  child: YangPathSegment,
+  resourceData: RestconfResourceData,
+  restconfRoot: string | undefined,
+): RestconfDataRequest {
+  if (method === "DELETE") return createRestconfDeleteRequest(path, restconfRoot);
+  if (method === "POST") return createRestconfAddRequest(path.slice(0, -1), { module: child.module, name: child.name, data: resourceData }, restconfRoot);
+  if (method === "PUT") return createRestconfSetRequest(path, { module: resource.module, name: resource.name, data: resourceData }, restconfRoot);
+  return createRestconfUpdateRequest(path, { module: resource.module, name: resource.name, data: resourceData }, restconfRoot);
+}
+
+function sendingOptions(
+  read: OptimisticReadContext | undefined,
+  path: readonly YangPathSegment[],
+  restconfRoot: string | undefined,
+  submitOptions: OptimisticSubmitOptions,
+): RestconfSendOptions {
+  // If-Match: an explicit per-submit etag wins; otherwise the ETag of a read
+  // of the SAME data-resource path fills it — an ancestor or descendant read
+  // is not valid for this resource and yields no header (never guessed).
+  const readUri = read !== undefined ? nodeToRestconfDataPath(read.path, restconfRoot) : undefined;
+  const targetUri = nodeToRestconfDataPath(path, restconfRoot);
+  const readEtag = read !== undefined && readUri === targetUri ? read.etag : undefined;
+  const etag = submitOptions.etag ?? readEtag;
+  return {
+    ...(etag ? { headers: { "If-Match": etag } } : {}),
+    ...(submitOptions.signal ? { signal: submitOptions.signal } : {}),
+  };
+}
+
+function unexpectedStatusOutcome(method: string, status: number, expected: readonly number[], verdict: OptimisticLocalVerdict): OptimisticEditOutcome {
+  return {
+    kind: "failed", verdict,
+    server: { message: `Unexpected success status ${status} for ${method} (expected ${expected.join(" or ")})`, name: "UnexpectedStatus", httpStatus: status, errorType: undefined, errorTag: undefined, errorPath: undefined, errorMessages: [] },
+  };
+}
+
+function locationFailure(message: string, name: string, status: number, verdict: OptimisticLocalVerdict): OptimisticEditOutcome {
+  return {
+    kind: "failed", verdict,
+    server: { message, name, httpStatus: status, errorType: undefined, errorTag: undefined, errorPath: undefined, errorMessages: [] },
+  };
+}
+
+/** Reconcile a 2xx answer into the done/failed outcome (POST additionally re-parses Location). */
+function reconcileResponse(
+  response: { status: number; headers: { get(name: string): string | null } },
+  method: "PATCH" | "PUT" | "POST" | "DELETE",
+  schema: CompiledYangSchema | undefined,
+  restconfRoot: string | undefined,
+  verdict: OptimisticLocalVerdict,
+): OptimisticEditOutcome {
+  const status = response.status;
+  // RFC 8040 outcomes: POST 201, PUT 201 (created) / 204 (replaced), PATCH and
+  // DELETE 204 — anything else is a protocol violation, not a success.
+  const expected = method === "POST" ? [201] : method === "PUT" ? [201, 204] : [204];
+  if (!expected.includes(status)) return unexpectedStatusOutcome(method, status, expected, verdict);
+  const etag = response.headers.get("ETag") ?? undefined;
+  let location: readonly YangPathSegment[] | undefined;
+  if (method === "POST") {
+    const raw = response.headers.get("Location");
+    if (raw === null) return locationFailure("Create answered 201 without a Location header", "MissingLocation", status, verdict);
+    if (schema !== undefined) {
+      try {
+        location = parseLocationHeader(raw, schema, restconfRoot);
+      } catch {
+        return locationFailure("Create answered 201 with an unparseable Location header", "UnparseableLocation", status, verdict);
+      }
+    }
+  }
+  return { kind: "done", status, etag, ...(location !== undefined ? { location } : {}), verdict };
+}
 
 export function useOptimisticEdit(options: OptimisticEditOptions) {
   const [state, setState] = useState<OptimisticEditState>({ status: "idle", outcome: undefined });
@@ -175,85 +289,22 @@ export function useOptimisticEdit(options: OptimisticEditOptions) {
     const envelope = formValuesToRestconfBody(model, values);
     const path = optionsRef.current.path ?? [{ module: resource.module, name: resource.name }];
     const child = path[path.length - 1]!;
-    let resourceData: RestconfResourceData;
-    if (method === "POST") {
-      const intermediates = path.slice(0, -1);
-      let subtree: unknown;
-      if (intermediates.length === 0) {
-        subtree = envelope[`${child.module}:${child.name}`];
-      } else {
-        const top = intermediates[0]!;
-        subtree = envelope[`${top.module}:${top.name}`];
-        for (const segment of [...intermediates.slice(1), child]) {
-          subtree = (subtree as Record<string, unknown> | undefined)?.[segment.name];
-        }
-      }
-      resourceData = subtree as RestconfResourceData;
-    } else {
-      resourceData = envelope[`${resource.module}:${resource.name}`] as RestconfResourceData;
-    }
+    const resourceData = deriveResourceData(envelope, path, resource, method);
     // Merge semantics: an absent value means untouched, so an empty top-level
     // record carries no edit at all — sending it would only confuse the server.
-    const emptyBody = resourceData === undefined
-      || (typeof resourceData === "object" && resourceData !== null && !Array.isArray(resourceData) && Object.keys(resourceData).length === 0);
-    if (emptyBody) {
+    if (isEmptyBody(resourceData)) {
       // §211: never send an empty payload silently — the UI decides what to (re)target.
       const outcome: OptimisticEditOutcome = { kind: "blocked", reason: "empty-body", verdict };
       setState({ status: "blocked", outcome });
       return outcome;
     }
-    const request: RestconfDataRequest = method === "DELETE"
-      ? createRestconfDeleteRequest(path, restconfRoot)
-      : method === "POST"
-        ? createRestconfAddRequest(path.slice(0, -1), { module: child.module, name: child.name, data: resourceData }, restconfRoot)
-        : method === "PUT"
-          ? createRestconfSetRequest(path, { module: resource.module, name: resource.name, data: resourceData }, restconfRoot)
-          : createRestconfUpdateRequest(path, { module: resource.module, name: resource.name, data: resourceData }, restconfRoot);
-    const sending: RestconfSendOptions = {
-      ...(submitOptions.etag ? { headers: { "If-Match": submitOptions.etag } } : {}),
-      ...(submitOptions.signal ? { signal: submitOptions.signal } : {}),
-    };
+    const request = buildEditRequest(method, path, resource, child, resourceData, restconfRoot);
+    const sending = sendingOptions(optionsRef.current.read, path, restconfRoot, submitOptions);
     setState({ status: "sending", outcome: undefined });
     try {
       const response = await client.send(request, sending);
-      const status = response.status;
-      // RFC 8040 outcomes: POST 201, PUT 201 (created) / 204 (replaced), PATCH and
-      // DELETE 204 — anything else is a protocol violation, not a success.
-      const expected = method === "POST" ? [201] : method === "PUT" ? [201, 204] : [204];
-      if (!expected.includes(status)) {
-        const outcome: OptimisticEditOutcome = {
-          kind: "failed", verdict,
-          server: { message: `Unexpected success status ${status} for ${method} (expected ${expected.join(" or ")})`, name: "UnexpectedStatus", httpStatus: status, errorType: undefined, errorTag: undefined, errorPath: undefined, errorMessages: [] },
-        };
-        setState({ status: "failed", outcome });
-        return outcome;
-      }
-      const etag = response.headers.get("ETag") ?? undefined;
-      let location: readonly YangPathSegment[] | undefined;
-      if (method === "POST") {
-        const raw = response.headers.get("Location");
-        const fail = (message: string, name: string): OptimisticEditOutcome => ({
-          kind: "failed", verdict,
-          server: { message, name, httpStatus: status, errorType: undefined, errorTag: undefined, errorPath: undefined, errorMessages: [] },
-        });
-        if (raw === null) {
-          const outcome = fail("Create answered 201 without a Location header", "MissingLocation");
-          setState({ status: "failed", outcome });
-          return outcome;
-        }
-        const schema = optionsRef.current.schema;
-        if (schema !== undefined) {
-          try {
-            location = parseLocationHeader(raw, schema, restconfRoot);
-          } catch {
-            const outcome = fail("Create answered 201 with an unparseable Location header", "UnparseableLocation");
-            setState({ status: "failed", outcome });
-            return outcome;
-          }
-        }
-      }
-      const outcome: OptimisticEditOutcome = { kind: "done", status, etag, ...(location !== undefined ? { location } : {}), verdict };
-      setState({ status: "done", outcome });
+      const outcome = reconcileResponse(response, method, optionsRef.current.schema, restconfRoot, verdict);
+      setState({ status: outcome.kind === "done" ? "done" : "failed", outcome });
       return outcome;
     } catch (error) {
       if ((error as Error)?.name === "AbortError") {
