@@ -14,7 +14,7 @@ const DOCUMENTED_APIS = [
   "buildAccessibleTree", "createConstraintEvaluator", "validateDataTree", "evaluateCandidates",
   "createFormModel", "validateFormValue", "canonicalFormOf",
   "activeCaseFields", "activeRequiredValues", "listEntryFields", "listEntryValues", "withListEntry",
-  "yangJsonToDocument", "documentToYangJson", "YangJsonError", "restconfErrorToFieldPath", "conditionalHeaders", "discoverRestconfRoot", "discoverSubscribedNotificationStreams", "establishRestconfSubscription", "createRestconfSubscription", "SubscriptionUriInUseError", "readYangLibraryId", "watchYangLibrary", "createRestconfYangPatchRequest", "readYangPatchStatus", "parseRestconfNotification", "RestconfNotificationError", "createFetchEventSource",
+  "yangJsonToDocument", "documentToYangJson", "YangJsonError", "restconfErrorToFieldPath", "conditionalHeaders", "discoverRestconfRoot", "discoverSubscribedNotificationStreams", "establishRestconfSubscription", "modifyRestconfSubscription", "deleteRestconfSubscription", "createRestconfSubscription", "SubscriptionUriInUseError", "readYangLibraryId", "watchYangLibrary", "createRestconfYangPatchRequest", "readYangPatchStatus", "parseRestconfNotification", "RestconfNotificationError", "createFetchEventSource",
   "createRestconfModuleLoader", "findSchemaLibraryMismatches", "yangLibraryInventory", "compileInputsFromInventory",
   "nodeToRestconfDataPath", "nodeToRestconfDatastorePath", "nodeToXPath", "createRestconfNotificationStream",
   "createRestconfGetRequest", "createRestconfDatastoreRequest", "createRestconfNmdaProbeRequest",

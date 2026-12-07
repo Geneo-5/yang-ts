@@ -3929,6 +3929,7 @@ var YangEngine = (() => {
     createRestconfSubscription: () => createRestconfSubscription,
     createRestconfUpdateRequest: () => createRestconfUpdateRequest,
     createRestconfYangPatchRequest: () => createRestconfYangPatchRequest,
+    deleteRestconfSubscription: () => deleteRestconfSubscription,
     deserializeCompiledSchema: () => deserializeCompiledSchema,
     discoverMountPointInstances: () => discoverMountPointInstances,
     discoverRestconfRoot: () => discoverRestconfRoot,
@@ -3942,6 +3943,7 @@ var YangEngine = (() => {
     formValuesToRestconfBody: () => formValuesToRestconfBody,
     listEntryFields: () => listEntryFields,
     listEntryValues: () => listEntryValues,
+    modifyRestconfSubscription: () => modifyRestconfSubscription,
     nodeToRestconfDataPath: () => nodeToRestconfDataPath,
     nodeToRestconfDatastorePath: () => nodeToRestconfDatastorePath,
     nodeToXPath: () => nodeToXPath,
@@ -11144,16 +11146,16 @@ var YangEngine = (() => {
     }
     return rows;
   }
-  function filterLeaves(filter) {
+  function filterLeaves(filter, caller) {
     switch (filter.kind) {
       case "xpath":
-        if (!filter.expression) throw new Error("establishRestconfSubscription: xpath filter expression must not be empty");
+        if (!filter.expression) throw new Error(`${caller}: xpath filter expression must not be empty`);
         return { "stream-xpath-filter": filter.expression };
       case "subtree":
-        if (filter.spec === void 0) throw new Error("establishRestconfSubscription: subtree filter spec must not be undefined");
+        if (filter.spec === void 0) throw new Error(`${caller}: subtree filter spec must not be undefined`);
         return { "stream-subtree-filter": filter.spec };
       case "reference":
-        if (!filter.name) throw new Error("establishRestconfSubscription: reference filter name must not be empty");
+        if (!filter.name) throw new Error(`${caller}: reference filter name must not be empty`);
         return { "stream-filter-name": filter.name };
     }
   }
@@ -11169,7 +11171,7 @@ var YangEngine = (() => {
   async function establishRestconfSubscription(client, options) {
     if (!options.stream) throw new Error("establishRestconfSubscription: stream must not be empty");
     const input = { stream: options.stream };
-    if (options.filter) Object.assign(input, filterLeaves(options.filter));
+    if (options.filter) Object.assign(input, filterLeaves(options.filter, "establishRestconfSubscription"));
     if (options.replayStartTime) input["replay-start-time"] = options.replayStartTime;
     if (options.stopTime) input["stop-time"] = options.stopTime;
     if (options.encoding) input["encoding"] = options.encoding;
@@ -11189,6 +11191,50 @@ var YangEngine = (() => {
     const revision = textOf2(output["replay-start-time-revision"]);
     return revision ? { id, uri, replayStartTimeRevision: revision } : { id, uri };
   }
+  function subscriptionRpcPath(root, name2) {
+    return `${root ? `/${root}` : ""}/operations/ietf-subscribed-notifications:${name2}`;
+  }
+  function requireSubscriptionId(caller, id) {
+    if (!Number.isInteger(id) || id < 0) throw new Error(`${caller}: id must be a non-negative integer`);
+  }
+  async function modifyRestconfSubscription(client, options) {
+    requireSubscriptionId("modifyRestconfSubscription", options.id);
+    const input = { id: options.id };
+    if (options.filter) Object.assign(input, filterLeaves(options.filter, "modifyRestconfSubscription"));
+    if (options.stopTime) input["stop-time"] = options.stopTime;
+    const root = (options.restconfRoot ?? "/restconf").replace(/^\/+|\/+$/g, "");
+    await client.send({
+      method: "POST",
+      path: subscriptionRpcPath(root, "modify-subscription"),
+      headers: { "Content-Type": "application/yang-data+json", Accept: "application/yang-data+json" },
+      body: { "ietf-subscribed-notifications:input": input }
+    });
+  }
+  async function deleteRestconfSubscription(client, options) {
+    requireSubscriptionId("deleteRestconfSubscription", options.id);
+    const root = (options.restconfRoot ?? "/restconf").replace(/^\/+|\/+$/g, "");
+    await client.send({
+      method: "POST",
+      path: subscriptionRpcPath(root, "delete-subscription"),
+      headers: { "Content-Type": "application/yang-data+json", Accept: "application/yang-data+json" },
+      body: { "ietf-subscribed-notifications:input": { id: options.id } }
+    });
+  }
+  var SUBSCRIPTION_STATE_CHANGE_TYPES = [
+    "subscription-started",
+    "subscription-modified",
+    "subscription-terminated",
+    "subscription-suspended",
+    "subscription-resumed",
+    "subscription-completed",
+    "replay-completed"
+  ];
+  function stateChangeTypeOf(bodyKey) {
+    const colon = bodyKey.indexOf(":");
+    if (colon < 0 || colon >= bodyKey.length - 1) return void 0;
+    const name2 = bodyKey.slice(colon + 1);
+    return SUBSCRIPTION_STATE_CHANGE_TYPES.includes(name2) ? name2 : void 0;
+  }
   var SubscriptionUriInUseError = class extends Error {
     constructor(uri) {
       super(`Subscription URI is already in use: ${uri}`);
@@ -11203,7 +11249,21 @@ var YangEngine = (() => {
     const internal = new AbortController();
     const parser = createSseFrameParser({
       onData: (data) => {
-        if (!lifecycle.closed) options.onNotification?.({ data });
+        if (lifecycle.closed) return;
+        let notification;
+        try {
+          notification = parseRestconfNotification(data);
+        } catch {
+          notification = void 0;
+        }
+        if (notification) {
+          const type = stateChangeTypeOf(notification.notification);
+          if (type) {
+            options.onStateChangeNotification?.({ type, eventTime: notification.eventTime, data: notification.data });
+            return;
+          }
+        }
+        options.onNotification?.({ data });
       }
     });
     let done = false;

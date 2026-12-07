@@ -1236,6 +1236,40 @@ subscription.uri;             // l'uri courant
 subscription.close();         // annule le GET + delete-subscription ; idempotent
 ```
 
+### Modifier ou supprimer une souscription (`modifyRestconfSubscription`, `deleteRestconfSubscription`)
+
+Deux helpers ferment la boucle des souscriptions dynamiques de RFC 8650 / RFC 8639, tous deux POST sur `{root}/operations/ietf-subscribed-notifications:…` et tous deux résolus sans sortie (les deux RPCs n'ont pas de statement de sortie) :
+
+- `modifyRestconfSubscription(client, { id, filter?, stopTime?, restconfRoot? })` envoie `id` (entier non négatif, sinon erreur) suivi, au choix, du même filtre aplati qu'à l'établissement (`stream-xpath-filter`, `stream-subtree-filter` ou `stream-filter-name`) et de `stop-time`, tous directement dans `ietf-subscribed-notifications:input` — pas d'enveloppe `target`, le RPC ne transporte pas de flux. Un filtre ou une date absents sont laissés inchangés par le serveur ; une erreur RPC ressort telle quelle (la souscription reste inchangée).
+- `deleteRestconfSubscription(client, { id, restconfRoot? })` envoie uniquement le `id` obligatoire ; les erreurs ressortent telles quelles — c'est à l'appelant de décider (`close()` avale seulement un `no-such-subscription` idempotent).
+
+```ts
+import { modifyRestconfSubscription, deleteRestconfSubscription } from "yang-browser-engine";
+
+await modifyRestconfSubscription(client, {
+  id: subscription.subscriptionId,
+  stopTime: "2026-12-07T00:00:00Z",
+});
+
+await deleteRestconfSubscription(client, { id: subscription.subscriptionId });
+```
+
+### Notifications d'état de la souscription
+
+RFC 8639 §2.7 impose que le serveur émette les notifications d'état — `subscription-started`, `subscription-modified`, `subscription-terminated`, `subscription-suspended`, `subscription-resumed`, `subscription-completed` et `replay-completed` — dans des messages SSE séparés. `createRestconfSubscription` les décode et les ressort via le callback `onStateChangeNotification` (champs `type`, `eventTime` et `data`), dérivé du membre de charge module-qualifié ; elles ne passent **jamais** par `onNotification`, qui continue de porter les enregistrements d'événements ordinaires (trames brutes). Une trame illisible n'est ressortie nulle part.
+
+```ts
+const subscription = createRestconfSubscription({
+  client,
+  stream: "NETCONF",
+  onStateChangeNotification: ({ type, eventTime, data }) => {
+    void type;      // ex. "subscription-modified"
+    void eventTime; // horodatage de la trame
+    void data;      // charge décodée, noms de membres nus
+  },
+});
+```
+
 ## 10. Sécurité des sources non fiables
 
 Le moteur parse du YANG **venu du réseau**. Trois lignes de défense :

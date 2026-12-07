@@ -35,6 +35,7 @@ export interface DiscoverSubscribedNotificationStreamsOptions {
 import { createSseLifecycle } from "./sse-lifecycle.js";
 import { createSseFrameParser } from "./sse-frames.js";
 import { RestconfRequestError } from "./client.js";
+import { parseRestconfNotification } from "./notifications.js";
 
 function joinUrl(base: string, path: string): string {
   return `${base.replace(/\/+$/, "")}/${path.replace(/^\/+/, "")}`;
@@ -124,16 +125,16 @@ export interface EstablishedSubscription {
   replayStartTimeRevision?: string;
 }
 
-function filterLeaves(filter: EstablishSubscriptionFilter): Record<string, unknown> {
+function filterLeaves(filter: EstablishSubscriptionFilter, caller: string): Record<string, unknown> {
   switch (filter.kind) {
     case "xpath":
-      if (!filter.expression) throw new Error("establishRestconfSubscription: xpath filter expression must not be empty");
+      if (!filter.expression) throw new Error(`${caller}: xpath filter expression must not be empty`);
       return { "stream-xpath-filter": filter.expression };
     case "subtree":
-      if (filter.spec === undefined) throw new Error("establishRestconfSubscription: subtree filter spec must not be undefined");
+      if (filter.spec === undefined) throw new Error(`${caller}: subtree filter spec must not be undefined`);
       return { "stream-subtree-filter": filter.spec };
     case "reference":
-      if (!filter.name) throw new Error("establishRestconfSubscription: reference filter name must not be empty");
+      if (!filter.name) throw new Error(`${caller}: reference filter name must not be empty`);
       return { "stream-filter-name": filter.name };
   }
 }
@@ -163,7 +164,7 @@ export async function establishRestconfSubscription(
 ): Promise<EstablishedSubscription> {
   if (!options.stream) throw new Error("establishRestconfSubscription: stream must not be empty");
   const input: Record<string, unknown> = { stream: options.stream };
-  if (options.filter) Object.assign(input, filterLeaves(options.filter));
+  if (options.filter) Object.assign(input, filterLeaves(options.filter, "establishRestconfSubscription"));
   if (options.replayStartTime) input["replay-start-time"] = options.replayStartTime;
   if (options.stopTime) input["stop-time"] = options.stopTime;
   if (options.encoding) input["encoding"] = options.encoding;
@@ -182,6 +183,109 @@ export async function establishRestconfSubscription(
   if (!uri) throw new Error("establishRestconfSubscription: the RPC output carries no uri");
   const revision = textOf(output["replay-start-time-revision"]);
   return revision ? { id, uri, replayStartTimeRevision: revision } : { id, uri };
+}
+
+/** Structural client used by the subscription RPCs (establish/modify/delete). */
+type SubscriptionRpcClient = { send(request: import("./client.js").RestconfExecutableRequest): Promise<{ status: number; json(): Promise<unknown> }> };
+
+export interface ModifySubscriptionOptions {
+  /** Subscription identifier to modify (subscription-id, uint32). */
+  id: number;
+  /** Filter applied to the stream; absent = left unchanged by the publisher. */
+  filter?: EstablishSubscriptionFilter;
+  /** New stop time; absent = unchanged. */
+  stopTime?: string;
+  /** RESTCONF root appended to the client's origin; default `/restconf`. */
+  restconfRoot?: string;
+}
+
+export interface DeleteSubscriptionOptions {
+  /** Subscription identifier to delete (subscription-id, uint32). */
+  id: number;
+  /** RESTCONF root appended to the client's origin; default `/restconf`. */
+  restconfRoot?: string;
+}
+
+function subscriptionRpcPath(root: string, name: string): string {
+  return `${root ? `/${root}` : ""}/operations/ietf-subscribed-notifications:${name}`;
+}
+
+function requireSubscriptionId(caller: string, id: number): void {
+  if (!Number.isInteger(id) || id < 0) throw new Error(`${caller}: id must be a non-negative integer`);
+}
+
+/**
+ * §10.3.4.5 — POST `{root}/operations/ietf-subscribed-notifications:modify-subscription`
+ * (RFC 8639 §2.4.3, Figure 4). The input is flattened like establish (`id` plus the
+ * optional filter leaf and `stop-time` directly inside `ietf-subscribed-notifications:input`,
+ * no target wrapper — modify carries no stream leaf). There is no output statement; a
+ * rejection leaves the subscription unchanged and propagates the typed RPC error unchanged.
+ */
+export async function modifyRestconfSubscription(
+  client: SubscriptionRpcClient,
+  options: ModifySubscriptionOptions,
+): Promise<void> {
+  requireSubscriptionId("modifyRestconfSubscription", options.id);
+  const input: Record<string, unknown> = { id: options.id };
+  if (options.filter) Object.assign(input, filterLeaves(options.filter, "modifyRestconfSubscription"));
+  if (options.stopTime) input["stop-time"] = options.stopTime;
+  const root = (options.restconfRoot ?? "/restconf").replace(/^\/+|\/+$/g, "");
+  await client.send({
+    method: "POST",
+    path: subscriptionRpcPath(root, "modify-subscription"),
+    headers: { "Content-Type": "application/yang-data+json", Accept: "application/yang-data+json" },
+    body: { "ietf-subscribed-notifications:input": input },
+  });
+}
+
+/**
+ * §10.3.4.5 — POST `{root}/operations/ietf-subscribed-notifications:delete-subscription`
+ * (RFC 8639 §4). The input carries only the mandatory `id` leaf; there is no output
+ * statement. Errors propagate unchanged — the caller decides (`close()` swallows only
+ * an idempotent `no-such-subscription`).
+ */
+export async function deleteRestconfSubscription(
+  client: SubscriptionRpcClient,
+  options: DeleteSubscriptionOptions,
+): Promise<void> {
+  requireSubscriptionId("deleteRestconfSubscription", options.id);
+  const root = (options.restconfRoot ?? "/restconf").replace(/^\/+|\/+$/g, "");
+  await client.send({
+    method: "POST",
+    path: subscriptionRpcPath(root, "delete-subscription"),
+    headers: { "Content-Type": "application/yang-data+json", Accept: "application/yang-data+json" },
+    body: { "ietf-subscribed-notifications:input": { id: options.id } },
+  });
+}
+
+/** Application state-change notification names of RFC 8639 §2.7 (delivered in their own SSE messages). */
+export const SUBSCRIPTION_STATE_CHANGE_TYPES = [
+  "subscription-started",
+  "subscription-modified",
+  "subscription-terminated",
+  "subscription-suspended",
+  "subscription-resumed",
+  "subscription-completed",
+  "replay-completed",
+] as const;
+
+export type SubscriptionStateChangeType = (typeof SUBSCRIPTION_STATE_CHANGE_TYPES)[number];
+
+/** An application state-change notification surfaced by `createRestconfSubscription`. */
+export interface SubscriptionStateChangeNotification {
+  /** The state-change kind, derived from the module-qualified payload member. */
+  type: SubscriptionStateChangeType;
+  /** Event time carried by the wrapper. */
+  eventTime: string;
+  /** The decoded payload (bare member names). */
+  data: Record<string, unknown>;
+}
+
+function stateChangeTypeOf(bodyKey: string): SubscriptionStateChangeType | undefined {
+  const colon = bodyKey.indexOf(":");
+  if (colon < 0 || colon >= bodyKey.length - 1) return undefined;
+  const name = bodyKey.slice(colon + 1);
+  return (SUBSCRIPTION_STATE_CHANGE_TYPES as readonly string[]).includes(name) ? name as SubscriptionStateChangeType : undefined;
 }
 
 /** Lifecycle states of a subscription GET (same vocabulary as the notification stream). */
@@ -218,6 +322,8 @@ export interface RestconfSubscriptionOptions {
   fetchImpl?: typeof fetch;
   /** One callback per SSE frame; the payload stays the raw `data` text. */
   onNotification?: (notification: { data: string }) => void;
+  /** Application state-change notifications (RFC 8639 §2.7) surfaced separately from raw event records; never delivered via `onNotification`. */
+  onStateChangeNotification?: (notification: SubscriptionStateChangeNotification) => void;
   /** Lifecycle states: connecting → open, reconnecting between lost sessions, closed once. */
   onStateChange?: (state: RestconfSubscriptionState) => void;
   /** Errors surfaced here: establish failures, 409 conflicts, delete failures (except an idempotent no-such-subscription). */
@@ -256,7 +362,16 @@ export function createRestconfSubscription(options: RestconfSubscriptionOptions)
   const lifecycle = createSseLifecycle({ ...(options.reconnect?.delayMs !== undefined ? { delayMs: options.reconnect.delayMs } : {}), ...(options.reconnect?.maxDelayMs !== undefined ? { maxDelayMs: options.reconnect.maxDelayMs } : {}), ...(signal ? { signal } : {}) });
   const internal = new AbortController();
   const parser = createSseFrameParser({
-    onData: (data) => { if (!lifecycle.closed) options.onNotification?.({ data }); },
+    onData: (data) => {
+      if (lifecycle.closed) return;
+      let notification;
+      try { notification = parseRestconfNotification(data); } catch { notification = undefined; }
+      if (notification) {
+        const type = stateChangeTypeOf(notification.notification);
+        if (type) { options.onStateChangeNotification?.({ type, eventTime: notification.eventTime, data: notification.data }); return; }
+      }
+      options.onNotification?.({ data });
+    },
   });
 
   let done = false;
