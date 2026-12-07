@@ -135,7 +135,7 @@ describe("useOptimisticEdit (§211)", () => {
 
   it("sends a PATCH by default, PUT on demand, with body from the model contract and If-Match", async () => {
     const send = vi.fn()
-      .mockResolvedValueOnce(response(200, { ETag: '"w1"' }))
+      .mockResolvedValueOnce(response(204, { ETag: '"w1"' }))
       .mockResolvedValueOnce(response(204));
     const client = { send } as unknown as RestconfClient;
     const model = await compileModel();
@@ -236,6 +236,170 @@ describe("useOptimisticEdit (§211)", () => {
     const request = send.mock.calls[0]![0] as RestconfDataRequest;
     expect(request.method).toBe("PUT");   // the LATEST literal wins
     act(() => { root.unmount(); });
+  });
+
+  describe("create and remove outcomes (10.4.3.2)", () => {
+    async function nestedModel() {
+      const schema = compileYangModules(
+        await resolveModuleSet([parseYang(`module conf { yang-version 1.1; namespace "urn:conf"; prefix c;
+          container top {
+            list items {
+              key "k";
+              leaf k { type string; }
+              leaf v { type uint8; }
+            }
+          } }`)], { async loadModule() { return undefined; } }),
+      );
+      return { schema, model: createFormModel(schema, { module: "conf" }) };
+    }
+
+    it("POSTs a top-level instance to the datastore resource and parses Location (201)", async () => {
+      const schema = compileYangModules(
+        await resolveModuleSet([parseYang(`module conf { yang-version 1.1; namespace "urn:conf"; prefix c;
+          list interfaces {
+            key "name";
+            leaf name { type string; }
+            leaf speed { type uint8; }
+          } }`)], { async loadModule() { return undefined; } }),
+      );
+      const model = createFormModel(schema, { module: "conf" });
+      const send = vi.fn().mockResolvedValue(response(201, { Location: "/restconf/data/conf:interfaces=eth1" }));
+      const client = { send } as unknown as RestconfClient;
+      const view = mountHook(model, {
+        client, schema, method: "POST",
+        resource: { module: "conf", name: "interfaces" },
+        path: [{ module: "conf", name: "interfaces", keys: [{ name: "name", value: "eth1" }] }],
+      });
+      await act(async () => {
+        const outcome = await view.last().submit({ "/interfaces[*]": [{ "/interfaces[*]/speed": 3 }] });
+        expect(outcome.kind).toBe("done");
+        expect((outcome as { status: number }).status).toBe(201);
+        expect((outcome as { location?: readonly { name: string; keys?: readonly { name: string; value: string }[] }[] }).location).toEqual([
+          { name: "interfaces", module: "conf", keys: [{ name: "name", value: "eth1" }] },
+        ]);
+      });
+      const request = send.mock.calls[0]![0] as RestconfDataRequest;
+      expect(request.method).toBe("POST");
+      expect(request.path).toBe("/restconf/data");   // top-level instance: no parent resource
+      expect(request.body).toEqual({ "conf:interfaces": [{ speed: 3 }] });
+      view.unmount();
+    });
+
+    it("POSTs a nested instance to its parent with only the child in the body", async () => {
+      const { schema, model } = await nestedModel();
+      const send = vi.fn().mockResolvedValue(response(201, { Location: "/restconf/data/conf:top/conf:items=first" }));
+      const client = { send } as unknown as RestconfClient;
+      const view = mountHook(model, {
+        client, schema, method: "POST",
+        resource: { module: "conf", name: "items" },
+        path: [
+          { module: "conf", name: "top" },
+          { module: "conf", name: "items", keys: [{ name: "k", value: "first" }] },
+        ],
+      });
+      await act(async () => {
+        const outcome = await view.last().submit({ "/top/items[*]": [{ "/top/items[*]/v": 1 }] });
+        expect(outcome.kind).toBe("done");
+      });
+      const request = send.mock.calls[0]![0] as RestconfDataRequest;
+      expect(request.method).toBe("POST");
+      expect(request.path).toBe("/restconf/data/conf:top");
+      expect(request.body).toEqual({ "conf:items": [{ v: 1 }] });
+      view.unmount();
+    });
+
+    it("DELETEs the instance path with no body (204)", async () => {
+      const send = vi.fn().mockResolvedValue(response(204));
+      const client = { send } as unknown as RestconfClient;
+      const model = await compileModel();
+      const view = mountHook(model, {
+        client, method: "DELETE",
+        resource: { module: "conf", name: "relay" },
+        path: [{ module: "conf", name: "relay" }],
+      });
+      await act(async () => {
+        const outcome = await view.last().submit({ "/relay/level": "3" });
+        expect(outcome.kind).toBe("done");
+        expect((outcome as { status: number }).status).toBe(204);
+      });
+      const request = send.mock.calls[0]![0] as RestconfDataRequest;
+      expect(request.method).toBe("DELETE");
+      expect(request.path).toContain("relay");
+      expect(request.body).toBeUndefined();
+      view.unmount();
+    });
+
+    it("accepts PUT 201 (created) and 204 (replaced); refuses any other 2xx", async () => {
+      const model = await compileModel();
+      for (const [status, ok] of [[201, true], [204, true], [200, false]] as const) {
+        const send = vi.fn().mockResolvedValue(response(status));
+        const client = { send } as unknown as RestconfClient;
+        const view = mountHook(model, { client, ...base, method: "PUT" as const });
+        await act(async () => {
+          const outcome = await view.last().submit({ "/relay/level": "2" });
+          expect(outcome.kind).toBe(ok ? "done" : "failed");
+        });
+        view.unmount();
+      }
+    });
+
+    it("refuses a PATCH answered with anything but 204", async () => {
+      const send = vi.fn().mockResolvedValue(response(200));
+      const client = { send } as unknown as RestconfClient;
+      const model = await compileModel();
+      const view = mountHook(model, { client, ...base });
+      await act(async () => {
+        const outcome = await view.last().submit({ "/relay/level": "3" });
+        expect(outcome.kind).toBe("failed");
+        expect((outcome as { server: { httpStatus: number } }).server.httpStatus).toBe(200);
+      });
+      view.unmount();
+    });
+
+    it("refuses a create answered with anything but 201 + Location", async () => {
+      const model = await compileModel();
+      // 200 instead of 201
+      const send200 = vi.fn().mockResolvedValue(response(200));
+      const view200 = mountHook(model, { client: { send: send200 } as unknown as RestconfClient, ...base, method: "POST" as const });
+      await act(async () => {
+        const outcome = await view200.last().submit({ "/relay/level": "3" });
+        expect(outcome.kind).toBe("failed");
+      });
+      view200.unmount();
+      // 201 without a Location header
+      const send201 = vi.fn().mockResolvedValue(response(201));
+      const view201 = mountHook(model, { client: { send: send201 } as unknown as RestconfClient, ...base, method: "POST" as const });
+      await act(async () => {
+        const outcome = await view201.last().submit({ "/relay/level": "3" });
+        expect(outcome.kind).toBe("failed");
+      });
+      view201.unmount();
+      // 201 with an unparseable Location
+      const sendBad = vi.fn().mockResolvedValue(response(201, { Location: "/elsewhere/data/conf:relay" }));
+      const schema = compileYangModules(
+        await resolveModuleSet([parseYang(`module conf { yang-version 1.1; namespace "urn:conf"; prefix c;
+          container relay { leaf level { type uint8 { range "1..5"; } } } }`)], { async loadModule() { return undefined; } }),
+      );
+      const viewBad = mountHook(model, { client: { send: sendBad } as unknown as RestconfClient, schema, ...base, method: "POST" as const });
+      await act(async () => {
+        const outcome = await viewBad.last().submit({ "/relay/level": "3" });
+        expect(outcome.kind).toBe("failed");
+      });
+      viewBad.unmount();
+    });
+
+    it("omits the parsed location when no schema is supplied", async () => {
+      const send = vi.fn().mockResolvedValue(response(201, { Location: "/restconf/data/conf:relay" }));
+      const client = { send } as unknown as RestconfClient;
+      const model = await compileModel();
+      const view = mountHook(model, { client, ...base, method: "POST" as const });
+      await act(async () => {
+        const outcome = await view.last().submit({ "/relay/level": "3" });
+        expect(outcome.kind).toBe("done");
+        expect((outcome as { location?: unknown }).location).toBeUndefined();
+      });
+      view.unmount();
+    });
   });
 
   it("blocks an empty body loudly instead of sending nothing", async () => {

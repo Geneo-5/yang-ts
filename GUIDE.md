@@ -393,13 +393,25 @@ import { useOptimisticEdit } from "yang-browser-engine/react";
 const edit = useOptimisticEdit({
   model, client,
   resource: { module: "conf", name: "relay" },
-  method: "PATCH",
+  method: "PATCH",   // "PATCH" (défaut) | "PUT" | "POST" | "DELETE"
 });
 
 const outcome = await edit.submit(values, { etag });
 // outcome.kind: "blocked" | "done" | "failed" | "cancelled"
 // edit.status : "idle" → "sending" → "blocked" | "done" | "failed"
 ```
+
+Le `path` accepte des segments complets (`keys`, `leafListValue` inclus) : une
+entrée de liste s'adresse par `{ module, name, keys: [{ name, value }] }` et le
+corps suit le contrat du §5 pour une liste racine. Quatre méthodes, chacune avec
+son issue RFC 8040 : `PATCH` fusionne (204), `PUT` remplace (201 si création,
+204 si remplacement), `POST` crée — l'hôte passe le chemin de l'**instance** et
+le hook vise le **parent** avec le nouvel enfant dans le corps (une instance
+racine vise `{+restconf}/data`) — et `DELETE` supprime (204). Toute autre 2xx
+est refusée comme violation de protocole, pas comme succès. Une création répond
+201 avec un en-tête `Location` : fournissez le schéma compilé (`schema`) pour que
+le hook le relit en segments dans `outcome.location` ; sans schéma, l'en-tête est
+vérifié mais non parsé.
 
 Sémantique de fusion : une valeur **absente** de la carte signifie « non
 touchée » — elle ne déclenche jamais d'erreur locale (seul le serveur sait ce

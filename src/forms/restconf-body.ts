@@ -75,8 +75,7 @@ const stepsOf = (relative: string): Step[] =>
  * entry records keyed by full child field paths.
  */
 function buildBody(fields: readonly FormField[], values: FormValues, prefix: string): Record<string, unknown> {
-  const container = prefix.slice(0, -1); // "/top" — a top-level list's children live at `<container>[*]/…`
-  const scoped = fields.filter(field => field.path.startsWith(prefix) || field.path.startsWith(`${container}[*]/`));
+  const scoped = fields.filter(field => field.path.startsWith(prefix));
   const output: Record<string, unknown> = {};
   const containers = new Map<string, FormField[]>();
   for (const field of scoped) {
@@ -153,6 +152,25 @@ export function formValuesToRestconfBody(model: FormModel, values: FormValues): 
         const encoded = encodeLeaf(selfLeaf, raw);
         if (encoded !== undefined) body[`${qualifier}:${name}`] = encoded;
       }
+      continue;
+    }
+    // A top-level list's children live at `/<name>[*]/…`, which a `/<name>/`
+    // prefix cannot prefix-match — read the entries array directly instead.
+    const firstStep = stepsOf(fields[0]!.path)[0];
+    if (firstStep?.list === true) {
+      const listPath = `/${name}[*]`;
+      const rawEntries = values[listPath];
+      if (rawEntries === undefined) continue; // nothing submitted for this list
+      if (!Array.isArray(rawEntries)) {
+        throw new Error(`List value for '${listPath}' must be an array of entry records`);
+      }
+      const childPrefix = `${listPath}/`;
+      body[`${qualifier}:${name}`] = rawEntries.map(entry => {
+        if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+          throw new Error(`List entry for '${listPath}' must be a record of child field values`);
+        }
+        return buildBody(fields, entry as FormValues, childPrefix);
+      });
       continue;
     }
     body[`${qualifier}:${name}`] = buildBody(fields, values, `/${name}/`);
