@@ -472,6 +472,33 @@ en `cancelled` et ramène le hook à `idle`. Un signal hôte passé dans les opt
 annule l'appel en vol ; `op.output` porte la sortie lue (`readRestconfRpcOutput`)
 du dernier appel abouti, vide pendant l'envoi.
 
+## 6.4 Notifications (`useRestconfNotifications`, roadmap Stage 8.4)
+
+Un hook pour le flux de notifications §204 : un cycle de vie sûr sous les
+double effets de StrictMode, les quatre états du flux et un tampon borné des
+derniers N notifications.
+
+```ts
+import { useRestconfNotifications } from "yang-browser-engine/react";
+
+const notifications = useRestconfNotifications({
+  baseUrl: "https://host",
+  bufferSize: 20, // défaut 50 — concerné d'affichage, ne rouvre jamais le flux
+});
+// notifications.state : "connecting" | "open" | "reconnecting" | "closed"
+// notifications.notifications : les N dernières, du plus ancien au plus récent
+// notifications.error : texte d'échec de découverte, jamais une rejection non gérée
+notifications.close(); // ferme le flux, idempotent
+```
+
+Le flux est créé une fois par ensemble d'options sémantiques (`baseUrl`,
+racine, nom, encodage, signal hôte ; `query` et `reconnect` voyagent sous une
+clé sérialisée pour qu'un littéral frais n'ouvre pas un nouveau flux à chaque
+rendu) et fermé au démontage ou au changement d'options. Un signal hôte passé
+dans les options ferme le flux ; les messages reçus après fermeture sont
+ignorés. Les échecs de découverte ressortent dans `error` en texte — le hook ne
+rejette jamais.
+
 ## 7. Arbre accessible et contraintes XPath
 
 Les expressions `must`/`when` compilent et s'évaluent contre un **arbre

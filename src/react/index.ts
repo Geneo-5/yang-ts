@@ -10,6 +10,10 @@ export {
   type RestconfResourceState, type RestconfResourceOptions,
 } from "./hooks.js";
 export {
+  useRestconfNotifications,
+  type UseRestconfNotificationsOptions, type RestconfNotificationsState,
+} from "./notifications.js";
+export {
   useRestconfOperation,
   type RestconfOperationOptions, type RestconfOperationOutcome, type RestconfOperationState,
 } from "./operation.js";
