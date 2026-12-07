@@ -84,6 +84,41 @@ In a monorepo that compiles the engine from TypeScript sources, add
 `transpilePackages: ["yang-browser-engine"]` yourself; consuming the published
 package (compiled to ES2022) needs no transpilation.
 
+## Starting from scratch: `yang-browser-engine init next`
+
+`yang-browser-engine init next <dir> [--connect-src <origin>]...` generates a
+minimal but real static-export Next.js app — not a stub:
+
+- `next.config.mjs` through `withYangEngine` (`output: 'export'`,
+  `images.unoptimized: true`, `trailingSlash: true`);
+- `app/layout.tsx` carrying the CSP `<meta http-equiv="Content-Security-Policy">`
+  — the only delivery mechanism in a static export (Headers is an unsupported
+  feature there);
+- `app/page.tsx`, a client-only console (`"use client"` + dynamic `import()`
+  inside the connect handler, so prerendering sees only the button) that
+  discovers the YANG Library, compiles the implemented module, mounts the form
+  model and reports module/field/operation counts plus default-value validation
+  status — no editor, no RPC UI (the example stays the full demo);
+- `package.json` with `build`, `dev`, `precompile` and `check-export` scripts;
+- a strict `tsconfig.json`;
+- `public/yang-config.json` **only when `--connect-src` is given** — pinning the
+  first origin (`restconfRoot: "/restconf"`). Without it the app is a
+  same-origin deployment: the page falls back to the page's own origin, exactly
+  as `loadYangRuntimeConfig` does on a 404.
+
+`--connect-src` is repeatable and takes canonical http(s) origins (the same
+validation the runtime config applies). The generator writes the **superset**
+into the CSP meta — `default-src 'self'; script-src 'self'; style-src 'self';
+worker-src 'self'; connect-src 'self' <origins…>`, no `unsafe-eval` — and pins
+the first origin in `public/yang-config.json`. The two are complementary, not
+redundant: **the runtime config selects WHICH of the allowed origins the engine
+uses; the CSP meta bounds them.** A meta tag is prerendered HTML and cannot
+adapt per deployment, so the origin is generate-time: a deployment pointing at
+an origin that is not in the meta must **regenerate and redeploy** — the same
+rebuild class of constraint as `basePath` (a config change is a redeploy; an
+origin change is a rebuild). `init next` refuses a non-empty directory and
+validates every origin before writing anything.
+
 ## 2. What a static export cannot do (plan around it)
 
 - No API routes, no middleware, no `rewrites`/`redirects`/`headers`, no ISR,

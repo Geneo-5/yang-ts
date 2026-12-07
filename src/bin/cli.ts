@@ -17,6 +17,7 @@
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { auditStaticExport, DEFAULT_CHUNK_BUDGET_BYTES, type ExportAuditResult } from "./export-audit.js";
+import { initNext, InitError, type InitNextResult } from "./init.js";
 import { parseYang, childOf } from "../yang/parser.js";
 import { resolveModuleSet } from "../yang/module-set.js";
 import { compileYangModules } from "../yang/compiler.js";
@@ -26,6 +27,12 @@ import type { YangModule } from "../yang/ast.js";
 const USAGE = `usage: yang-browser-engine <command> ...
 
 Commands:
+  init next <dir> [--connect-src <origin>]...
+    Generate a minimal but real static-export Next.js app: next.config.mjs
+    through withYangEngine, a client-only console page, package.json scripts
+    (precompile, check-export) and a CSP <meta> built from the generated
+    origins (repeatable; default: same-origin only). Writes public/yang-config.json
+    pinning the first origin when --connect-src is given.
   precompile <sources.yang>... [--features module:feature,...] [--out <dir>]
     Compile YANG module sources into the artifacts a browser loads directly:
       yang-schema.json    the versioned serialized CompiledYangSchema
@@ -56,7 +63,14 @@ interface CheckExportInvocation {
   expectedChunks?: number | undefined;
 }
 
-type Invocation = PrecompileInvocation | CheckExportInvocation;
+interface InitNextInvocation {
+  command: "init";
+  target: "next";
+  dir: string;
+  connectSrc: string[];
+}
+
+type Invocation = PrecompileInvocation | CheckExportInvocation | InitNextInvocation;
 
 function die(message: string, code: 1 | 2): never {
   if (message) process.stderr.write(`${message}\n`);
@@ -69,6 +83,7 @@ function parseInvocation(argv: readonly string[]): Invocation {
   if (argv.includes("--help")) die(USAGE, 1);
   const [command, ...rest] = argv;
   if (command === "check-export") return parseCheckExport(rest);
+  if (command === "init") return parseInit(rest);
   if (command !== "precompile") die(USAGE, 1);
   const sources: string[] = [];
   let features = new Set<string>();
@@ -144,8 +159,42 @@ function parseCheckExport(rest: readonly string[]): CheckExportInvocation {
   };
 }
 
+function parseInit(rest: readonly string[]): InitNextInvocation {
+  const [target, ...tail] = rest;
+  if (target !== "next") die(USAGE, 1);
+  const positional: string[] = [];
+  const connectSrc: string[] = [];
+  for (let index = 0; index < tail.length; index += 1) {
+    const arg = tail[index]!;
+    if (arg === "--connect-src") {
+      const value = tail[index + 1];
+      if (value === undefined) die("usage: --connect-src expects an origin", 1);
+      connectSrc.push(value);
+      index += 1;
+    } else if (arg.startsWith("--")) {
+      die(USAGE, 1);
+    } else {
+      positional.push(arg);
+    }
+  }
+  if (positional.length !== 1) die(USAGE, 1);
+  return { command: "init", target: "next", dir: positional[0]!, connectSrc };
+}
+
 async function main(): Promise<void> {
   const invocation = parseInvocation(process.argv.slice(2));
+
+  if (invocation.command === "init") {
+    let result: InitNextResult;
+    try {
+      result = await initNext(invocation.dir, { connectSrc: invocation.connectSrc });
+    } catch (error) {
+      if (error instanceof InitError) die(error.message, 1);
+      throw error;
+    }
+    process.stdout.write(`initialized Next.js app in ${invocation.dir}: ${result.files.join(", ")}\nCSP: ${result.csp}\n`);
+    return;
+  }
 
   if (invocation.command === "check-export") {
     try {
