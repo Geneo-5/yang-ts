@@ -20,8 +20,10 @@ export default function YangConsole() {
   async function ensureRuntimeConfig(): Promise<string | undefined> {
     if (restconfUrl) return restconfUrl;
     try {
-      const { loadYangRuntimeConfig } = await import("yang-browser-engine/next");
-      const config = await loadYangRuntimeConfig();
+      const { loadYangRuntimeConfig, yangAssetUrl } = await import("yang-browser-engine/next");
+      // The one public asset the page fetches goes through yangAssetUrl — the
+      // host never concatenates the prefix itself.
+      const config = await loadYangRuntimeConfig(yangAssetUrl("yang-config.json"));
       const base = `${config.restconfOrigin}${config.restconfRoot}`;
       setRestconfUrl(base);
       return base;
