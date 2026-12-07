@@ -59,7 +59,7 @@ describe("usage guide", () => {
     expect(markdown).toBeDefined();
     if (!markdown) return;
     for (const hook of ["YangProvider", "useYangSchema", "useFormModel", "useFieldValidation", "useDataValidation", "useCandidates", "useRestconfResource", "useRestconfOperation", "useRestconfNotifications", "useYangRestconfSchema", "useRestconfSubscription", "useValidatedGetBody",
-      "createYangRunner", "spawnYangWorker", "YangTaskCancelledError"]) {
+      "createYangRunner", "spawnYangWorker", "YangTaskCancelledError", "useYangLocation"]) {
       expect(new RegExp(`\\b${hook}\\b`).test(markdown), `GUIDE.md must mention '${hook}'`).toBe(true);
       // The sub-path barrel decides existence; the core barrel stays React-free.
       expect(hook in reactApi, `'${hook}' must exist in yang-browser-engine/react`).toBe(true);

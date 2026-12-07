@@ -41,6 +41,10 @@ export {
 } from "./runner.js";
 export { spawnYangWorker } from "./spawn.js";
 export {
+  useYangLocation,
+  type YangLocationMode, type UseYangLocationOptions, type YangLocation,
+} from "./location.js";
+export {
   handleYangTask, YangTaskCancelledError, compileSources,
   type YangTaskEnvironment,
 } from "./worker-core.js";

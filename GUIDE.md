@@ -578,6 +578,26 @@ validation.cancel(); // annule la tâche ; idempotent
 
 Une validation par ensemble d'options sémantiques : le corps voyage sous une clé sérialisée (un littéral frais à contenu identique ne relance pas la tâche à chaque rendu), le schéma voyage par identité (grand objet — gardez-le stable, module ou `useMemo`), `worker` et `parseXml` voyagent par identité, `includeState` et `deadlineMs` sont des primitives, et le signal hôte déclenche l'annulation. Au démontage la tâche est annulée et aucun résultat périmé n'atteint l'écran. Sans `parseXml` et sans `DOMParser` (hors navigateur), le hook ressort une erreur nommant le problème au lieu de planter.
 
+## 6.8 État d'URL sans Suspense (`useYangLocation`, roadmap Stage 10.5)
+
+Un hook pour porter le chemin du nœud de données sélectionné dans l'URL — sans `useSearchParams` ni sa frontière `<Suspense>`, sans routeur, sous n'importe quel `basePath`. Il lit et écrit `window.location` et écoute `popstate` et `hashchange` ; l'écriture empile une entrée d'historique (le bouton retour visite les sélections précédentes). L'état est le chemin du nœud de données tel que `parseRestconfDataPath` le parse — premier segment qualifié du module, clés encodées en pourcentage — jamais l'URL complète : l'origine et la racine vivent dans la configuration d'exécution (voir NEXTJS.md), pas ici.
+
+```ts
+import { useYangLocation } from "yang-browser-engine/react";
+
+const location = useYangLocation();
+// location.path : le chemin du nœud — ex. "round:site/device=a%2Fb,7" — null si rien de sélectionné
+location.setPath("round:site/device=a%2Fb,7"); // empile une entrée ; retour visite la sélection précédente
+location.setPath(null); // efface l'état
+```
+
+Deux modes, sélectionnables via `{ mode }` (défaut `"hash"`) :
+
+- **`hash`** (défaut) — tout le fragment EST l'état, sans clé ; les ancres intra-page sont cédées à l'état du chemin (voir NEXTJS.md). Le fragment survit aux redirections par MUST (RFC 7231 §7.1.2) et n'atteint jamais un serveur (RFC 7230 §5.3.1).
+- **`search`** — l'état voyage sous la clé namespacée `yang-path`, pour qu'un état de requête non lié ne collisionne pas ; les autres paramètres sont préservés.
+
+Le round-trip est garanti : l'état écrit relu donne les mêmes segments via `parseRestconfDataPath` (premier segment qualifié du module, clés décodées — contrat du corpus 10.1.4, clés contenant `/`, `,`, `%` et guillemets). Hors navigateur le hook ressort `path: null` et `setPath` est un no-op.
+
 ## 7. Arbre accessible et contraintes XPath
 
 Les expressions `must`/`when` compilent et s'évaluent contre un **arbre
