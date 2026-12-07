@@ -5,34 +5,57 @@
  * the loadable artifacts to a directory the browser can serve:
  *
  *   yang-browser-engine precompile <sources.yang>... [--features a:f,b:g] [--out <dir>]
+ *   yang-browser-engine check-export <out-dir> [--budget <bytes>] [--marker <text>] [--base-path <prefix>]
  *
- * Writes `yang-schema.json` (the versioned serialized schema),
+ * `precompile` writes `yang-schema.json` (the versioned serialized schema),
  * `yang-modules/<name>@<revision>.yang` (module texts for the browser-side
- * fallback) and `yang-manifest.json` describing both.
+ * fallback) and `yang-manifest.json` describing both. `check-export` audits a
+ * static export: no server runtime artifacts, exactly one dynamically split
+ * engine chunk within the raw-size budget, and no engine code in the
+ * prerendered HTML or its initial chunks.
  */
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { auditStaticExport, DEFAULT_CHUNK_BUDGET_BYTES, type ExportAuditResult } from "./export-audit.js";
 import { parseYang, childOf } from "../yang/parser.js";
 import { resolveModuleSet } from "../yang/module-set.js";
 import { compileYangModules } from "../yang/compiler.js";
 import { serializeCompiledSchema, COMPILED_SCHEMA_FORMAT } from "../yang/serialization.js";
 import type { YangModule } from "../yang/ast.js";
 
-const USAGE = `usage: yang-browser-engine precompile <sources.yang>... [--features module:feature,...] [--out <dir>]
+const USAGE = `usage: yang-browser-engine <command> ...
 
-Compiles YANG module sources into the artifacts a browser loads directly:
-  yang-schema.json    the versioned serialized CompiledYangSchema
-  yang-modules/…      the module texts (for the runtime fallback loader)
-  yang-manifest.json  module inventory: name, revision, namespace, file
+Commands:
+  precompile <sources.yang>... [--features module:feature,...] [--out <dir>]
+    Compile YANG module sources into the artifacts a browser loads directly:
+      yang-schema.json    the versioned serialized CompiledYangSchema
+      yang-modules/…      the module texts (for the runtime fallback loader)
+      yang-manifest.json  module inventory: name, revision, namespace, file
+  check-export <out-dir> [--budget <bytes>] [--marker <text>] [--base-path <prefix>]
+    Audit a static export: reject server runtime artifacts, require exactly
+    one dynamically split engine chunk within the raw-size budget (default
+    256 KiB), and reject engine code in the prerendered HTML or its initial
+    chunks. --marker overrides the engine-code fingerprint; --base-path
+    strips a deployment prefix from initial-chunk srcs.
 
-Exit codes: 0 ok, 1 usage or missing files, 2 YANG/compile errors.`;
+Exit codes: 0 ok, 1 usage or missing files, 2 domain errors (YANG/compile/audit).`;
 
-interface Invocation {
+interface PrecompileInvocation {
   command: "precompile";
   sources: string[];
   features: Set<string>;
   outDir: string;
 }
+
+interface CheckExportInvocation {
+  command: "check-export";
+  outDir: string;
+  budgetBytes?: number | undefined;
+  marker?: string | undefined;
+  basePath?: string | undefined;
+}
+
+type Invocation = PrecompileInvocation | CheckExportInvocation;
 
 function die(message: string, code: 1 | 2): never {
   if (message) process.stderr.write(`${message}\n`);
@@ -44,6 +67,7 @@ const revisionOf = (module: YangModule): string => childOf(module, "revision")?.
 function parseInvocation(argv: readonly string[]): Invocation {
   if (argv.includes("--help")) die(USAGE, 1);
   const [command, ...rest] = argv;
+  if (command === "check-export") return parseCheckExport(rest);
   if (command !== "precompile") die(USAGE, 1);
   const sources: string[] = [];
   let features = new Set<string>();
@@ -70,8 +94,71 @@ function parseInvocation(argv: readonly string[]): Invocation {
   return { command: "precompile", sources, features, outDir };
 }
 
+function parseCheckExport(rest: readonly string[]): CheckExportInvocation {
+  const positional: string[] = [];
+  let budgetBytes: number | undefined;
+  let marker: string | undefined;
+  let basePath: string | undefined;
+  for (let index = 0; index < rest.length; index += 1) {
+    const arg = rest[index]!;
+    if (arg === "--budget") {
+      const value = rest[index + 1];
+      if (value === undefined) die("usage: --budget expects a byte count", 1);
+      const parsed = Number(value);
+      if (!Number.isInteger(parsed) || parsed <= 0) die("usage: --budget expects a positive integer byte count", 1);
+      budgetBytes = parsed;
+      index += 1;
+    } else if (arg === "--marker") {
+      const value = rest[index + 1];
+      if (value === undefined) die("usage: --marker expects a text fingerprint", 1);
+      marker = value;
+      index += 1;
+    } else if (arg === "--base-path") {
+      const value = rest[index + 1];
+      if (value === undefined) die("usage: --base-path expects a deployment prefix", 1);
+      basePath = value;
+      index += 1;
+    } else if (arg.startsWith("--")) {
+      die(USAGE, 1);
+    } else {
+      positional.push(arg);
+    }
+  }
+  if (positional.length !== 1) die(USAGE, 1);
+  return {
+    command: "check-export",
+    outDir: positional[0]!,
+    ...(budgetBytes !== undefined ? { budgetBytes } : {}),
+    ...(marker !== undefined ? { marker } : {}),
+    ...(basePath !== undefined ? { basePath } : {}),
+  };
+}
+
 async function main(): Promise<void> {
   const invocation = parseInvocation(process.argv.slice(2));
+
+  if (invocation.command === "check-export") {
+    try {
+      await stat(invocation.outDir);
+    } catch {
+      die(`cannot read '${invocation.outDir}': not a directory`, 1);
+    }
+    let result: ExportAuditResult;
+    try {
+      result = await auditStaticExport(invocation.outDir, {
+        ...(invocation.budgetBytes !== undefined ? { budgetBytes: invocation.budgetBytes } : {}),
+        ...(invocation.marker !== undefined ? { marker: invocation.marker } : {}),
+        ...(invocation.basePath !== undefined ? { basePath: invocation.basePath } : {}),
+      });
+    } catch (error) {
+      die((error as Error).message, 2);
+    }
+    const budget = invocation.budgetBytes ?? DEFAULT_CHUNK_BUDGET_BYTES;
+    process.stdout.write(
+      `Static export is server-free; dynamic engine chunk ${(result.engineChunkBytes / 1024).toFixed(1)} KiB / ${(budget / 1024).toFixed(0)} KiB budget.\n`,
+    );
+    return;
+  }
 
   const texts: { file: string; text: string }[] = [];
   for (const file of invocation.sources) {
