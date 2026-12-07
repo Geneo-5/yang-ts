@@ -58,7 +58,7 @@ describe("usage guide", () => {
   it("documents the React hooks of yang-browser-engine/react (§208)", () => {
     expect(markdown).toBeDefined();
     if (!markdown) return;
-    for (const hook of ["YangProvider", "useYangSchema", "useFormModel", "useFieldValidation", "useDataValidation", "useCandidates", "useRestconfResource", "useRestconfOperation", "useRestconfNotifications", "useYangRestconfSchema", "useRestconfSubscription",
+    for (const hook of ["YangProvider", "useYangSchema", "useFormModel", "useFieldValidation", "useDataValidation", "useCandidates", "useRestconfResource", "useRestconfOperation", "useRestconfNotifications", "useYangRestconfSchema", "useRestconfSubscription", "useValidatedGetBody",
       "createYangRunner", "spawnYangWorker", "YangTaskCancelledError"]) {
       expect(new RegExp(`\\b${hook}\\b`).test(markdown), `GUIDE.md must mention '${hook}'`).toBe(true);
       // The sub-path barrel decides existence; the core barrel stays React-free.

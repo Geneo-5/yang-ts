@@ -22,6 +22,10 @@ export {
   type UseRestconfSubscriptionOptions, type RestconfSubscriptionHookState,
 } from "./subscription.js";
 export {
+  useValidatedGetBody,
+  type UseValidatedGetBodyOptions, type ValidatedGetBodyState,
+} from "./validated-body.js";
+export {
   useRestconfOperation,
   type RestconfOperationOptions, type RestconfOperationOutcome, type RestconfOperationState,
 } from "./operation.js";

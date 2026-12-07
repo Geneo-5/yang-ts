@@ -10,6 +10,7 @@ import { compileYangModules, type CompiledYangSchema } from "../yang/compiler.js
 import { validateDataTree } from "../validation/validate-instance.js";
 import { evaluateCandidates } from "../validation/candidates.js";
 import { createFormModel } from "../forms/form-model.js";
+import { yangJsonToDocument } from "../restconf/yang-json.js";
 import type {
   YangCompileRequest, YangCompileResult,
   YangWorkerRequest,
@@ -43,6 +44,16 @@ export async function handleYangTask(request: YangWorkerRequest, env: YangTaskEn
   if (request.kind === "compile") {
     const { schema, diagnostics } = await compileSources(request);
     return { schema, diagnostics };
+  }
+  if (request.kind === "validate-json") {
+    const schema = request.schema as CompiledYangSchema;
+    // The adapter replaces the document's root; an almost-empty placeholder supplies the DOM.
+    const document = yangJsonToDocument(schema, request.json, { document: env.parseXml("<root/>") });
+    return validateDataTree(schema, document, {
+      ...(request.includeState !== undefined ? { includeState: request.includeState } : {}),
+      ...(request.deadlineMs !== undefined ? { deadlineMs: request.deadlineMs } : {}),
+      ...(env.signal ? { signal: env.signal } : {}),
+    });
   }
   const schema = request.schema as CompiledYangSchema;
   const instance = request.instance === undefined ? undefined : env.parseXml(request.instance);

@@ -350,7 +350,7 @@ Les hooks: `useYangSchema()` (état loading/ready/error), `useFormModel(options?
 (modèle de formulaire mémorisé du §5, `undefined` pendant le chargement),
 `useFieldValidation(field, value)` (verdict par champ), `useDataValidation(document)`
 (validation d'arbre complète), `useCandidates(document, path)` (candidats
-contextuels du §4), `useYangRestconfSchema(options)` (pipeline RESTCONF complet du §9 en un appel, §6.5), `useRestconfSubscription(options)` (souscription dynamique du §9, §6.6) et `useRestconfResource(client, path, { resource })` (GET
+contextuels du §4), `useYangRestconfSchema(options)` (pipeline RESTCONF complet du §9 en un appel, §6.5), `useRestconfSubscription(options)` (souscription dynamique du §9, §6.6), `useValidatedGetBody(options)` (validation d'un corps GET hors thread, §6.7) et `useRestconfResource(client, path, { resource })` (GET
 RFC 8040 avec donnees brutes JSON, état loading/ready/error, `refetch()`,
 abandon à démontage) ; l'état `ready` expose aussi `etag` et `lastModified`
 de la lecture — les validateurs conditionnels du §6.2 peuvent s'en servir
@@ -558,6 +558,25 @@ subscription.close(); // annule le GET + delete-subscription ; idempotent
 ```
 
 La souscription est créée une fois par ensemble d'options sémantiques (`client`, `stream`, dates, encodage, racine, credentials, facteur `fetchImpl`, signal hôte ; `filter`, `reconnect` et les en-têtes statiques voyagent sous une clé sérialisée pour qu'un littéral frais n'ouvre pas une nouvelle souscription à chaque rendu ; les en-têtes fournisseurs voyagent par identité) et fermée au démontage ou au changement d'options. Un signal hôte passé dans les options déclenche la même fermeture complète ; les trames reçues après fermeture sont ignorées. Les notifications d'état (`subscription-started`, `-modified`, …) ressortent dans `stateChanges` et ne passent jamais par `notifications`. Le facteur `client` est une identité : gardez-le stable (module ou `useMemo`), comme la fabrique `compile` de `YangProvider`.
+
+## 6.7 Validation d'un corps GET (`useValidatedGetBody`, roadmap Stage 8.4)
+
+Un hook pour valider un corps de réponse GET sans bloquer l'interface : il transforme le corps RFC 7951 en document (adaptateur `yangJsonToDocument`, l'XML est produit dans la tâche) puis le valide via `createYangRunner` — worker quand il est disponible, repli identique sur le thread principal sinon. Un verdict invalide est des **données**, jamais une erreur : il ressort dans `result` avec le statut `done`.
+
+```ts
+import { useValidatedGetBody } from "yang-browser-engine/react";
+
+const validation = useValidatedGetBody({
+  schema: compiledSchema,
+  body: responseBody, // corps RFC 7951 — un seul nœud de données en tête
+});
+// validation.status : "idle" | "running" | "done" | "error" | "cancelled"
+// validation.result : verdict — status "valid" | "invalid" | "indeterminate", issues
+// validation.error : texte d'échec — parser manquant, adaptateur, erreur du runner
+validation.cancel(); // annule la tâche ; idempotent
+```
+
+Une validation par ensemble d'options sémantiques : le corps voyage sous une clé sérialisée (un littéral frais à contenu identique ne relance pas la tâche à chaque rendu), le schéma voyage par identité (grand objet — gardez-le stable, module ou `useMemo`), `worker` et `parseXml` voyagent par identité, `includeState` et `deadlineMs` sont des primitives, et le signal hôte déclenche l'annulation. Au démontage la tâche est annulée et aucun résultat périmé n'atteint l'écran. Sans `parseXml` et sans `DOMParser` (hors navigateur), le hook ressort une erreur nommant le problème au lieu de planter.
 
 ## 7. Arbre accessible et contraintes XPath
 

@@ -118,3 +118,87 @@ describe("createYangRunner", () => {
     await expect(broken).rejects.toMatchObject({ name: "ParseError" });
   });
 });
+
+/** 10.4.8 — JSON-body task kind: turns an RFC 7951 body into a document inside the task. */
+const JSON_SCHEMA_SOURCE = `module w { yang-version 1.1; namespace "urn:w"; prefix w;
+  container device {
+    leaf name { type string; mandatory true; }
+    leaf speed { type uint32; }
+  }
+}`;
+const JSON_BODY = { "w:device": { name: "r1", speed: 100 } };
+const JSON_BODY_MISSING_REQUIRED = { "w:device": { speed: 100 } };
+
+async function jsonSchema(): Promise<CompiledYangSchema> {
+  const result = await handleYangTask(
+    { kind: "compile", id: 0, sources: [JSON_SCHEMA_SOURCE] },
+    { parseXml: parser },
+  );
+  return (result as YangCompileResult).schema as CompiledYangSchema;
+}
+
+describe("validate-json task kind (10.4.8)", () => {
+  it("turns a JSON body into a document and validates it — verdict rides as data", async () => {
+    const schema = await jsonSchema();
+    const verdict = await handleYangTask(
+      { kind: "validate-json", id: 0, schema, json: JSON_BODY } as YangWorkerRequest,
+      { parseXml: parser },
+    ) as InstanceValidationResult;
+    expect(verdict.status).toBe("valid");
+  });
+
+  it("an invalid body rides as an invalid verdict, never a throw", async () => {
+    const schema = await jsonSchema();
+    const verdict = await handleYangTask(
+      { kind: "validate-json", id: 0, schema, json: JSON_BODY_MISSING_REQUIRED } as YangWorkerRequest,
+      { parseXml: parser },
+    ) as InstanceValidationResult;
+    expect(verdict.status).toBe("invalid");
+    expect(verdict.issues.length).toBeGreaterThan(0);
+  });
+
+  it("a malformed body throws (adapter locator), never smuggles through", async () => {
+    const schema = await jsonSchema();
+    await expect(handleYangTask(
+      { kind: "validate-json", id: 0, schema, json: { "w:device": {}, "w:other": {} } } as YangWorkerRequest,
+      { parseXml: parser },
+    )).rejects.toThrow(/top-level/);
+  });
+
+  it("declares the kind in YANG_WORKER_REQUEST_KINDS", async () => {
+    const { YANG_WORKER_REQUEST_KINDS } = await import("../src/react/index.js");
+    expect(YANG_WORKER_REQUEST_KINDS).toContain("validate-json");
+  });
+});
+
+describe("createYangRunner validateJson (10.4.8)", () => {
+  it("fallback path: answers identically to the handler", async () => {
+    const schema = await jsonSchema();
+    const runner = createYangRunner({ parseXml: parser });
+    const verdict = await runner.validateJson(schema, JSON_BODY);
+    expect(verdict.status).toBe("valid");
+    const invalid = await runner.validateJson(schema, JSON_BODY_MISSING_REQUIRED);
+    expect(invalid.status).toBe("invalid");
+  });
+
+  it("worker path: id-routed answers, identical to the fallback", async () => {
+    const schema = await jsonSchema();
+    const transport = emulateWorkerSide((request, reply) => {
+      if (request.kind === "cancel") return;
+      handleYangTask(request, { parseXml: parser }).then(
+        value => reply({ id: request.id, type: "result", value }),
+        (error: unknown) => reply(error instanceof YangTaskCancelledError
+          ? { id: request.id, type: "cancelled" }
+          : { id: request.id, type: "error", name: (error as Error).name, message: (error as Error).message }),
+      );
+    });
+    const runner = createYangRunner({
+      worker: transport as unknown as Parameters<typeof createYangRunner>[0]["worker"],
+      parseXml: parser,
+    });
+    const verdict = await runner.validateJson(schema, JSON_BODY);
+    expect(verdict.status).toBe("valid");
+    const invalid = await runner.validateJson(schema, JSON_BODY_MISSING_REQUIRED);
+    expect(invalid.status).toBe("invalid");
+  });
+});

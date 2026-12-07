@@ -15,7 +15,7 @@ import type { CompiledYangSchema } from "../yang/compiler.js";
 import type { InstanceValidationResult } from "../validation/validate-instance.js";
 import type { CandidateResult } from "../validation/candidates.js";
 import type { FormModel } from "../forms/form-model.js";
-import type { YangCompileRequest, YangCompileResult, YangWorkerReply, YangWorkerRequest, YangWorkerSchemaPayload } from "./worker-protocol.js";
+import type { YangCompileRequest, YangCompileResult, YangValidateJsonRequest, YangWorkerReply, YangWorkerRequest, YangWorkerSchemaPayload } from "./worker-protocol.js";
 import { handleYangTask, YangTaskCancelledError } from "./worker-core.js";
 
 /** Minimal Worker-like surface (browser `Worker` satisfies it; tests emulate). */
@@ -43,6 +43,8 @@ export interface YangRunner {
   validate(schema: CompiledYangSchema, instanceXml: string, options?: { includeState?: boolean; deadlineMs?: number }): YangRunnerTask<InstanceValidationResult>;
   candidates(schema: CompiledYangSchema, instanceXml: string, path: string): YangRunnerTask<CandidateResult>;
   formModel(schema: CompiledYangSchema): YangRunnerTask<FormModel>;
+  /** Validate an RFC 7951 JSON body: the task turns it into a document and validates it. */
+  validateJson(schema: CompiledYangSchema, json: unknown, options?: { includeState?: boolean; deadlineMs?: number }): YangRunnerTask<InstanceValidationResult>;
   /** Reject everything still pending (shutdown); the transport itself is left alone. */
   cancelAll(): void;
 }
@@ -125,6 +127,14 @@ export function createYangRunner(options: YangRunnerOptions): YangRunner {
     },
     formModel(schema) {
       return run({ kind: "form-model", id: 0, schema } satisfies YangWorkerSchemaPayload & YangWorkerRequest);
+    },
+    validateJson(schema, json, validateOptions = {}) {
+      const request: YangValidateJsonRequest = {
+        kind: "validate-json", id: 0, schema, json,
+        ...(validateOptions.includeState !== undefined ? { includeState: validateOptions.includeState } : {}),
+        ...(validateOptions.deadlineMs !== undefined ? { deadlineMs: validateOptions.deadlineMs } : {}),
+      };
+      return run(request);
     },
     cancelAll() {
       for (const [id, task] of [...pending]) {

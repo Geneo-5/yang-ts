@@ -12,6 +12,19 @@ export interface YangCompileRequest {
   maxSchemaNodes?: number;
 }
 
+/** Validate an RFC 7951 JSON body: the task turns it into a document (adapter) and validates it. */
+export interface YangValidateJsonRequest {
+  kind: "validate-json";
+  id: number;
+  /** The compiled schema is plain data and clones natively through postMessage. */
+  schema: unknown;
+  /** The RFC 7951 JSON body (one top-level data node). */
+  json: unknown;
+  /** validateDataTree options (plain subset: includeState, deadlineMs). */
+  includeState?: boolean;
+  deadlineMs?: number;
+}
+
 export interface YangWorkerSchemaPayload {
   id: number;
   kind: "validate" | "candidates" | "form-model";
@@ -26,7 +39,7 @@ export interface YangWorkerSchemaPayload {
   deadlineMs?: number;
 }
 
-export type YangWorkerRequest = YangCompileRequest | YangWorkerSchemaPayload | { kind: "cancel"; id: number };
+export type YangWorkerRequest = YangCompileRequest | YangWorkerSchemaPayload | YangValidateJsonRequest | { kind: "cancel"; id: number };
 
 /** Successful reply for request `id`. */
 export interface YangWorkerResultReply { id: number; type: "result"; value: unknown }
@@ -43,4 +56,4 @@ export interface YangCompileResult {
 }
 
 /** Names the engine worker understands — check with `isYangWorkerRequest` in custom hosts. */
-export const YANG_WORKER_REQUEST_KINDS = ["compile", "validate", "candidates", "form-model", "cancel"] as const;
+export const YANG_WORKER_REQUEST_KINDS = ["compile", "validate", "candidates", "form-model", "validate-json", "cancel"] as const;
