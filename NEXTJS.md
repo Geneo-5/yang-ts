@@ -74,7 +74,11 @@ not exist in static export either), no server runtime is invented, and the
 input object is never mutated. The `basePath` option applies to both
 `basePath` and `assetPrefix` when the caller has not set them: a site served
 under a sub-path of the device or gateway needs both to resolve its chunks
-and public assets.
+and public assets; it also writes the inlined `env.NEXT_PUBLIC_BASE_PATH`
+constant that `yangAssetUrl` reads (an explicit caller entry is never
+overridden). The `trailingSlash` option forwards that key when the caller has
+not set it — it has no implicit default: an omitted option keeps Next.js's own
+default (`false`), so existing configs build exactly as before.
 
 In a monorepo that compiles the engine from TypeScript sources, add
 `transpilePackages: ["yang-browser-engine"]` yourself; consuming the published
@@ -120,7 +124,9 @@ package (compiled to ES2022) needs no transpilation.
 - `trailingSlash: true` produces `out/page/index.html` files that static
   hosts (devices, gateways, Caddy) serve without extra rewrite rules;
   `trailingSlash: false` produces `page.html` and needs the host to try
-  extensions. Pick `true` for static hosting appliances.
+  extensions. Pick `true` for static hosting appliances — pass it through the
+  `trailingSlash` option (it has no implicit default; an omitted option keeps
+  Next.js's own default, `false`).
 - `basePath`/`assetPrefix` must match the deployment path (see §1); the
   RESTCONF base URL and the precompiled-schema URL are runtime configuration —
   they live in `public/yang-config.json` (origin, root, `schemaUrl`), never in
