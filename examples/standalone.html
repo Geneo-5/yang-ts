@@ -3897,6 +3897,7 @@ var YangEngine = (() => {
     RestconfNetworkError: () => RestconfNetworkError,
     RestconfNotificationError: () => RestconfNotificationError,
     RestconfRequestError: () => RestconfRequestError,
+    SubscriptionUriInUseError: () => SubscriptionUriInUseError,
     YangJsonError: () => YangJsonError,
     YangParseInterruptedError: () => YangParseInterruptedError,
     YangSyntaxError: () => YangSyntaxError,
@@ -3925,6 +3926,7 @@ var YangEngine = (() => {
     createRestconfNotificationStream: () => createRestconfNotificationStream,
     createRestconfRpcRequest: () => createRestconfRpcRequest,
     createRestconfSetRequest: () => createRestconfSetRequest,
+    createRestconfSubscription: () => createRestconfSubscription,
     createRestconfUpdateRequest: () => createRestconfUpdateRequest,
     createRestconfYangPatchRequest: () => createRestconfYangPatchRequest,
     deserializeCompiledSchema: () => deserializeCompiledSchema,
@@ -10845,6 +10847,41 @@ var YangEngine = (() => {
     return { provider, report };
   }
 
+  // src/restconf/sse-frames.ts
+  function createSseFrameParser(handlers) {
+    let buffer = "";
+    const dispatch = (raw) => {
+      const dataLines = [];
+      let frameId;
+      let retry;
+      for (const line of raw.split(/\r?\n/)) {
+        if (line === "" || line.startsWith(":")) continue;
+        const colon = line.indexOf(":");
+        const field = colon === -1 ? line : line.slice(0, colon);
+        let value = colon === -1 ? "" : line.slice(colon + 1);
+        if (value.startsWith(" ")) value = value.slice(1);
+        if (field === "data") dataLines.push(value);
+        else if (field === "id") frameId = value;
+        else if (field === "retry") {
+          const parsed = Number.parseInt(value, 10);
+          if (Number.isFinite(parsed) && parsed >= 0) retry = parsed;
+        }
+      }
+      if (frameId !== void 0) handlers.onId?.(frameId);
+      if (retry !== void 0) handlers.onRetry?.(retry);
+      if (dataLines.length === 0) return;
+      handlers.onData(dataLines.join("\n"));
+    };
+    return {
+      push(text) {
+        buffer += text;
+        const parts = buffer.split(/\r?\n\r?\n/);
+        buffer = parts.pop() ?? "";
+        for (const frame of parts) dispatch(frame);
+      }
+    };
+  }
+
   // src/restconf/fetch-event-source.ts
   function createFetchEventSource(options) {
     const fetchImpl = options.fetchImpl ?? globalThis.fetch?.bind(globalThis);
@@ -10853,8 +10890,20 @@ var YangEngine = (() => {
     const internal = new AbortController();
     let retryOverride;
     let lastId;
-    let buffer = "";
     let done = false;
+    const parser = createSseFrameParser({
+      onData: (data) => {
+        const message = { data };
+        if (lastId !== void 0) message.id = lastId;
+        if (!lifecycle.closed) source.onmessage?.(message);
+      },
+      onId: (id) => {
+        lastId = id;
+      },
+      onRetry: (ms) => {
+        retryOverride = ms;
+      }
+    });
     lifecycle.attachSignal(() => internal.abort());
     const close = () => {
       if (done) return;
@@ -10870,36 +10919,6 @@ var YangEngine = (() => {
       if (!source2) return {};
       const resolved = typeof source2 === "function" ? await source2({ method: "GET", path: options.url }) : source2;
       return resolved ?? {};
-    };
-    const dispatchFrame = (raw) => {
-      const dataLines = [];
-      let retry;
-      let frameId;
-      for (const line of raw.split(/\r?\n/)) {
-        if (line === "" || line.startsWith(":")) continue;
-        const colon = line.indexOf(":");
-        const field = colon === -1 ? line : line.slice(0, colon);
-        let value = colon === -1 ? "" : line.slice(colon + 1);
-        if (value.startsWith(" ")) value = value.slice(1);
-        if (field === "data") dataLines.push(value);
-        else if (field === "id") frameId = value;
-        else if (field === "retry") {
-          const parsed = Number.parseInt(value, 10);
-          if (Number.isFinite(parsed) && parsed >= 0) retry = parsed;
-        }
-      }
-      if (frameId !== void 0) lastId = frameId;
-      if (retry !== void 0) retryOverride = retry;
-      if (dataLines.length === 0) return;
-      const message = { data: dataLines.join("\n") };
-      if (lastId !== void 0) message.id = lastId;
-      if (!lifecycle.closed) source.onmessage?.(message);
-    };
-    const processChunk = (text) => {
-      buffer += text;
-      const parts = buffer.split(/\r?\n\r?\n/);
-      buffer = parts.pop() ?? "";
-      for (const frame of parts) dispatchFrame(frame);
     };
     const scheduleReconnect = () => {
       if (lifecycle.closed) return;
@@ -10943,9 +10962,9 @@ var YangEngine = (() => {
         for (; ; ) {
           const { done: done2, value } = await reader.read();
           if (done2) break;
-          processChunk(decoder.decode(value, { stream: true }));
+          parser.push(decoder.decode(value, { stream: true }));
         }
-        processChunk(decoder.decode());
+        parser.push(decoder.decode());
       } catch {
       }
       if (lifecycle.closed) return;
@@ -11169,6 +11188,180 @@ var YangEngine = (() => {
     if (!uri) throw new Error("establishRestconfSubscription: the RPC output carries no uri");
     const revision = textOf2(output["replay-start-time-revision"]);
     return revision ? { id, uri, replayStartTimeRevision: revision } : { id, uri };
+  }
+  var SubscriptionUriInUseError = class extends Error {
+    constructor(uri) {
+      super(`Subscription URI is already in use: ${uri}`);
+      __publicField(this, "uri", uri);
+      this.name = "SubscriptionUriInUseError";
+    }
+  };
+  function createRestconfSubscription(options) {
+    const fetchImpl = options.fetchImpl ?? globalThis.fetch?.bind(globalThis);
+    const signal = options.signal;
+    const lifecycle = createSseLifecycle({ ...options.reconnect?.delayMs !== void 0 ? { delayMs: options.reconnect.delayMs } : {}, ...options.reconnect?.maxDelayMs !== void 0 ? { maxDelayMs: options.reconnect.maxDelayMs } : {}, ...signal ? { signal } : {} });
+    const internal = new AbortController();
+    const parser = createSseFrameParser({
+      onData: (data) => {
+        if (!lifecycle.closed) options.onNotification?.({ data });
+      }
+    });
+    let done = false;
+    let everOpened = false;
+    let currentId;
+    let currentUri;
+    let readySettled = false;
+    let readyResolve;
+    let readyReject;
+    const ready = new Promise((resolve, reject) => {
+      readyResolve = resolve;
+      readyReject = reject;
+    });
+    ready.catch(() => void 0);
+    const root = (options.restconfRoot ?? "/restconf").replace(/^\/+|\/+$/g, "");
+    const rpcPath = (name2) => `${root ? `/${root}` : ""}/operations/ietf-subscribed-notifications:${name2}`;
+    const emit = (state) => {
+      options.onStateChange?.(state);
+    };
+    const surface = (error) => {
+      options.onError?.(error);
+    };
+    const settleReady = (error) => {
+      if (readySettled) return;
+      readySettled = true;
+      if (error === void 0) readyResolve();
+      else readyReject(error);
+    };
+    const deleteSubscription = async (id) => {
+      try {
+        await options.client.send({
+          method: "POST",
+          path: rpcPath("delete-subscription"),
+          headers: { "Content-Type": "application/yang-data+json", Accept: "application/yang-data+json" },
+          body: { "ietf-subscribed-notifications:input": { id } }
+        });
+      } catch (error) {
+        if (error instanceof RestconfRequestError && error.subscriptionError === "no-such-subscription") return;
+        surface(error);
+      }
+    };
+    const close = () => {
+      if (done) return;
+      done = true;
+      lifecycle.close();
+      try {
+        internal.abort();
+      } catch {
+      }
+      settleReady();
+      emit("closed");
+      const id = currentId;
+      if (id !== void 0) void deleteSubscription(id);
+    };
+    lifecycle.attachSignal(() => close());
+    const resolveHeaders = async () => {
+      const source = options.headers;
+      if (!source) return {};
+      const resolved = typeof source === "function" ? await source({ method: "GET", path: currentUri ?? "" }) : source;
+      return resolved ?? {};
+    };
+    const readFrames = async (response) => {
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      for (; ; ) {
+        const { done: streamDone, value } = await reader.read();
+        if (streamDone) break;
+        parser.push(decoder.decode(value, { stream: true }));
+      }
+      parser.push(decoder.decode());
+    };
+    const connect = async () => {
+      if (lifecycle.closed) return;
+      emit("connecting");
+      let established;
+      try {
+        established = await establishRestconfSubscription(options.client, {
+          stream: options.stream,
+          ...options.filter ? { filter: options.filter } : {},
+          ...options.replayStartTime ? { replayStartTime: options.replayStartTime } : {},
+          ...options.stopTime ? { stopTime: options.stopTime } : {},
+          ...options.encoding ? { encoding: options.encoding } : {},
+          ...options.restconfRoot ? { restconfRoot: options.restconfRoot } : {}
+        });
+      } catch (error) {
+        surface(error);
+        if (!everOpened) settleReady(error);
+        scheduleRetry();
+        return;
+      }
+      currentId = established.id;
+      currentUri = established.uri;
+      if (!fetchImpl) {
+        surface(new Error("No fetch implementation available: pass fetchImpl in RestconfSubscriptionOptions"));
+        scheduleRetry();
+        return;
+      }
+      let response;
+      try {
+        const hostHeaders = await resolveHeaders();
+        response = await fetchImpl(established.uri, {
+          headers: new Headers({ Accept: "text/event-stream", ...hostHeaders }),
+          ...options.credentials ? { credentials: options.credentials } : {},
+          signal: internal.signal,
+          cache: "no-cache"
+        });
+      } catch {
+        emit("reconnecting");
+        scheduleRetry();
+        return;
+      }
+      if (response.status === 409) {
+        const error = new SubscriptionUriInUseError(established.uri);
+        surface(error);
+        if (!everOpened) settleReady(error);
+        return;
+      }
+      if (!response.ok || !response.body) {
+        if (response.status === 404) {
+          emit("reconnecting");
+          scheduleRetry();
+          return;
+        }
+        const error = new Error(`Subscription GET failed: ${response.status} for ${established.uri}`);
+        surface(error);
+        if (!everOpened) settleReady(error);
+        return;
+      }
+      everOpened = true;
+      emit("open");
+      settleReady();
+      try {
+        await readFrames(response);
+      } catch {
+      }
+      if (lifecycle.closed) return;
+      emit("reconnecting");
+      scheduleRetry();
+    };
+    const scheduleRetry = () => {
+      if (lifecycle.closed) return;
+      lifecycle.schedule(() => {
+        void connect();
+      });
+    };
+    void connect();
+    return {
+      get ready() {
+        return ready;
+      },
+      get subscriptionId() {
+        return currentId;
+      },
+      get uri() {
+        return currentUri;
+      },
+      close
+    };
   }
 
   // src/restconf/library-watch.ts

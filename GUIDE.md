@@ -1213,6 +1213,29 @@ const subscription = await establishRestconfSubscription(client, {
 // subscription : { id, uri, replayStartTimeRevision? }
 ```
 
+### Souscrire à un flux (`createRestconfSubscription`)
+
+`createRestconfSubscription` enchaîne l'établissement (ci-dessus) et le GET unique sur l'URI retournée, à travers la couche SSE partagée (rythme plafonné + analyse des trames, pas le transport) : un seul GET par souscription — un second GET simultané serait rejeté par le serveur en 409. La session perdue — échec de transport, flux rompu ou 404 — signifie une **nouvelle** souscription (une souscription dynamique s'achève avec sa session de transport) : chaque tentative passe par l'ordonnanceur rythmé et passe par `connecting → open → reconnecting → closed`. Un 409 sur le GET ressort en `SubscriptionUriInUseError` (champ `uri`) et n'est **jamais** rejoué ; toute autre réponse non-OK ressort via `onError` sans rejeu ; les échecs d'établissement ressortent via `onError` et rejettent `ready` à la première tentative. `close()` annule le GET et appelle `delete-subscription` avec l'`id` courant ; une réponse `no-such-subscription` compte comme succès (le serveur peut déjà l'avoir supprimée), toute autre erreur de suppression va dans `onError` ; l'annulation du signal hôte déclenche la même fermeture. `ready` résout à la première ouverture, rejette sur un échec de la première tentative, et résout si `close()` arrive avant l'ouverture.
+
+```ts
+import { createRestconfSubscription, SubscriptionUriInUseError } from "yang-browser-engine";
+
+const subscription = createRestconfSubscription({
+  client,
+  stream: "NETCONF",
+  filter: { kind: "xpath", expression: "/example-module:foo/" },
+  onNotification: ({ data }) => void data,
+  onStateChange: (state) => void state,
+  onError: (error) => void error,
+  signal: controller.signal,
+});
+
+await subscription.ready;      // inscrit ; rejette sur échec de la première tentative
+subscription.subscriptionId;  // l'id courant, mis à jour après une nouvelle souscription
+subscription.uri;             // l'uri courant
+subscription.close();         // annule le GET + delete-subscription ; idempotent
+```
+
 ## 10. Sécurité des sources non fiables
 
 Le moteur parse du YANG **venu du réseau**. Trois lignes de défense :

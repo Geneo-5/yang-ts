@@ -32,6 +32,10 @@ export interface DiscoverSubscribedNotificationStreamsOptions {
   signal?: AbortSignal;
 }
 
+import { createSseLifecycle } from "./sse-lifecycle.js";
+import { createSseFrameParser } from "./sse-frames.js";
+import { RestconfRequestError } from "./client.js";
+
 function joinUrl(base: string, path: string): string {
   return `${base.replace(/\/+$/, "")}/${path.replace(/^\/+/, "")}`;
 }
@@ -178,4 +182,232 @@ export async function establishRestconfSubscription(
   if (!uri) throw new Error("establishRestconfSubscription: the RPC output carries no uri");
   const revision = textOf(output["replay-start-time-revision"]);
   return revision ? { id, uri, replayStartTimeRevision: revision } : { id, uri };
+}
+
+/** Lifecycle states of a subscription GET (same vocabulary as the notification stream). */
+export type RestconfSubscriptionState = "connecting" | "open" | "reconnecting" | "closed";
+
+/** Thrown/surfaced when the publisher answers a subscription GET with 409 (RFC 8650 §3.4: another GET is active on the same URI). Never retried. */
+export class SubscriptionUriInUseError extends Error {
+  constructor(readonly uri: string) {
+    super(`Subscription URI is already in use: ${uri}`);
+    this.name = "SubscriptionUriInUseError";
+  }
+}
+
+export interface RestconfSubscriptionOptions {
+  /** Client used for establish-subscription and delete-subscription. */
+  client: import("./client.js").RestconfClient;
+  /** Event stream to subscribe against. */
+  stream: string;
+  /** Filter applied to the stream; absent = no filter. */
+  filter?: EstablishSubscriptionFilter;
+  /** Replay request: event records at or after this time. */
+  replayStartTime?: string;
+  /** Time after which notification messages must not be sent. */
+  stopTime?: string;
+  /** Requested encoding identityref; absent = the RPC's own encoding. */
+  encoding?: string;
+  /** RESTCONF root for the RPCs; default `/restconf`. */
+  restconfRoot?: string;
+  /** Extra headers for the subscription GET: static record or per-connection provider. */
+  headers?: import("./client.js").RestconfHeaderSource;
+  /** Cookie/session credentials forwarded to the subscription GET. */
+  credentials?: RequestCredentials;
+  /** Fetch implementation for the subscription GET; falls back to `globalThis.fetch`. */
+  fetchImpl?: typeof fetch;
+  /** One callback per SSE frame; the payload stays the raw `data` text. */
+  onNotification?: (notification: { data: string }) => void;
+  /** Lifecycle states: connecting → open, reconnecting between lost sessions, closed once. */
+  onStateChange?: (state: RestconfSubscriptionState) => void;
+  /** Errors surfaced here: establish failures, 409 conflicts, delete failures (except an idempotent no-such-subscription). */
+  onError?: (error: unknown) => void;
+  /** Aborting runs the full cleanup (GET abort + delete-subscription). */
+  signal?: AbortSignal;
+  /** Reconnect pacing (capped exponential) for lost sessions. */
+  reconnect?: { delayMs?: number; maxDelayMs?: number };
+}
+
+export interface RestconfSubscription {
+  /** Resolves on the first open; rejects on an establish/GET failure of the first attempt; resolves on close before the first open. */
+  readonly ready: Promise<void>;
+  /** Current subscription identifier; undefined before the first establish. */
+  readonly subscriptionId: number | undefined;
+  /** Current subscription URI; undefined before the first establish. */
+  readonly uri: string | undefined;
+  /** Stop the subscription (idempotent): aborts the GET and calls delete-subscription. */
+  close(): void;
+}
+
+/**
+ * §10.3.4.4 — a dynamic subscription: establish (10.3.4.3), then ONE GET on
+ * the returned URI through the shared SSE layer (pacing + frame parsing, not
+ * the transport). A lost session — transport failure, torn stream, or a 404 —
+ * means a NEW establish-subscription (a dynamic subscription ends with its
+ * transport session); every attempt goes through the paced scheduler. A 409 on
+ * the GET surfaces as `SubscriptionUriInUseError` and is never retried.
+ * `close()` aborts the GET and calls delete-subscription; a `no-such-subscription`
+ * answer counts as success (the publisher may already have dropped it), any
+ * other delete error goes to `onError`.
+ */
+export function createRestconfSubscription(options: RestconfSubscriptionOptions): RestconfSubscription {
+  const fetchImpl = options.fetchImpl ?? globalThis.fetch?.bind(globalThis);
+  const signal = options.signal;
+  const lifecycle = createSseLifecycle({ ...(options.reconnect?.delayMs !== undefined ? { delayMs: options.reconnect.delayMs } : {}), ...(options.reconnect?.maxDelayMs !== undefined ? { maxDelayMs: options.reconnect.maxDelayMs } : {}), ...(signal ? { signal } : {}) });
+  const internal = new AbortController();
+  const parser = createSseFrameParser({
+    onData: (data) => { if (!lifecycle.closed) options.onNotification?.({ data }); },
+  });
+
+  let done = false;
+  let everOpened = false;
+  let currentId: number | undefined;
+  let currentUri: string | undefined;
+  let readySettled = false;
+  let readyResolve!: () => void;
+  let readyReject!: (error: unknown) => void;
+  const ready = new Promise<void>((resolve, reject) => { readyResolve = resolve; readyReject = reject; });
+  // ready is returned to the host; a rejection nobody awaits must not crash the process.
+  ready.catch(() => undefined);
+
+  const root = (options.restconfRoot ?? "/restconf").replace(/^\/+|\/+$/g, "");
+  const rpcPath = (name: string): string => `${root ? `/${root}` : ""}/operations/ietf-subscribed-notifications:${name}`;
+
+  const emit = (state: RestconfSubscriptionState): void => { options.onStateChange?.(state); };
+
+  const surface = (error: unknown): void => { options.onError?.(error); };
+
+  const settleReady = (error?: unknown): void => {
+    if (readySettled) return;
+    readySettled = true;
+    if (error === undefined) readyResolve();
+    else readyReject(error);
+  };
+
+  const deleteSubscription = async (id: number): Promise<void> => {
+    try {
+      await options.client.send({
+        method: "POST",
+        path: rpcPath("delete-subscription"),
+        headers: { "Content-Type": "application/yang-data+json", Accept: "application/yang-data+json" },
+        body: { "ietf-subscribed-notifications:input": { id } },
+      });
+    } catch (error) {
+      if (error instanceof RestconfRequestError && error.subscriptionError === "no-such-subscription") return;
+      surface(error);
+    }
+  };
+
+  const close = (): void => {
+    if (done) return;
+    done = true;
+    lifecycle.close();
+    try { internal.abort(); } catch { /* already aborted */ }
+    settleReady();
+    emit("closed");
+    const id = currentId;
+    if (id !== undefined) void deleteSubscription(id);
+  };
+
+  lifecycle.attachSignal(() => close());
+
+  const resolveHeaders = async (): Promise<Record<string, string>> => {
+    const source = options.headers;
+    if (!source) return {};
+    const resolved = typeof source === "function" ? await source({ method: "GET", path: currentUri ?? "" }) : source;
+    return resolved ?? {};
+  };
+
+  const readFrames = async (response: Response): Promise<void> => {
+    const reader = response.body!.getReader();
+    const decoder = new TextDecoder();
+    for (;;) {
+      const { done: streamDone, value } = await reader.read();
+      if (streamDone) break;
+      parser.push(decoder.decode(value, { stream: true }));
+    }
+    parser.push(decoder.decode());
+  };
+
+  const connect = async (): Promise<void> => {
+    if (lifecycle.closed) return;
+    emit("connecting");
+    let established;
+    try {
+      established = await establishRestconfSubscription(options.client, {
+        stream: options.stream,
+        ...(options.filter ? { filter: options.filter } : {}),
+        ...(options.replayStartTime ? { replayStartTime: options.replayStartTime } : {}),
+        ...(options.stopTime ? { stopTime: options.stopTime } : {}),
+        ...(options.encoding ? { encoding: options.encoding } : {}),
+        ...(options.restconfRoot ? { restconfRoot: options.restconfRoot } : {}),
+      });
+    } catch (error) {
+      surface(error);
+      if (!everOpened) settleReady(error);
+      scheduleRetry();
+      return;
+    }
+    currentId = established.id;
+    currentUri = established.uri;
+    if (!fetchImpl) { surface(new Error("No fetch implementation available: pass fetchImpl in RestconfSubscriptionOptions")); scheduleRetry(); return; }
+    let response: Response;
+    try {
+      const hostHeaders = await resolveHeaders();
+      response = await fetchImpl(established.uri, {
+        headers: new Headers({ Accept: "text/event-stream", ...hostHeaders }),
+        ...(options.credentials ? { credentials: options.credentials } : {}),
+        signal: internal.signal,
+        cache: "no-cache",
+      });
+    } catch {
+      // transport failure — the session is lost
+      emit("reconnecting");
+      scheduleRetry();
+      return;
+    }
+    if (response.status === 409) {
+      const error = new SubscriptionUriInUseError(established.uri);
+      surface(error);
+      if (!everOpened) settleReady(error);
+      return;   // never retried blindly
+    }
+    if (!response.ok || !response.body) {
+      if (response.status === 404) {
+        // the publisher dropped the subscription — a lost session
+        emit("reconnecting");
+        scheduleRetry();
+        return;
+      }
+      const error = new Error(`Subscription GET failed: ${response.status} for ${established.uri}`);
+      surface(error);
+      if (!everOpened) settleReady(error);
+      return;   // other non-OK: surfaced, not retried
+    }
+    everOpened = true;
+    emit("open");
+    settleReady();
+    try {
+      await readFrames(response);
+    } catch {
+      // torn stream — fall through to the lost-session path
+    }
+    if (lifecycle.closed) return;
+    emit("reconnecting");
+    scheduleRetry();
+  };
+
+  const scheduleRetry = (): void => {
+    if (lifecycle.closed) return;
+    lifecycle.schedule(() => { void connect(); });
+  };
+
+  void connect();
+
+  return {
+    get ready() { return ready; },
+    get subscriptionId() { return currentId; },
+    get uri() { return currentUri; },
+    close,
+  };
 }
