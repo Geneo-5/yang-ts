@@ -247,3 +247,15 @@ CSP without `unsafe-eval` is supportable. The directives that matter:
   `createRestconfModuleLoader` and compile in the browser — same pages, no
   build-time artifact needed, at the cost of parsing untrusted-sized sources
   in the client (see the budgets in `GUIDE.md` §10).
+- **Audit the export** (`yang-browser-engine check-export`): after every
+  `next build`, prove the output is still server-free and within budget —
+  no server runtime artifacts (`*.nft.json`, `/server/`, `*.node`), no engine
+  code in the prerendered HTML or its initial chunks, exactly the expected
+  number of dynamically split engine chunks (one per router that pulls the
+  engine — `--expected-chunks <n>`, default 1) each within the raw-size
+  budget (default 256 KiB, `--budget <bytes>`). The marker text that flags
+  engine code can be overridden with `--marker <text>` and a `basePath` with
+  `--base-path <prefix>`. Exit codes: `0` clean, `1` usage or missing
+  directory, `2` audit findings. `scripts/check-next-static.mjs` delegates to
+  this command (with `expectedChunks: 2` for the two-router example), so the
+  repo's own gate and your own deploy both run the same audit.

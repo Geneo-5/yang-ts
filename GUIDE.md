@@ -1508,6 +1508,19 @@ const cached = deserializeCompiledSchema(JSON.parse(localStorage.getItem("yang-s
 Pensez à auditer les révisions avec le serveur (§9.2) après chaque rechargement
 de l'artefact.
 
+Après chaque build, prouvez que l'export reste sans serveur et dans le budget
+avec la CLI : aucun artefact de runtime serveur, aucun code moteur dans le HTML
+prerendu ni ses chunks initiaux, exactement le nombre de chunks moteur attendu
+(un par routeur qui tire le moteur — `--expected-chunks <n>`, 1 par défaut),
+chacun sous le budget brut (256 Kio par défaut, `--budget <octets>`). Le texte
+de marqueur peut être surchargé (`--marker <texte>`) et un `basePath` passé
+(`--base-path <préfixe>`). Codes de sortie : `0` propre, `1` usage ou répertoire
+manquant, `2` constats d'audit.
+
+```sh
+npx yang-browser-engine check-export out --expected-chunks 2
+```
+
 ## 12. Ce que le projet ne fait pas (et où chercher)
 
 - **Pas de couche UI** : ni React hooks ni widgets — `createFormModel`
