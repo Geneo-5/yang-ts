@@ -163,7 +163,17 @@ package (compiled to ES2022) needs no transpilation.
   prerendered placeholder entirely.
 - **Pages Router**: same rule — `dynamic import(() => import('…'), { ssr:
   false })` around the engine-consuming component; static prerendering only
-  ever sees the loading placeholder.
+  ever sees the loading placeholder. `examples/next-static` ships both routers
+  in one app (App Router at `/`, Pages Router at `/console` mounting the same
+  `app/yang-console.tsx` through `dynamic(..., { ssr: false })`), built and
+  exercised by the same `next-static:e2e` commands — the E2E visits both pages
+  with the same assertions. One recorded consequence: the two-router build
+  emits **one lazy engine chunk per router** (two identical-size chunks in the
+  example), so the export audit is invoked with `expectedChunks: 2` — each
+  chunk still has to stay within the per-chunk budget, and the server-free
+  guarantee (no server artifacts, no engine code in the prerendered HTML or
+  its initial chunks) is unchanged. `yang-browser-engine check-export` exposes
+  the same knob as `--expected-chunks <n>` (default 1).
 - The compiler/validation boundary: `createYangRunner({ worker:
   spawnYangWorker() })` moves compilation and validation to a module worker
   (bundler-native `new Worker(new URL(…), { type: "module" })` — webpack 5 and

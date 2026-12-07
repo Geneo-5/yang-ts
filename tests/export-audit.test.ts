@@ -48,8 +48,8 @@ describe("auditStaticExport (roadmap 10.5.5)", () => {
   it("accepts a clean export and reports the engine chunk", async () => {
     const dir = await goodFixture();
     const result = await auditStaticExport(dir);
-    expect(result.engineChunk).toBe("_next/static/chunks/engine.js");
-    expect(result.engineChunkBytes).toBeGreaterThan(0);
+    expect(result.engineChunks).toEqual([{ file: "_next/static/chunks/engine.js", bytes: expect.any(Number) }]);
+    expect(result.engineChunks[0]!.bytes).toBeGreaterThan(0);
     expect(result.filesChecked).toBeGreaterThanOrEqual(3);
   });
 
@@ -103,6 +103,24 @@ describe("auditStaticExport (roadmap 10.5.5)", () => {
       "_next/static/chunks/engine.js": `throw new Error("${MARKER}");`,
     });
     await expect(auditStaticExport(inChunk)).rejects.toThrow(/initial/);
+  });
+
+  it("honors expectedChunks for a two-router build, checking each chunk against the budget", async () => {
+    const dir = await workspace();
+    await writeTree(dir, {
+      "index.html": `<script src="/_next/static/chunks/main.js"></script>`,
+      "_next/static/chunks/main.js": "x",
+      "_next/static/chunks/app-engine.js": `throw new Error("${MARKER}");`,
+      "_next/static/chunks/pages-engine.js": `throw new Error("${MARKER}");`,
+    });
+    await expect(auditStaticExport(dir)).rejects.toThrow(/dynamically split/);
+    const result = await auditStaticExport(dir, { expectedChunks: 2 });
+    expect(result.engineChunks.map(chunk => chunk.file).sort()).toEqual([
+      "_next/static/chunks/app-engine.js",
+      "_next/static/chunks/pages-engine.js",
+    ]);
+    await expect(auditStaticExport(dir, { expectedChunks: 2, budgetBytes: 10 })).rejects.toThrow(/budget/);
+    await expect(auditStaticExport(dir, { expectedChunks: 3 })).rejects.toThrow(/dynamically split/);
   });
 
   it("honors a custom marker", async () => {

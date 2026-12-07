@@ -15,18 +15,19 @@ export const DEFAULT_ENGINE_MARKER = "YANG Library payload has no module list";
 export const DEFAULT_CHUNK_BUDGET_BYTES = 256 * 1024;
 
 export interface ExportAuditOptions {
-  /** Raw-size budget for the single engine chunk; default 256 KiB. */
+  /** Raw-size budget applied to EACH engine chunk; default 256 KiB. */
   budgetBytes?: number | undefined;
   /** Engine-code fingerprint; default is the engine's own stable message. */
   marker?: string | undefined;
   /** Deployment prefix stripped from initial-chunk srcs before reading them. */
   basePath?: string | undefined;
+  /** How many marker-carrying chunks the build is expected to emit; default 1. */
+  expectedChunks?: number | undefined;
 }
 
 export interface ExportAuditResult {
-  /** Engine chunk, relative to the export root. */
-  engineChunk: string;
-  engineChunkBytes: number;
+  /** Engine chunks, relative to the export root, with their raw sizes. */
+  engineChunks: { file: string; bytes: number }[];
   filesChecked: number;
 }
 
@@ -43,6 +44,7 @@ async function filesUnder(directory: string): Promise<string[]> {
 export async function auditStaticExport(outDir: string, options: ExportAuditOptions = {}): Promise<ExportAuditResult> {
   const budget = options.budgetBytes ?? DEFAULT_CHUNK_BUDGET_BYTES;
   const marker = options.marker ?? DEFAULT_ENGINE_MARKER;
+  const expectedChunks = options.expectedChunks ?? 1;
   const basePath = (options.basePath ?? "").replace(/\/+$/, "");
   const root = path.resolve(outDir);
   const htmlPath = path.join(root, "index.html");
@@ -76,12 +78,16 @@ export async function auditStaticExport(outDir: string, options: ExportAuditOpti
     const source = await readFile(file, "utf8");
     if (source.includes(marker)) engineChunks.push({ file, size: (await stat(file)).size });
   }
-  if (engineChunks.length !== 1) {
-    throw new Error(`Expected one dynamically split engine chunk, found ${engineChunks.length}`);
+  if (engineChunks.length !== expectedChunks) {
+    throw new Error(`Expected ${expectedChunks} dynamically split engine chunk(s), found ${engineChunks.length}`);
   }
-  const engine = engineChunks[0]!;
-  if (engine.size > budget) {
-    throw new Error(`Engine chunk is ${(engine.size / 1024).toFixed(1)} KiB; budget is ${(budget / 1024).toFixed(0)} KiB`);
+  for (const engine of engineChunks) {
+    if (engine.size > budget) {
+      throw new Error(`Engine chunk ${path.relative(root, engine.file)} is ${(engine.size / 1024).toFixed(1)} KiB; budget is ${(budget / 1024).toFixed(0)} KiB`);
+    }
   }
-  return { engineChunk: path.relative(root, engine.file), engineChunkBytes: engine.size, filesChecked: files.length };
+  return {
+    engineChunks: engineChunks.map(engine => ({ file: path.relative(root, engine.file), bytes: engine.size })),
+    filesChecked: files.length,
+  };
 }

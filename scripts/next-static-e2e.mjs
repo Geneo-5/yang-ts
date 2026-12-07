@@ -22,6 +22,53 @@ const mock = createMockRestconfServer();
 let staticServer;
 let browser;
 
+async function temperature(configBase) {
+  const body = await (await fetch(`${configBase}/data/oven:oven`, { headers: { Accept: "application/yang-data+json" } })).json();
+  return body["oven:oven"]?.temperature;
+}
+
+async function exerciseConsole(browser, url, label, configBase) {
+  const page = await browser.newPage();
+  const pageErrors = [];
+  const consoleErrors = [];
+  page.on("pageerror", error => pageErrors.push(error.message));
+  page.on("console", message => { if (message.type() === "error") consoleErrors.push(message.text()); });
+  page.on("requestfailed", request => consoleErrors.push(`${request.url()}: ${request.failure()?.errorText ?? "request failed"}`));
+  try {
+    await page.goto(url);
+    await page.getByRole("button", { name: "Connect and load schema" }).click();
+    await page.waitForFunction(() => {
+      const status = document.querySelector('[role="status"]')?.textContent ?? "";
+      return status.includes("Connected") || status.includes("failed");
+    }, undefined, { timeout: 10000 });
+    const connectionStatus = await page.getByRole("status").textContent();
+    if (!connectionStatus?.includes("Connected")) {
+      throw new Error(`Connection failed: ${connectionStatus}; ${await page.locator('[role="alert"]').allTextContents()}; browser errors: ${[...pageErrors, ...consoleErrors].join("; ")}`);
+    }
+    await page.getByRole("heading", { name: "Configuration" }).waitFor({ timeout: 5000 });
+
+    const temperatureField = page.locator(".fields").getByRole("spinbutton");
+    const beforeInvalid = await temperature(configBase);
+    await temperatureField.fill("300");
+    await page.getByRole("button", { name: "Validate and save with PATCH" }).click();
+    await page.getByRole("alert").filter({ hasText: "range" }).waitFor();
+    if ((await temperature(configBase)) !== beforeInvalid) throw new Error("Invalid local value was sent to RESTCONF");
+
+    await temperatureField.fill("215");
+    await page.getByRole("button", { name: "Validate and save with PATCH" }).click();
+    await page.getByRole("alert").filter({ hasText: "Configuration saved" }).waitFor();
+    if ((await temperature(configBase)) !== 215) throw new Error("PATCH did not update mock RESTCONF data");
+
+    await page.getByRole("heading", { name: "RPC operations" }).waitFor();
+    await page.locator(".operation-list button").first().click();
+    await page.getByRole("alert").filter({ hasText: "returned HTTP 200" }).waitFor();
+    if (pageErrors.length) throw new Error(`Browser errors: ${pageErrors.join("; ")}`);
+    console.log(`${label} passed browser discovery, validation, PATCH and RPC checks.`);
+  } finally {
+    await page.close();
+  }
+}
+
 try {
   await access(path.join(root, "index.html"));
   await mock.listen(Number(configOrigin.port));
@@ -50,42 +97,8 @@ try {
   const address = staticServer.address();
   if (!address || typeof address === "string") throw new Error("Static host did not bind a port");
   browser = await chromium.launch();
-  const page = await browser.newPage();
-  const pageErrors = [];
-  const consoleErrors = [];
-  page.on("pageerror", error => pageErrors.push(error.message));
-  page.on("console", message => { if (message.type() === "error") consoleErrors.push(message.text()); });
-  page.on("requestfailed", request => consoleErrors.push(`${request.url()}: ${request.failure()?.errorText ?? "request failed"}`));
-  await page.goto(`http://127.0.0.1:${address.port}${basePath}/`);
-  await page.getByRole("button", { name: "Connect and load schema" }).click();
-  await page.waitForFunction(() => {
-    const status = document.querySelector('[role="status"]')?.textContent ?? "";
-    return status.includes("Connected") || status.includes("failed");
-  }, undefined, { timeout: 10000 });
-  const connectionStatus = await page.getByRole("status").textContent();
-  if (!connectionStatus?.includes("Connected")) {
-    throw new Error(`Connection failed: ${connectionStatus}; ${await page.locator('[role="alert"]').allTextContents()}; browser errors: ${[...pageErrors, ...consoleErrors].join("; ")}`);
-  }
-  await page.getByRole("heading", { name: "Configuration" }).waitFor({ timeout: 5000 });
-
-  const temperature = page.locator(".fields").getByRole("spinbutton");
-  await temperature.fill("300");
-  await page.getByRole("button", { name: "Validate and save with PATCH" }).click();
-  await page.getByRole("alert").filter({ hasText: "range" }).waitFor();
-  const unchanged = await (await fetch(`${configBase}/data/oven:oven`, { headers: { Accept: "application/yang-data+json" } })).json();
-  if (unchanged["oven:oven"]?.temperature !== 0) throw new Error("Invalid local value was sent to RESTCONF");
-
-  await temperature.fill("215");
-  await page.getByRole("button", { name: "Validate and save with PATCH" }).click();
-  await page.getByRole("alert").filter({ hasText: "Configuration saved" }).waitFor();
-  const saved = await (await fetch(`${configBase}/data/oven:oven`, { headers: { Accept: "application/yang-data+json" } })).json();
-  if (saved["oven:oven"]?.temperature !== 215) throw new Error("PATCH did not update mock RESTCONF data");
-
-  await page.getByRole("heading", { name: "RPC operations" }).waitFor();
-  await page.locator(".operation-list button").first().click();
-  await page.getByRole("alert").filter({ hasText: "returned HTTP 200" }).waitFor();
-  if (pageErrors.length) throw new Error(`Browser errors: ${pageErrors.join("; ")}`);
-  console.log("Next.js static export passed browser discovery, validation, PATCH and RPC checks.");
+  await exerciseConsole(browser, `http://127.0.0.1:${address.port}${basePath}/`, "App Router", configBase);
+  await exerciseConsole(browser, `http://127.0.0.1:${address.port}${basePath}/console/`, "Pages Router", configBase);
 } finally {
   await browser?.close();
   if (staticServer?.listening) await new Promise(resolve => staticServer.close(resolve));

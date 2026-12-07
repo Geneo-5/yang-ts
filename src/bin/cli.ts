@@ -31,12 +31,12 @@ Commands:
       yang-schema.json    the versioned serialized CompiledYangSchema
       yang-modules/…      the module texts (for the runtime fallback loader)
       yang-manifest.json  module inventory: name, revision, namespace, file
-  check-export <out-dir> [--budget <bytes>] [--marker <text>] [--base-path <prefix>]
+  check-export <out-dir> [--budget <bytes>] [--marker <text>] [--base-path <prefix>] [--expected-chunks <n>]
     Audit a static export: reject server runtime artifacts, require exactly
-    one dynamically split engine chunk within the raw-size budget (default
-    256 KiB), and reject engine code in the prerendered HTML or its initial
-    chunks. --marker overrides the engine-code fingerprint; --base-path
-    strips a deployment prefix from initial-chunk srcs.
+    --expected-chunks (default 1) dynamically split engine chunks, each within
+    the raw-size budget (default 256 KiB), and reject engine code in the
+    prerendered HTML or its initial chunks. --marker overrides the engine-code
+    fingerprint; --base-path strips a deployment prefix from initial-chunk srcs.
 
 Exit codes: 0 ok, 1 usage or missing files, 2 domain errors (YANG/compile/audit).`;
 
@@ -53,6 +53,7 @@ interface CheckExportInvocation {
   budgetBytes?: number | undefined;
   marker?: string | undefined;
   basePath?: string | undefined;
+  expectedChunks?: number | undefined;
 }
 
 type Invocation = PrecompileInvocation | CheckExportInvocation;
@@ -99,6 +100,7 @@ function parseCheckExport(rest: readonly string[]): CheckExportInvocation {
   let budgetBytes: number | undefined;
   let marker: string | undefined;
   let basePath: string | undefined;
+  let expectedChunks: number | undefined;
   for (let index = 0; index < rest.length; index += 1) {
     const arg = rest[index]!;
     if (arg === "--budget") {
@@ -118,6 +120,13 @@ function parseCheckExport(rest: readonly string[]): CheckExportInvocation {
       if (value === undefined) die("usage: --base-path expects a deployment prefix", 1);
       basePath = value;
       index += 1;
+    } else if (arg === "--expected-chunks") {
+      const value = rest[index + 1];
+      if (value === undefined) die("usage: --expected-chunks expects a positive integer", 1);
+      const parsed = Number(value);
+      if (!Number.isInteger(parsed) || parsed < 1) die("usage: --expected-chunks expects a positive integer", 1);
+      expectedChunks = parsed;
+      index += 1;
     } else if (arg.startsWith("--")) {
       die(USAGE, 1);
     } else {
@@ -131,6 +140,7 @@ function parseCheckExport(rest: readonly string[]): CheckExportInvocation {
     ...(budgetBytes !== undefined ? { budgetBytes } : {}),
     ...(marker !== undefined ? { marker } : {}),
     ...(basePath !== undefined ? { basePath } : {}),
+    ...(expectedChunks !== undefined ? { expectedChunks } : {}),
   };
 }
 
@@ -149,14 +159,17 @@ async function main(): Promise<void> {
         ...(invocation.budgetBytes !== undefined ? { budgetBytes: invocation.budgetBytes } : {}),
         ...(invocation.marker !== undefined ? { marker: invocation.marker } : {}),
         ...(invocation.basePath !== undefined ? { basePath: invocation.basePath } : {}),
+        ...(invocation.expectedChunks !== undefined ? { expectedChunks: invocation.expectedChunks } : {}),
       });
     } catch (error) {
       die((error as Error).message, 2);
     }
     const budget = invocation.budgetBytes ?? DEFAULT_CHUNK_BUDGET_BYTES;
-    process.stdout.write(
-      `Static export is server-free; dynamic engine chunk ${(result.engineChunkBytes / 1024).toFixed(1)} KiB / ${(budget / 1024).toFixed(0)} KiB budget.\n`,
-    );
+    const sizes = result.engineChunks.map(chunk => `${(chunk.bytes / 1024).toFixed(1)} KiB`);
+    const line = result.engineChunks.length === 1
+      ? `dynamic engine chunk ${sizes[0]} / ${(budget / 1024).toFixed(0)} KiB budget.`
+      : `dynamic engine chunks ${sizes.join(" + ")} / ${(budget / 1024).toFixed(0)} KiB each budget.`;
+    process.stdout.write(`Static export is server-free; ${line}\n`);
     return;
   }
 
