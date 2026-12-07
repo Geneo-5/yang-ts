@@ -354,7 +354,11 @@ contextuels du §4) et `useRestconfResource(client, path, { resource })` (GET
 RFC 8040 avec donnees brutes JSON, état loading/ready/error, `refetch()`,
 abandon à démontage) ; l'état `ready` expose aussi `etag` et `lastModified`
 de la lecture — les validateurs conditionnels du §6.2 peuvent s'en servir
-(`conditionalHeaders`, 10.1.6). Le flux d'édition optimiste se documente en §6.2 ci-dessous.
+(`conditionalHeaders`, 10.1.6). Les options `restconfRoot` (racine RESTCONF,
+défaut `/restconf`) et `query` (`depth`, `content`, `with-defaults`, `fields`)
+pilotent la requête GET ; `select` transforme la réponse brute (ou `resource`	extrait le nœud nommé) sans refetcher — changer l'un ou l'autre ne relance
+pas la requête, changer `send.timeoutMs` oui. Le flux d'édition optimiste se
+documente en §6.2 ci-dessous.
 
 ## 6.1 Worker (roadmap Stage 8.4)
 

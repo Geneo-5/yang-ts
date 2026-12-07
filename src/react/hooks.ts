@@ -11,7 +11,7 @@ import {
   createFormModel, validateFormValue,
   type FormField, type FormModel, type FormModelOptions, type FormValidationResult,
 } from "../forms/form-model.js";
-import type { YangPathSegment } from "../restconf/paths.js";
+import type { YangPathSegment, RestconfQueryParameters } from "../restconf/paths.js";
 import { createRestconfGetRequest, readRestconfData } from "../restconf/paths.js";
 import type { RestconfClient, RestconfSendOptions } from "../restconf/client.js";
 import { useYangSchema } from "./provider.js";
@@ -101,6 +101,10 @@ export interface RestconfResourceOptions {
   send?: RestconfSendOptions | undefined;
   /** Extract the data from the parsed JSON body; defaults to readRestconfData or the raw body. */
   select?: ((body: unknown) => unknown) | undefined;
+  /** RESTCONF root for the GET (default `/restconf`). */
+  restconfRoot?: string | undefined;
+  /** GET query parameters (`depth`, `content`, `with-defaults`, `fields`, …). */
+  query?: RestconfQueryParameters | undefined;
 }
 
 /**
@@ -108,48 +112,81 @@ export interface RestconfResourceOptions {
  * unmount or path change, and an explicit `refetch`. Data is plain JSON —
  * structured-cloneable for workers and devtools (§208/§210).
  */
+interface RawRead {
+  body: unknown;
+  status: number;
+  etag: string | undefined;
+  lastModified: string | undefined;
+}
+
 export function useRestconfResource(
   client: RestconfClient | undefined,
   path: readonly YangPathSegment[],
   options: RestconfResourceOptions = {},
 ): RestconfResourceState & { refetch: () => void } {
   const [nonce, setNonce] = useState(0);
-  const [state, setState] = useState<RestconfResourceState>({ status: "loading", data: undefined, error: undefined, httpStatus: undefined, etag: undefined, lastModified: undefined });
+  // The raw answer lives in state; `data` is derived from it with useMemo so a
+  // changed `select`/`resource` re-derives without refetching.
+  const [raw, setRaw] = useState<RawRead | undefined>(undefined);
+  const [failure, setFailure] = useState<{ message: string; httpStatus: number | undefined } | undefined>(undefined);
   const pathKey = JSON.stringify(path);
-  const sendKey = options.send ? JSON.stringify({ headers: options.send.headers }) : "";
+  // The whole send options ride the key: a changed timeout must re-fire the request.
+  const sendKey = JSON.stringify({ headers: options.send?.headers, timeoutMs: options.send?.timeoutMs });
+  // The query rides a serialized key too: a fresh literal with identical content must
+  // not rebuild the request (and re-fire the effect) on every render.
+  const queryKey = JSON.stringify(options.query ?? null);
+  const request = useMemo(
+    () => createRestconfGetRequest(
+      JSON.parse(pathKey),
+      options.restconfRoot,
+      queryKey === "null" ? undefined : JSON.parse(queryKey) as RestconfQueryParameters,
+    ),
+    [pathKey, options.restconfRoot, queryKey],
+  );
   useEffect(() => {
     if (!client) return;
     const controller = new AbortController();
-    // Keep previously loaded data visible while the next request is in flight.
-    setState(previous => ({ status: "loading", data: previous.data, error: undefined, httpStatus: undefined, etag: previous.etag, lastModified: previous.lastModified }));
-    client.send(createRestconfGetRequest(JSON.parse(pathKey)), {
-      ...options.send,
+    client.send(request, {
+      ...(options.send?.headers !== undefined ? { headers: options.send.headers } : {}),
+      ...(options.send?.timeoutMs !== undefined ? { timeoutMs: options.send.timeoutMs } : {}),
       signal: controller.signal,
     }).then(async response => {
       const body = await response.json();
       if (controller.signal.aborted) return;
-      const selected = options.select ? options.select(body) : (options.resource ? readRestconfData(body, options.resource.module, options.resource.name) : body);
-      setState({
-        status: "ready", data: selected, error: undefined, httpStatus: response.status,
+      setFailure(undefined);
+      setRaw({
+        body, status: response.status,
         etag: response.headers.get("etag") ?? undefined,
         lastModified: response.headers.get("last-modified") ?? undefined,
       });
     }).catch(error => {
       if (controller.signal.aborted || (error as Error)?.name === "AbortError") return;
-      setState({
-        status: "error", data: undefined,
-        error: error instanceof Error ? error.message : String(error),
+      setRaw(undefined);
+      setFailure({
+        message: error instanceof Error ? error.message : String(error),
         httpStatus: (error as { status?: number }).status,
-        etag: undefined, lastModified: undefined,
       });
     });
     return () => {
       controller.abort();
     };
+    // sendKey IS the semantic dependency for the send options (headers + timeout);
+    // select/resource are deliberately absent — they derive `data`, not the request.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [client, pathKey, sendKey, nonce]);
+  }, [client, request, sendKey, nonce]);
+  const { select, resource } = options;
+  const data = useMemo(() => {
+    if (raw === undefined) return undefined;
+    return select ? select(raw.body) : (resource ? readRestconfData(raw.body, resource.module, resource.name) : raw.body);
+  }, [raw, select, resource]);
   const refetch = useCallback(() => setNonce(value => value + 1), []);
-  return { ...state, refetch };
+  if (failure !== undefined) {
+    return { status: "error", data: undefined, error: failure.message, httpStatus: failure.httpStatus, etag: undefined, lastModified: undefined, refetch };
+  }
+  if (raw === undefined) {
+    return { status: "loading", data: undefined, error: undefined, httpStatus: undefined, etag: undefined, lastModified: undefined, refetch };
+  }
+  return { status: "ready", data, error: undefined, httpStatus: raw.status, etag: raw.etag, lastModified: raw.lastModified, refetch };
 }
 
 /** Re-export the schema context so a single React entry covers §208/§209. */

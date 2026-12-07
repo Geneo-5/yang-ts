@@ -59,6 +59,7 @@ function mount(element: ReactElement) {
   const root = createRoot(container);
   act(() => { root.render(element); });
   return {
+    rerender(next: ReactElement) { act(() => { root.render(next); }); },
     unmount() { act(() => { root.unmount(); }); },
   };
 }
@@ -278,6 +279,58 @@ describe("useRestconfResource (§208)", () => {
     const view = mount(createElement(probe.Probe));
     await flush();
     expect(probe.last()[0]).toMatchObject({ status: "ready", etag: undefined, lastModified: undefined });
+    view.unmount();
+  });
+
+  it("builds the GET with the given root and query (10.4.4a)", async () => {
+    const send = vi.fn().mockResolvedValue(fakeResponse(200, { "probe:enabled": true }));
+    const client = { send } as unknown as RestconfClient;
+    const probe = probeOf(() => useRestconfResource(client, [], { restconfRoot: "/api", query: { depth: 1, content: "config" } }));
+    const view = mount(createElement(probe.Probe));
+    await flush();
+    const request = send.mock.calls[0]![0];
+    expect(request.path).toContain("/api/data");
+    expect(request.path).toContain("depth=1");
+    expect(request.path).toContain("content=config");
+    view.unmount();
+  });
+
+  it("re-derives data when select or resource changes without refetching (10.4.4c)", async () => {
+    const body = { "probe:enabled": true, "probe:disabled": false };
+    const send = vi.fn().mockResolvedValue(fakeResponse(200, body));
+    const client = { send } as unknown as RestconfClient;
+    let selectA: ((b: unknown) => unknown) | undefined = (b: unknown) => `A:${JSON.stringify(b)}`;
+    let resource: { module: string; name: string } | undefined = { module: "probe", name: "enabled" };
+    const probe = probeOf(() => useRestconfResource(client, [], { select: selectA, resource }));
+    const view = mount(createElement(probe.Probe));
+    await flush();
+    expect(probe.last()[0]).toMatchObject({ status: "ready", data: `A:${JSON.stringify(body)}` });
+
+    // Change BOTH: a fresh select closure and a different resource — no refetch.
+    selectA = undefined;
+    resource = { module: "probe", name: "disabled" };
+    view.rerender(createElement(probe.Probe));
+    await flush();
+    expect(probe.last()[0]).toMatchObject({ status: "ready", data: false });
+    expect(send).toHaveBeenCalledTimes(1);
+    view.unmount();
+  });
+
+  it("re-fires the request when the send timeout changes (10.4.4c)", async () => {
+    const send = vi.fn().mockResolvedValue(fakeResponse(200, { "probe:enabled": true }));
+    const client = { send } as unknown as RestconfClient;
+    let timeoutMs = 100;
+    const probe = probeOf(() => useRestconfResource(client, [], { send: { timeoutMs } }));
+    const view = mount(createElement(probe.Probe));
+    await flush();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls[0]![1]!.timeoutMs).toBe(100);
+
+    timeoutMs = 5000;
+    view.rerender(createElement(probe.Probe));
+    await flush();
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send.mock.calls[1]![1]!.timeoutMs).toBe(5000);
     view.unmount();
   });
 
