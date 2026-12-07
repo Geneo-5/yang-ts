@@ -29,6 +29,9 @@
       ],
       "yang-browser-engine/react": [
         "../../dist/react/index.js"
+      ],
+      "yang-browser-engine/next": [
+        "../../dist/next/index.js"
       ]
     }
   },

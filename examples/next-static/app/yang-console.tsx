@@ -7,10 +7,8 @@ type Engine = typeof YangEngine;
 type Model = ReturnType<Engine["createFormModel"]>;
 type Client = ReturnType<Engine["createRestconfClient"]>;
 
-const initialRestconfUrl = process.env.NEXT_PUBLIC_RESTCONF_URL ?? "http://127.0.0.1:8081/restconf";
-
 export default function YangConsole() {
-  const [restconfUrl, setRestconfUrl] = useState(initialRestconfUrl);
+  const [restconfUrl, setRestconfUrl] = useState<string>();
   const [status, setStatus] = useState("Not connected");
   const [model, setModel] = useState<Model>();
   const [engine, setEngine] = useState<Engine>();
@@ -19,12 +17,31 @@ export default function YangConsole() {
   const [etag, setEtag] = useState<string>();
   const [message, setMessage] = useState("");
 
+  async function ensureRuntimeConfig(): Promise<string | undefined> {
+    if (restconfUrl) return restconfUrl;
+    try {
+      const { loadYangRuntimeConfig } = await import("yang-browser-engine/next");
+      const config = await loadYangRuntimeConfig();
+      const base = `${config.restconfOrigin}${config.restconfRoot}`;
+      setRestconfUrl(base);
+      return base;
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : String(error));
+      return undefined;
+    }
+  }
+
   async function connect() {
     setStatus("Discovering YANG Library…");
     setMessage("");
+    const resolvedBase = await ensureRuntimeConfig();
+    if (!resolvedBase) {
+      setStatus("Runtime config failed");
+      return;
+    }
     try {
       const api = await import("yang-browser-engine");
-      const rootUrl = new URL(restconfUrl);
+      const rootUrl = new URL(resolvedBase);
       const base = `${rootUrl.origin}${rootUrl.pathname.replace(/\/$/, "")}`;
       const libraryResponse = await fetch(`${base}/data/ietf-yang-library:yang-library`, {
         headers: { Accept: "application/yang-data+json" },
@@ -61,7 +78,7 @@ export default function YangConsole() {
   }
 
   async function save() {
-    if (!engine || !model || !client) return;
+    if (!engine || !model || !client || !restconfUrl) return;
     const fields = model.fields.filter(field => field.path.startsWith("/oven/"));
     const failures = fields.flatMap(field => {
       const result = engine.validateFormValue(field, values[field.path]);
@@ -97,7 +114,7 @@ export default function YangConsole() {
 
   const dataFields = model?.fields.filter(field => field.path.startsWith("/oven/")) ?? [];
   return <section className="console-card" aria-label="YANG console">
-    <label className="url-field">RESTCONF base URL<input value={restconfUrl} onChange={event => setRestconfUrl(event.target.value)} /></label>
+    <label className="url-field">RESTCONF base URL<input value={restconfUrl ?? ""} placeholder="Loaded from yang-config.json on connect" onChange={event => setRestconfUrl(event.target.value)} /></label>
     <button className="primary-button" onClick={() => void connect()} disabled={status.startsWith("Discovering")}>Connect and load schema</button>
     <p className="status" role="status">{status}</p>
     {dataFields.length > 0 && <section aria-labelledby="configuration-heading">

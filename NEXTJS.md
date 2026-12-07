@@ -18,9 +18,10 @@ npm run next-static:serve
 npm run next-static:build
 ```
 
-The export is written to `examples/next-static/out/`. The browser defaults to
-`http://127.0.0.1:8081/restconf`; set `NEXT_PUBLIC_RESTCONF_URL` at build time
-to point at another RESTCONF API. To build under a URL prefix, set
+The export is written to `examples/next-static/out/`. The browser reads
+`public/yang-config.json` on connect (origin and root, revalidated on every
+load); edit that file to point at another RESTCONF API — no rebuild needed. To
+build under a URL prefix, set
 `NEXT_PUBLIC_BASE_PATH` (for example `/yang-console`). The integration gates
 are `npm run next-static:e2e` and `npm run next-static:e2e:basepath`; both need
 the Playwright Chromium browser installed. `npm run next-static:check` checks

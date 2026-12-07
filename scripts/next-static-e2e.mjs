@@ -1,4 +1,4 @@
-import { createReadStream } from "node:fs";
+import { createReadStream, readFileSync } from "node:fs";
 import { access, stat } from "node:fs/promises";
 import { createServer } from "node:http";
 import path from "node:path";
@@ -7,6 +7,11 @@ import { chromium } from "playwright";
 import { createMockRestconfServer } from "../examples/next-static/mock-restconf.mjs";
 
 const root = fileURLToPath(new URL("../examples/next-static/out/", import.meta.url));
+// The page must talk to the origin written in the shipped runtime config — derive
+// the mock and every assertion from that file, not from a hardcoded address.
+const runtimeConfig = JSON.parse(readFileSync(new URL("../examples/next-static/public/yang-config.json", import.meta.url), "utf8"));
+const configOrigin = new URL(runtimeConfig.restconfOrigin);
+const configBase = `${runtimeConfig.restconfOrigin}${runtimeConfig.restconfRoot}`;
 const basePath = (process.env.NEXT_PUBLIC_BASE_PATH ?? "").replace(/\/$/, "");
 const contentTypes = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
@@ -19,7 +24,7 @@ let browser;
 
 try {
   await access(path.join(root, "index.html"));
-  await mock.listen(8081);
+  await mock.listen(Number(configOrigin.port));
   staticServer = createServer(async (request, response) => {
     try {
       let urlPath = decodeURIComponent(new URL(request.url ?? "/", "http://localhost").pathname);
@@ -67,13 +72,13 @@ try {
   await temperature.fill("300");
   await page.getByRole("button", { name: "Validate and save with PATCH" }).click();
   await page.getByRole("alert").filter({ hasText: "range" }).waitFor();
-  const unchanged = await (await fetch("http://127.0.0.1:8081/restconf/data/oven:oven", { headers: { Accept: "application/yang-data+json" } })).json();
+  const unchanged = await (await fetch(`${configBase}/data/oven:oven`, { headers: { Accept: "application/yang-data+json" } })).json();
   if (unchanged["oven:oven"]?.temperature !== 0) throw new Error("Invalid local value was sent to RESTCONF");
 
   await temperature.fill("215");
   await page.getByRole("button", { name: "Validate and save with PATCH" }).click();
   await page.getByRole("alert").filter({ hasText: "Configuration saved" }).waitFor();
-  const saved = await (await fetch("http://127.0.0.1:8081/restconf/data/oven:oven", { headers: { Accept: "application/yang-data+json" } })).json();
+  const saved = await (await fetch(`${configBase}/data/oven:oven`, { headers: { Accept: "application/yang-data+json" } })).json();
   if (saved["oven:oven"]?.temperature !== 215) throw new Error("PATCH did not update mock RESTCONF data");
 
   await page.getByRole("heading", { name: "RPC operations" }).waitFor();
