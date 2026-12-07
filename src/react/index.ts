@@ -10,6 +10,10 @@ export {
   type RestconfResourceState, type RestconfResourceOptions,
 } from "./hooks.js";
 export {
+  useRestconfOperation,
+  type RestconfOperationOptions, type RestconfOperationOutcome, type RestconfOperationState,
+} from "./operation.js";
+export {
   useOptimisticEdit, validateOptimisticValues,
   type OptimisticEditOptions, type OptimisticEditOutcome, type OptimisticEditState,
   type OptimisticLocalVerdict, type OptimisticProblem, type OptimisticServerFailure,

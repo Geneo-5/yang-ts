@@ -29,7 +29,7 @@ function directiveOf(text: string): string | undefined {
 describe("'use client' directive (10.4.1)", () => {
   it("carries the directive in every src/react module that imports react, plus the entry", () => {
     const importers = reactImportingModules();
-    expect(importers.sort()).toEqual(["hooks.ts", "optimistic.ts", "provider.ts"]);
+    expect(importers.sort()).toEqual(["hooks.ts", "operation.ts", "optimistic.ts", "provider.ts"]);
     const targets = ["index.ts", ...importers];
     for (const file of targets) {
       const text = readFileSync(`${REACT_DIR}/${file}`, "utf8");
@@ -39,7 +39,7 @@ describe("'use client' directive (10.4.1)", () => {
 
   it("ships the directive in the built entry and client modules (when dist exists)", () => {
     if (!existsSync(DIST_REACT_DIR)) return;   // dist is built by the gate, not by unit tests
-    for (const file of ["index.js", "hooks.js", "optimistic.js", "provider.js"]) {
+    for (const file of ["index.js", "hooks.js", "operation.js", "optimistic.js", "provider.js"]) {
       const full = `${DIST_REACT_DIR}/${file}`;
       expect(existsSync(full), `dist/react/${file} must exist — run npm run build`).toBe(true);
       expect(directiveOf(readFileSync(full, "utf8")), `dist/react/${file} must start with "use client"`).toBeDefined();

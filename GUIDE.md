@@ -446,6 +446,32 @@ omis — jamais deviné.
 Pour `validateOptimisticValues(fields, values)` (vérification locale seule),
 mêmes règles, sans envoi.
 
+## 6.3 Invocation d'opérations (`useRestconfOperation`, roadmap Stage 8.4)
+
+Un hook de mutation pour les RPCs et les actions (10.1.1) : une `invoke` par
+appel, un état loading/error/output et l'annulation. Les RPCs visent le
+sous-arbre `/operations` ; les actions visent leur ressource de données avec
+les clés de liste.
+
+```ts
+import { useRestconfOperation } from "yang-browser-engine/react";
+
+const op = useRestconfOperation(client, operation, { path, timeoutMs: 5000 });
+// operation vient de createFormModel(...).operations — kind "rpc" ou "action"
+const outcome = await op.invoke({ seconds: 5 });
+// outcome.kind : "done" | "cancelled" | "failed"
+// op.status : "idle" → "sending" → "done" | "error" (annulation → "idle")
+op.cancel(); // annule l'appel en vol
+```
+
+Les problèmes structurels (chemin parent erroné, input sur une opération sans
+input) **rejettent** — erreurs de programmeur, comme dans `useOptimisticEdit` ;
+l'état n'est pas touché. Les échecs d'envoi ressortent en données pures
+(`message`, `httpStatus`, `errorTag`, `errorMessages`) ; une annulation ressort
+en `cancelled` et ramène le hook à `idle`. Un signal hôte passé dans les options
+annule l'appel en vol ; `op.output` porte la sortie lue (`readRestconfRpcOutput`)
+du dernier appel abouti, vide pendant l'envoi.
+
 ## 7. Arbre accessible et contraintes XPath
 
 Les expressions `must`/`when` compilent et s'évaluent contre un **arbre
