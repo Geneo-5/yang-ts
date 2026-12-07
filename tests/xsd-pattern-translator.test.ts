@@ -215,6 +215,15 @@ describe("XSD pattern translator (Stage 7b P2)", () => {
     expect(compileXsdPattern("[\\Dabc")).toBeUndefined(); // unterminated class
   });
 
+  it("keeps block escapes pending (R5 dropped — fail-closed characterization)", () => {
+    // Demand check 2026-12-06: no fixture or host-loaded module uses a block
+    // escape, and JavaScript rejects block names — both forms stay pending,
+    // out of class and inside one, never approximated by a range.
+    for (const pattern of ["\\p{IsBasicLatin}", "\\P{IsBasicLatin}", "[\\p{IsBasicLatin}]", "[\\P{IsBasicLatin}]"]) {
+      expect(compileXsdPattern(pattern), `pattern ${JSON.stringify(pattern)} must stay pending`).toBeUndefined();
+    }
+  });
+
   it("keeps ReDoS-shaped patterns pending", () => {
     expect(compileXsdPattern("(a+)+")).toBeUndefined();
     expect(compileXsdPattern("(a*b*)*")).toBeUndefined();
