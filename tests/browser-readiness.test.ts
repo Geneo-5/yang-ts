@@ -25,6 +25,15 @@ const FORBIDDEN = [
   /\bos\.(homedir|platform)\(/,
 ];
 
+/**
+ * Build-time inlined constants (Roadmap 10.5.2(a)): `src/next` reads
+ * `process.env.NEXT_PUBLIC_*` behind a `typeof process` guard — Next.js
+ * replaces that exact expression with the literal at build time, so the
+ * shipped browser bundle carries no `process` at all. Only that one pattern,
+ * only in the `./next` sub-path, is exempt; every other Node reach stays forbidden.
+ */
+const INLINED_ENV_PATTERN = /\bprocess\.env\.NEXT_PUBLIC_[A-Z0-9_]+\b/;
+
 describe("browser readiness audit", () => {
   it("keeps every shipped source file free of Node built-ins and globals", () => {
     const sources = [
@@ -38,8 +47,12 @@ describe("browser readiness audit", () => {
     const offenders: string[] = [];
     for (const file of sources) {
       const text = readFileSync(file, "utf8");
+      const nextSubPath = /\/(src|dist)\/next\//.test(file);
+      // In the ./next sub-path, remove the build-time-inlined constants first:
+      // everything else — including any other process.env reach — stays forbidden.
+      const scannable = nextSubPath ? text.replace(INLINED_ENV_PATTERN, "/* inlined */") : text;
       for (const pattern of FORBIDDEN) {
-        if (pattern.test(text)) offenders.push(`${file}: ${pattern}`);
+        if (pattern.test(scannable)) offenders.push(`${file}: ${pattern}`);
       }
     }
     expect(offenders).toEqual([]);

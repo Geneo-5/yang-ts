@@ -3,3 +3,4 @@ export {
   withYangEngine,
   type YangNextConfig, type WithYangEngineOptions,
 } from "./config.js";
+export { yangAssetUrl } from "./asset-url.js";
