@@ -133,7 +133,9 @@ would need dynamic compilation stays `pending`/`indeterminate` by design, so a
 CSP without `unsafe-eval` is supportable. The directives that matter:
 
 - `connect-src`: every origin the engine talks to through the injected fetch —
-  the RESTCONF origin (and `EventSource` for notification streams), plus the
+  the RESTCONF origin (and `EventSource` for notification streams), the origin
+  of the subscription `uri` returned by `establish-subscription` (an absolute
+  URI that may differ from the RESTCONF origin — RFC 8650 §3.3), plus the
   origin serving the precompiled `yang-schema.json` when it differs from the
   page's.
 - `worker-src 'self'`: module workers are spawned from the exported bundle

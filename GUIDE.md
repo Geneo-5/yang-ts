@@ -350,7 +350,7 @@ Les hooks: `useYangSchema()` (état loading/ready/error), `useFormModel(options?
 (modèle de formulaire mémorisé du §5, `undefined` pendant le chargement),
 `useFieldValidation(field, value)` (verdict par champ), `useDataValidation(document)`
 (validation d'arbre complète), `useCandidates(document, path)` (candidats
-contextuels du §4), `useYangRestconfSchema(options)` (pipeline RESTCONF complet du §9 en un appel, §6.5) et `useRestconfResource(client, path, { resource })` (GET
+contextuels du §4), `useYangRestconfSchema(options)` (pipeline RESTCONF complet du §9 en un appel, §6.5), `useRestconfSubscription(options)` (souscription dynamique du §9, §6.6) et `useRestconfResource(client, path, { resource })` (GET
 RFC 8040 avec donnees brutes JSON, état loading/ready/error, `refetch()`,
 abandon à démontage) ; l'état `ready` expose aussi `etag` et `lastModified`
 de la lecture — les validateurs conditionnels du §6.2 peuvent s'en servir
@@ -536,6 +536,28 @@ déclenchent rien tout seuls — c'est à l'hôte de refuser ou d'avertir. Un si
 hôte passé dans les options arrête le run coopérativement ; le hook reste alors
 dans son état courant. Pour nourrir `YangProvider`, passez `schema` dès que le
 hook est `ready` : le provider n'a plus qu'à exposer un schéma déjà compilé.
+
+## 6.6 Souscription dynamique (`useRestconfSubscription`, roadmap Stage 8.4)
+
+Un hook pour la ressource de souscription dynamique (§9, `createRestconfSubscription`) : un cycle de vie sûr sous les double effets de StrictMode, les quatre états de vie, un tampon borné des notifications brutes et des notifications d'état RFC 8639 §2.7, les échecs d'établissement ressortis en texte et la fermeture par signal hôte. La souscription précédente est morte dès que la session est perdue : `subscriptionId` et `uri` se vident à chaque réétablissement et reviennent à la prochaine ouverture.
+
+```ts
+import { useRestconfSubscription } from "yang-browser-engine/react";
+
+const subscription = useRestconfSubscription({
+  client,
+  stream: "NETCONF",
+  bufferSize: 20, // défaut 50 — concerné d'affichage, ne rouvre jamais la souscription
+});
+// subscription.state : "connecting" | "open" | "reconnecting" | "closed"
+// subscription.notifications : les N dernières trames brutes, du plus ancien au plus récent
+// subscription.stateChanges : les N dernières notifications d'état — type, eventTime, data
+// subscription.error : texte d'échec d'établissement ou de GET, effacé à la prochaine ouverture
+// subscription.subscriptionId / subscription.uri : identité courante, vide pendant une session perdue
+subscription.close(); // annule le GET + delete-subscription ; idempotent
+```
+
+La souscription est créée une fois par ensemble d'options sémantiques (`client`, `stream`, dates, encodage, racine, credentials, facteur `fetchImpl`, signal hôte ; `filter`, `reconnect` et les en-têtes statiques voyagent sous une clé sérialisée pour qu'un littéral frais n'ouvre pas une nouvelle souscription à chaque rendu ; les en-têtes fournisseurs voyagent par identité) et fermée au démontage ou au changement d'options. Un signal hôte passé dans les options déclenche la même fermeture complète ; les trames reçues après fermeture sont ignorées. Les notifications d'état (`subscription-started`, `-modified`, …) ressortent dans `stateChanges` et ne passent jamais par `notifications`. Le facteur `client` est une identité : gardez-le stable (module ou `useMemo`), comme la fabrique `compile` de `YangProvider`.
 
 ## 7. Arbre accessible et contraintes XPath
 

@@ -18,6 +18,10 @@ export {
   type YangRestconfSchemaState, type UseYangRestconfSchemaOptions,
 } from "./yang-schema.js";
 export {
+  useRestconfSubscription,
+  type UseRestconfSubscriptionOptions, type RestconfSubscriptionHookState,
+} from "./subscription.js";
+export {
   useRestconfOperation,
   type RestconfOperationOptions, type RestconfOperationOutcome, type RestconfOperationState,
 } from "./operation.js";
