@@ -1,3 +1,5 @@
+"use client";
+
 /** §208 — React context exposing the engine's compiled schema as plain, serializable state. */
 import {
   createContext, createElement, useContext, useEffect, useState,

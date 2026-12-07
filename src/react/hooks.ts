@@ -1,3 +1,5 @@
+"use client";
+
 /** §208 — headless hooks over the form model, validation and RESTCONF resources. */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { CompiledYangSchema } from "../yang/compiler.js";

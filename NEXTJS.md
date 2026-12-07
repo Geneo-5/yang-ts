@@ -106,10 +106,14 @@ package (compiled to ES2022) needs no transpilation.
 
 - **App Router**: no Server Component may call the engine's browser-dependent
   entries (`DOMParser`, `createFormModel` on a live document, worker glue).
-  Components that compile, validate or render forms are client components:
-  mark them `"use client"` and let `YangProvider` initialize the engine in an
-  effect — the first prerendered render shows the provider's `loading` state,
-  so hydration cannot mismatch (guaranteed by `tests/react-hooks.test.ts`).
+  The `yang-browser-engine/react` entry carries the `"use client"` directive
+  itself (every module that imports `react` does too — `tests/react-client-directive.test.ts`
+  pins it over the build output), so a Server Component that imports the entry
+  gets a clear client boundary instead of a hooks error; engine-consuming
+  components still mark themselves `"use client"` and let `YangProvider`
+  initialize the engine in an effect — the first prerendered render shows the
+  provider's `loading` state, so hydration cannot mismatch (guaranteed by
+  `tests/react-hooks.test.ts`).
   Optionally wrap the page in `next/dynamic(..., { ssr: false })` to skip the
   prerendered placeholder entirely.
 - **Pages Router**: same rule — `dynamic import(() => import('…'), { ssr:

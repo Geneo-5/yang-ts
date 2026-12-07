@@ -1,3 +1,5 @@
+"use client";
+
 /**
  * §211 — optimistic edit flow as plain functions + one hook:
  *
