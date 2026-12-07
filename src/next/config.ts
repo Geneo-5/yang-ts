@@ -21,6 +21,7 @@ export interface YangNextConfig {
   basePath?: string | undefined;
   assetPrefix?: string | undefined;
   images?: { [key: string]: unknown; unoptimized?: boolean | undefined };
+  env?: { [key: string]: unknown } | undefined;
 }
 
 export interface WithYangEngineOptions {
@@ -55,6 +56,11 @@ export function withYangEngine(
   if (options.basePath !== undefined) {
     if (config.basePath === undefined) config.basePath = options.basePath;
     if (config.assetPrefix === undefined) config.assetPrefix = options.basePath;
+    // One source feeds basePath, assetPrefix and the inlined constant the
+    // browser reads (yangAssetUrl) — an explicit caller entry is never overridden.
+    const env: { [key: string]: unknown } = { ...config.env };
+    if (env.NEXT_PUBLIC_BASE_PATH === undefined) env.NEXT_PUBLIC_BASE_PATH = options.basePath;
+    config.env = env;
   }
   return config;
 }

@@ -41,6 +41,29 @@ describe("withYangEngine (roadmap Stage 8.5)", () => {
     expect(passthrough.assetPrefix).toBe("https://cdn.example.com/site");
   });
 
+  it("sets env.NEXT_PUBLIC_BASE_PATH from the basePath option without overriding an explicit entry", () => {
+    const set = withYangEngine(undefined, { basePath: "/yang-console" });
+    expect((set.env as Record<string, string>).NEXT_PUBLIC_BASE_PATH).toBe("/yang-console");
+
+    const kept = withYangEngine(
+      { env: { NEXT_PUBLIC_BASE_PATH: "/explicit", OTHER: "x" } },
+      { basePath: "/ignored" },
+    );
+    expect((kept.env as Record<string, string>).NEXT_PUBLIC_BASE_PATH).toBe("/explicit");
+    expect((kept.env as Record<string, string>).OTHER).toBe("x");
+
+    const added = withYangEngine({ env: { OTHER: "x" } }, { basePath: "/added" });
+    expect((added.env as Record<string, string>).NEXT_PUBLIC_BASE_PATH).toBe("/added");
+    expect((added.env as Record<string, string>).OTHER).toBe("x");
+
+    const original: YangNextConfig = { env: { OTHER: "x" } };
+    const snapshot = JSON.stringify(original);
+    withYangEngine(original, { basePath: "/ignored" });
+    expect(JSON.stringify(original)).toBe(snapshot);
+
+    expect(withYangEngine(undefined).env).toBeUndefined();
+  });
+
   it("works with no arguments", () => {
     expect(withYangEngine().output).toBe("export");
     expect(withYangEngine().images).toEqual({ unoptimized: true });
