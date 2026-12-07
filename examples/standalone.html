@@ -9285,7 +9285,8 @@ var YangEngine = (() => {
       async loadSubmodule(name2, revision) {
         const entry = await find("submodule", name2, revision);
         return entry ? sourceText(entry) : void 0;
-      }
+      },
+      inventory
     };
   }
 

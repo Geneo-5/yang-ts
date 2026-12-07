@@ -315,8 +315,12 @@ async function detectLibraryFlavour(
  * RESTCONF resource and fetches YANG schema sources from each entry's
  * `location` URL or a supplied template. It is a pure adapter: it hands
  * document text to `resolveModuleSet` and never touches the compiler core.
+ * The returned object also exposes `inventory()` — the same cached promise
+ * `loadModule` uses — so hosts that need features, deviations or revision
+ * mismatches (10.2.1, 10.2.2) share one request instead of fetching the
+ * library a second time.
  */
-export function createRestconfModuleLoader(options: RestconfLoaderOptions): YangModuleLoader {
+export function createRestconfModuleLoader(options: RestconfLoaderOptions): YangModuleLoader & { inventory: () => Promise<YangLibraryInventory> } {
   const fetchImpl = options.fetchImpl ?? globalThis.fetch?.bind(globalThis);
   if (!fetchImpl) throw new Error("No fetch implementation available: pass fetchImpl in RestconfLoaderOptions");
 
@@ -420,5 +424,6 @@ export function createRestconfModuleLoader(options: RestconfLoaderOptions): Yang
       const entry = await find("submodule", name, revision);
       return entry ? sourceText(entry) : undefined;
     },
+    inventory,
   };
 }

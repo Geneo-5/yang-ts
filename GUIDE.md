@@ -350,7 +350,7 @@ Les hooks: `useYangSchema()` (état loading/ready/error), `useFormModel(options?
 (modèle de formulaire mémorisé du §5, `undefined` pendant le chargement),
 `useFieldValidation(field, value)` (verdict par champ), `useDataValidation(document)`
 (validation d'arbre complète), `useCandidates(document, path)` (candidats
-contextuels du §4) et `useRestconfResource(client, path, { resource })` (GET
+contextuels du §4), `useYangRestconfSchema(options)` (pipeline RESTCONF complet du §9 en un appel, §6.5) et `useRestconfResource(client, path, { resource })` (GET
 RFC 8040 avec donnees brutes JSON, état loading/ready/error, `refetch()`,
 abandon à démontage) ; l'état `ready` expose aussi `etag` et `lastModified`
 de la lecture — les validateurs conditionnels du §6.2 peuvent s'en servir
@@ -498,6 +498,44 @@ rendu) et fermé au démontage ou au changement d'options. Un signal hôte pass�
 dans les options ferme le flux ; les messages reçus après fermeture sont
 ignorés. Les échecs de découverte ressortent dans `error` en texte — le hook ne
 rejette jamais.
+
+## 6.5 Schéma RESTCONF complet (`useYangRestconfSchema`, roadmap Stage 8.4)
+
+Un hook qui encapsule le pipeline §9 en un seul appel : découverte de la racine
+(10.2.2), détection du format de librairie (10.2.3), chargeur, features et
+déviations (10.2.1), compilation et `findSchemaLibraryMismatches`. Le tout se
+joue dans un effet ; les ensembles d'options sémantiques voyagent sous des clés
+sérialisées, donc un littéral frais ne relance pas la compilation à chaque
+rendu — fini de garder stable la fabrique `compile` de `YangProvider`. Les
+facteurs hôtes (`fetchImpl`, `parseXml`, `schemaSource`, `schemaUrlTemplate`)
+sont des identités : gardez-les stables (module ou `useCallback`), comme la
+fabrique `compile`.
+
+```ts
+import { useYangRestconfSchema } from "yang-browser-engine/react";
+
+const yang = useYangRestconfSchema({
+  baseUrl: "https://host",
+  rootSource: rootYangText, // le module racine, possédé par l'hôte
+});
+// yang.status : "loading" | "ready" | "error"
+// ready : yang.schema : CompiledYangSchema, yang.inventory, yang.mismatches, yang.diagnostics
+```
+
+`libraryResource` vaut `"auto"` par défaut (détection via
+`yang-library-version`, repli `modules-state` sur 404) ; passez une ressource
+explicite pour court-circuiter la détection. `restconfRoot` épingle la racine
+et saute la découverte. Les features de l'inventaire pilotent la compilation
+(`enabledFeatures` dérivé, entrées `import` exclues) ; les modules de déviation
+sont chargés comme racines — un module de déviation introuvable fait échouer le
+hook plutôt que de compiler un schéma silencieusement incomplet. Les
+diagnostics de résolution voyagent dans `diagnostics` (à inspecter — le hook ne
+refuse pas la compilation) ; les diagnostics de compilation restent sur
+`schema.diagnostics`. Les écarts de révision voyagent dans `mismatches` ; ils ne
+déclenchent rien tout seuls — c'est à l'hôte de refuser ou d'avertir. Un signal
+hôte passé dans les options arrête le run coopérativement ; le hook reste alors
+dans son état courant. Pour nourrir `YangProvider`, passez `schema` dès que le
+hook est `ready` : le provider n'a plus qu'à exposer un schéma déjà compilé.
 
 ## 7. Arbre accessible et contraintes XPath
 
@@ -658,9 +696,12 @@ const loader = createRestconfModuleLoader({
 ```
 
 Le chargeur enregistre les entrées de librairie au premier accès (une seule
-requête `modules-state`) puis charge chaque module via son `location`. Les
-option `fetchImpl` et `signal` permettent l'injection de test et
-l'annulation coopérative. `baseUrl` est l'**origine** du serveur partout : la
+requête `modules-state`) puis charge chaque module via son `location`. La méthode
+`inventory()` exposée par le chargeur répond à la même promesse mise en cache —
+un seul aller-retour sert à la fois le chargement et les features, déviations ou
+écarts de révision (10.2.1, 10.2.2), au lieu d'une seconde requête. Les option
+`fetchImpl` et `signal` permettent l'injection de test et l'annulation
+coopérative. `baseUrl` est l'**origine** du serveur partout : la
 racine RESTCONF vit dans `restconfRoot` (défaut `/restconf`) pour le chargeur
 et le flux de notifications, tandis que le client n'a pas d'option de racine —
 les chemins produits par les constructeurs la portent déjà. Un `baseUrl` qui

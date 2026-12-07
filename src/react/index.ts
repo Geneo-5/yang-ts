@@ -14,6 +14,10 @@ export {
   type UseRestconfNotificationsOptions, type RestconfNotificationsState,
 } from "./notifications.js";
 export {
+  useYangRestconfSchema,
+  type YangRestconfSchemaState, type UseYangRestconfSchemaOptions,
+} from "./yang-schema.js";
+export {
   useRestconfOperation,
   type RestconfOperationOptions, type RestconfOperationOutcome, type RestconfOperationState,
 } from "./operation.js";
