@@ -16,21 +16,15 @@ import { createRestconfGetRequest, readRestconfData } from "../restconf/paths.js
 import type { RestconfClient, RestconfSendOptions } from "../restconf/client.js";
 import { useYangSchema } from "./provider.js";
 
-/** A stable options signature so a memoized model does not rebuild every render. */
-function modelOptionsSignature(options: FormModelOptions): string {
-  return options.module ?? "";
-}
-
 /** Form metadata of the current schema; `undefined` while loading/errored. */
 export function useFormModel(options: FormModelOptions = {}): FormModel | undefined {
   const state = useYangSchema();
-  // The options object may be a fresh literal per render; signature keeps the
-  // memo honest for its scalar parts (module, features identity is stable).
-  const signature = modelOptionsSignature(options);
+  const { module, modules } = options;
   return useMemo(
-    () => state.status === "ready" ? createFormModel(state.schema, options) : undefined,
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [state, signature],
+    () => state.status === "ready"
+      ? createFormModel(state.schema, { ...(module !== undefined ? { module } : {}), ...(modules ? { modules } : {}) })
+      : undefined,
+    [state, module, modules],
   );
 }
 
@@ -52,10 +46,17 @@ export function useDataValidation(
   options: InstanceValidationOptions = {},
 ): InstanceValidationResult | undefined {
   const state = useYangSchema();
+  const { includeState, mounts, signal, deadlineMs } = options;
   return useMemo(
-    () => state.status === "ready" && instance ? validateDataTree(state.schema, instance, options) : undefined,
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [state, instance],
+    () => state.status === "ready" && instance
+      ? validateDataTree(state.schema, instance, {
+          ...(includeState !== undefined ? { includeState } : {}),
+          ...(mounts ? { mounts } : {}),
+          ...(signal ? { signal } : {}),
+          ...(deadlineMs !== undefined ? { deadlineMs } : {}),
+        })
+      : undefined,
+    [state, instance, includeState, mounts, signal, deadlineMs],
   );
 }
 
@@ -66,12 +67,16 @@ export function useCandidates(
   options: CandidateOptions = {},
 ): CandidateResult | undefined {
   const state = useYangSchema();
+  const { bitsSelection, signal, deadlineMs } = options;
   return useMemo(
     () => state.status === "ready" && instance && path !== undefined
-      ? evaluateCandidates(state.schema, instance, path, options)
+      ? evaluateCandidates(state.schema, instance, path, {
+          ...(bitsSelection ? { bitsSelection } : {}),
+          ...(signal ? { signal } : {}),
+          ...(deadlineMs !== undefined ? { deadlineMs } : {}),
+        })
       : undefined,
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [state, instance, path],
+    [state, instance, path, bitsSelection, signal, deadlineMs],
   );
 }
 

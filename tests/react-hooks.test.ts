@@ -8,7 +8,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { createElement, StrictMode, type ReactElement } from "react";
+import { createElement, StrictMode, useState, type ReactElement } from "react";
 import { parseXml } from "./dom.js";
 import { compileYangModules, parseYang, resolveModuleSet } from "../src/index.js";
 import {
@@ -17,7 +17,9 @@ import {
 } from "../src/react/index.js";
 import type { CompiledYangSchema } from "../src/yang/compiler.js";
 import type { RestconfClient } from "../src/restconf/client.js";
-import type { FormValidationResult } from "../src/forms/form-model.js";
+import type { FormValidationResult, FormModelOptions } from "../src/forms/form-model.js";
+import type { InstanceValidationOptions } from "../src/validation/validate-instance.js";
+import type { CandidateOptions } from "../src/validation/candidates.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -151,6 +153,69 @@ describe("form hooks (§208)", () => {
     expect(candidates.path).toBe("/level");
     expect(candidates.candidates.map(candidate => candidate.value).sort()).toEqual(["high", "low"]);
     realView.unmount();
+  });
+});
+
+describe("option changes recompute (10.4.2)", () => {
+  /** Force a re-render of the probe by bumping a tick above the provider. */
+  function mutableParent(schema: CompiledYangSchema, renderProbe: () => ReactElement) {
+    let bump!: (next: number) => void;
+    const Parent = (): ReactElement => {
+      const [tick, setTick] = useState(0);
+      bump = setTick;
+      void tick;
+      return createElement(YangProvider, { schema }, renderProbe());
+    };
+    return { Parent, bump: (next: number) => bump(next) };
+  }
+
+  it("useDataValidation recomputes when deadlineMs changes", async () => {
+    const schema = await compileProbe();
+    const instance = parseXml(`<source-level xmlns="urn:probe"><enabled>true</enabled><level>low</level></source-level>`);
+    let options: InstanceValidationOptions = {};
+    const states: { status: string }[] = [];
+    const { Parent, bump } = mutableParent(schema, () => createElement(() => { states.push(useDataValidation(instance, options)!); return createElement("div"); }));
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    act(() => { root.render(createElement(Parent)); });
+    expect(states[states.length - 1]!.status).toBe("valid");
+    options = { deadlineMs: 0 };
+    act(() => { bump(1); });
+    expect(states[states.length - 1]!.status).toBe("indeterminate");
+    act(() => { root.unmount(); });
+  });
+
+  it("useCandidates recomputes when deadlineMs changes", async () => {
+    const schema = await compileProbe();
+    const instance = parseXml(`<source-level xmlns="urn:probe"><enabled>true</enabled><level>low</level></source-level>`);
+    let options: CandidateOptions = {};
+    const states: { candidates: { status: string }[] }[] = [];
+    const { Parent, bump } = mutableParent(schema, () => createElement(() => { states.push(useCandidates(instance, "/level", options)!); return createElement("div"); }));
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    act(() => { root.render(createElement(Parent)); });
+    const first = states[states.length - 1]!;
+    expect(first.candidates.every(candidate => candidate.status !== "indeterminate")).toBe(true);
+    options = { deadlineMs: 0 };
+    act(() => { bump(1); });
+    const second = states[states.length - 1]!;
+    expect(second.candidates.every(candidate => candidate.status === "indeterminate")).toBe(true);
+    act(() => { root.unmount(); });
+  });
+
+  it("useFormModel recomputes when the module filter changes", async () => {
+    let options: FormModelOptions = {};
+    const states: { fields: { path: string }[] }[] = [];
+    const schema = await compileProbe();
+    const { Parent, bump } = mutableParent(schema, () => createElement(() => { states.push(useFormModel(options)!); return createElement("div"); }));
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    act(() => { root.render(createElement(Parent)); });
+    expect(states[states.length - 1]!.fields.map(field => field.path).sort()).toEqual(["/enabled", "/level", "/retry", "/speed"]);
+    options = { module: "nope" };
+    act(() => { bump(1); });
+    expect(states[states.length - 1]!.fields).toEqual([]);
+    act(() => { root.unmount(); });
   });
 });
 
