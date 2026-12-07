@@ -96,9 +96,9 @@ package (compiled to ES2022) needs no transpilation.
   (see App Router below).
 - Routes that need runtime data — a data-node path, a list key — cannot be
   dynamic path segments: dynamic routes would need `generateStaticParams` for
-  values known only at runtime. Use query parameters or the hash instead
-  (`next/useSearchParams`, or `window.location.hash` for fully static hosts).
-  E.g. `/interfaces/edit?path=/ietf-interfaces:interfaces/interface=eth0`.
+  values known only at runtime. Use query parameters or the hash instead —
+  `useYangLocation()` carries the state without `useSearchParams` or a
+  `<Suspense>` boundary (see §3). E.g. `/interfaces/edit?yang-path=ietf-interfaces:interfaces/interface=eth0`.
 - `NEXT_PUBLIC_*` values are inlined into the public bundle: no secrets, no
   tokens, no RESTCONF credentials in them — the RESTCONF client keeps tokens
   in memory (`GUIDE.md` §9) and never reads env vars itself.
@@ -117,10 +117,24 @@ package (compiled to ES2022) needs no transpilation.
 ## 3. Routing guidance
 
 - **Data-node paths and list keys live in search parameters or the hash**, not
-  in path segments (see above). Read them in a client component, e.g.
-  `useSearchParams().get("path")`, and keep `useSearchParams` calls inside a
-  `<Suspense>` boundary — otherwise the whole page falls back to client-side
-  prerendering.
+  in path segments (see above). `useYangLocation()` (`yang-browser-engine/react`)
+  carries the selected data-resource path through `window.location` and
+  `popstate`/`hashchange` — no `useSearchParams`, no `<Suspense>` boundary, no
+  router, any `basePath`. Next.js's API reference is explicit about why that
+  matters: "If a route is prerendered, calling useSearchParams will cause the
+  Client Component tree up to the closest Suspense boundary to be client-side
+  rendered" and "We recommend wrapping the Client Component that uses
+  useSearchParams in a `<Suspense/>` boundary." Two modes, host-selectable via
+  `{ mode }` (default `"hash"`):
+  - **`hash`** — the whole fragment IS the state (no key); in-page anchors are
+    ceded to the path state — do not mix both in one page. The fragment
+    survives redirects by MUST (RFC 7231 §7.1.2) and never reaches a server
+    (RFC 7230 §5.3.1).
+  - **`search`** — the state travels under the namespaced `yang-path` key;
+    unrelated query state is preserved and cannot collide.
+  The state is the remainder after `<root>/data/` (module-qualified first
+  segment, percent-encoded keys — the 10.1.4 round-trip contract); the origin
+  and root live in `public/yang-config.json`, never in the URL state.
 - `trailingSlash: true` produces `out/page/index.html` files that static
   hosts (devices, gateways, Caddy) serve without extra rewrite rules;
   `trailingSlash: false` produces `page.html` and needs the host to try
