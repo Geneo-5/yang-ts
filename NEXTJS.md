@@ -30,6 +30,29 @@ the server-free export and the dynamic engine chunk's 256 KiB raw-size budget.
 Verify Next.js-specific behavior against the official documentation of the
 version in use; the example pins Next.js as a development dependency.
 
+## Build-time versus runtime
+
+A static export freezes some values into the exported files and leaves others
+free to change per deployment:
+
+- **Build-time** — baked into the export, unchangeable without a rebuild:
+  `basePath`/`assetPrefix` (Next.js inlines them and its documentation says the
+  value cannot change without a rebuild), the `NEXT_PUBLIC_BASE_PATH` constant
+  that `yangAssetUrl` reads, and the CSP `<meta>` directives (when the init
+  command of ROADMAP 10.5.7 generates them — a static export has no response
+  headers, so the meta is the only carrier, and it bounds the origins the
+  engine may talk to; see §5).
+- **Runtime** — read from `public/yang-config.json` on every connect through
+  `loadYangRuntimeConfig()` (RESTCONF origin, root, optional schema URL),
+  revalidated with `cache: 'no-cache'` so a redeployed file takes effect
+  without a rebuild. The config selects among origins; the CSP bounds them —
+  the engine cannot read the CSP, so an origin the CSP forbids surfaces as a
+  network failure of the client, not as a config error.
+
+The rule: changing `basePath`, the CSP meta or any other build-time value
+means a rebuild and a redeploy; changing `yang-config.json` means a redeploy of
+the static files only — the page picks it up on the next connect.
+
 ## 1. Configuration: `withYangEngine`
 
 ```js
@@ -99,9 +122,10 @@ package (compiled to ES2022) needs no transpilation.
   `trailingSlash: false` produces `page.html` and needs the host to try
   extensions. Pick `true` for static hosting appliances.
 - `basePath`/`assetPrefix` must match the deployment path (see §1); the
-  precompiled-schema URL and the RESTCONF base URL are your own settings and
-  should be passed as runtime configuration (a `NEXT_PUBLIC_` constant is fine
-  for a URL, never for credentials).
+  RESTCONF base URL and the precompiled-schema URL are runtime configuration —
+  they live in `public/yang-config.json` (origin, root, `schemaUrl`), never in
+  a `NEXT_PUBLIC_` constant (a `NEXT_PUBLIC_` constant is fine for a URL, never
+  for credentials).
 
 ## 4. Where the engine runs (App Router and Pages Router)
 
