@@ -19,6 +19,7 @@ import type { RestconfClient, RestconfSendOptions } from "../restconf/client.js"
 import { createRestconfAddRequest, createRestconfDeleteRequest, createRestconfSetRequest, createRestconfUpdateRequest, parseLocationHeader, type RestconfDataRequest, type RestconfResourceData, type YangPathSegment } from "../restconf/paths.js";
 import type { CompiledYangSchema } from "../yang/compiler.js";
 import { validateFormValue, type FormField, type FormModel } from "../forms/form-model.js";
+import { restconfErrorToFieldPath, type RestconfErrorFieldTarget } from "../forms/error-path.js";
 import { formValuesToRestconfBody, type FormValues } from "../forms/restconf-body.js";
 
 /** One problem, projected to plain data (code + message + why it stays pending). */
@@ -103,6 +104,8 @@ export interface OptimisticServerFailure {
   errorTag: string | undefined;
   errorPath: string | undefined;
   errorMessages: readonly string[];
+  /** 10.1.5 resolution of the server's error-path against the model — omitted when it cannot be resolved, never guessed. */
+  fieldErrors?: RestconfErrorFieldTarget | undefined;
 }
 
 export interface OptimisticEditOptions {
@@ -258,14 +261,17 @@ export function useOptimisticEdit(options: OptimisticEditOptions) {
         setState({ status: "idle", outcome });
         return outcome;
       }
+      const errorPath = (error as RestconfRequestError).errorPath;
+      const fieldErrors = errorPath !== undefined ? restconfErrorToFieldPath(optionsRef.current.model, errorPath) : undefined;
       const server: OptimisticServerFailure = {
         message: error instanceof Error ? error.message : String(error),
         name: (error as { name?: string }).name ?? "Error",
         httpStatus: (error as { status?: number }).status,
         errorType: (error as RestconfRequestError).errorType,
         errorTag: (error as RestconfRequestError).errorTag,
-        errorPath: (error as RestconfRequestError).errorPath,
+        errorPath,
         errorMessages: (error as RestconfRequestError).errorMessages ?? [],
+        ...(fieldErrors !== undefined ? { fieldErrors } : {}),
       };
       const outcome: OptimisticEditOutcome = { kind: "failed", verdict, server };
       setState({ status: "failed", outcome });

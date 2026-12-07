@@ -402,6 +402,74 @@ describe("useOptimisticEdit (§211)", () => {
     });
   });
 
+  describe("field errors in the failed outcome (10.4.3.4)", () => {
+    it("resolves the server error-path to the targeted field", async () => {
+      const failure = new RestconfRequestError(422, "PATCH rejected", {
+        errorType: "application", errorTag: "invalid-value",
+        errorPath: "/conf:relay/c:level", errorMessages: ["too hot"],
+      });
+      const send = vi.fn().mockRejectedValue(failure);
+      const client = { send } as unknown as RestconfClient;
+      const model = await compileModel();
+      const view = mountHook(model, { client, ...base });
+      await act(async () => {
+        const outcome = await view.last().submit({ "/relay/level": "3" });
+        expect(outcome.kind).toBe("failed");
+        const server = (outcome as { server: { fieldErrors?: { fieldPath: string; listEntries: readonly unknown[] } } }).server;
+        expect(server.fieldErrors).toEqual({ fieldPath: "/relay/level", listEntries: [] });
+      });
+      view.unmount();
+    });
+
+    it("carries the typed 412 next to the resolved field", async () => {
+      const failure = new RestconfRequestError(412, "stale edit", {
+        errorTag: "precondition-failed", errorPath: "/conf:relay/c:level",
+      });
+      const send = vi.fn().mockRejectedValue(failure);
+      const client = { send } as unknown as RestconfClient;
+      const model = await compileModel();
+      const view = mountHook(model, { client, ...base });
+      await act(async () => {
+        const outcome = await view.last().submit({ "/relay/level": "3" });
+        expect(outcome.kind).toBe("failed");
+        const server = (outcome as { server: { httpStatus: number; errorTag?: string; fieldErrors?: { fieldPath: string } } }).server;
+        expect(server.httpStatus).toBe(412);
+        expect(server.errorTag).toBe("precondition-failed");
+        expect(server.fieldErrors?.fieldPath).toBe("/relay/level");
+      });
+      view.unmount();
+    });
+
+    it("omits fieldErrors when the error-path cannot be resolved — never guesses", async () => {
+      const failure = new RestconfRequestError(422, "rejected", {
+        errorTag: "invalid-value", errorPath: "/conf:elsewhere/c:nope",
+      });
+      const send = vi.fn().mockRejectedValue(failure);
+      const client = { send } as unknown as RestconfClient;
+      const model = await compileModel();
+      const view = mountHook(model, { client, ...base });
+      await act(async () => {
+        const outcome = await view.last().submit({ "/relay/level": "3" });
+        expect(outcome.kind).toBe("failed");
+        expect((outcome as { server: { fieldErrors?: unknown } }).server.fieldErrors).toBeUndefined();
+      });
+      view.unmount();
+    });
+
+    it("omits fieldErrors for transport failures (no error-path to resolve)", async () => {
+      const send = vi.fn().mockRejectedValue(new TypeError("fetch failed"));
+      const client = { send } as unknown as RestconfClient;
+      const model = await compileModel();
+      const view = mountHook(model, { client, ...base });
+      await act(async () => {
+        const outcome = await view.last().submit({ "/relay/level": "3" });
+        expect(outcome.kind).toBe("failed");
+        expect((outcome as { server: { fieldErrors?: unknown } }).server.fieldErrors).toBeUndefined();
+      });
+      view.unmount();
+    });
+  });
+
   it("blocks an empty body loudly instead of sending nothing", async () => {
     const send = vi.fn();
     const client = { send } as unknown as RestconfClient;

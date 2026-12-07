@@ -423,9 +423,13 @@ explicitement via `onIndeterminate: "block"`. Le corps vient du contrat du §5
 (`formValuesToRestconfBody`, y compris pour un leaf/leaf-list racine qui EST la
 ressource), PATCH par défaut / PUT à la demande avec `If-Match` par soumission ;
 les erreurs RFC 8040 §7 du serveur reviennent dans `outcome.server`
-(`errorTag`, `errorPath`, `errorMessages`, `httpStatus`), l'`ETag` de réponse
-dans `outcome.etag`, et un corps vide (aucune modification sous la sémantique
-de fusion) bloque explicitement au lieu d'un envoi silencieux.
+(`errorTag`, `errorPath`, `errorMessages`, `httpStatus`) — y compris le 412
+typé d'une édition périmée — avec `outcome.server.fieldErrors` résolvant le
+`error-path` du serveur vers le champ du modèle (et les entrées de liste
+traversées) ; l'`ETag` de réponse dans `outcome.etag`, et un corps vide (aucune
+modification sous la sémantique de fusion) bloque explicitement au lieu d'un
+envoi silencieux. Quand le `error-path` ne se résout pas, `fieldErrors` est
+omis — jamais deviné.
 
 Pour `validateOptimisticValues(fields, values)` (vérification locale seule),
 mêmes règles, sans envoi.
