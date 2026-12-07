@@ -4,3 +4,7 @@ export {
   type YangNextConfig, type WithYangEngineOptions,
 } from "./config.js";
 export { yangAssetUrl } from "./asset-url.js";
+export {
+  parseYangRuntimeConfig, YangRuntimeConfigError,
+  type YangRuntimeConfig,
+} from "./runtime-config.js";
