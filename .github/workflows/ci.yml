@@ -17,6 +17,10 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npx playwright install --with-deps chromium
+      # Differential oracle (tests/yanglint-oracle.test.ts): install yanglint so
+      # the parse-verdict agreement check actually runs instead of skipping.
+      # A wrong package name fails this step loudly — it never silently skips.
+      - run: sudo apt-get update && sudo apt-get install -y libyang2-tools && yanglint --version
       - run: npm test
       - run: npm run test:coverage
       - run: npm run next-static:e2e
