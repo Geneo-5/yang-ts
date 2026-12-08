@@ -7136,8 +7136,9 @@ var YangEngine = (() => {
     return void 0;
   }
 
-  // src/validation/validate-instance.ts
+  // src/validation/schema-mount.ts
   var import_xpath4 = __toESM(require_xpath(), 1);
+  var isElement2 = (node) => node !== null && node.nodeType === 1;
   function elementChildrenOf(element, schemaNode) {
     return Array.from(element.childNodes).filter((child) => child !== null && child.nodeType === 1 && child.localName === schemaNode.name && child.namespaceURI === schemaNode.namespace);
   }
@@ -7300,24 +7301,8 @@ var YangEngine = (() => {
     }
     return graft.children.length ? graft : null;
   }
-  function validateDataTree(schema, instance, options = {}) {
-    const includeState = options.includeState ?? true;
-    const evaluatorOptions = {};
-    const evaluator = createConstraintEvaluator(schema, evaluatorOptions);
-    const resolveLeafref = createLeafrefResolver(schema, evaluatorOptions);
-    const deadlineAt = options.deadlineAt ?? (options.deadlineMs !== void 0 ? Date.now() + options.deadlineMs : void 0);
-    const cancelledNow = () => Boolean(options.signal?.aborted) || deadlineAt !== void 0 && Date.now() >= deadlineAt;
-    const issues = [];
-    const pendingIssues = [];
-    let indeterminate = false;
-    let cancelled = false;
-    const isElement2 = (node) => node !== null && node.nodeType === 1;
-    const issue = (code, schemaNode, message) => {
-      issues.push({ code, path: schemaNode.path, message });
-    };
-    const pendingIssue = (code, schemaNode, message) => {
-      pendingIssues.push({ code, path: schemaNode.path, message });
-    };
+  function createSchemaMountJail(deps) {
+    const { instance, schema, options, deadlineAt, channels, validate } = deps;
     const isThenable = (value) => value !== null && typeof value === "object" && typeof value.then === "function";
     const mountSchemaCache = /* @__PURE__ */ new WeakMap();
     const resolveMountSchema = (mountPoint) => {
@@ -7356,12 +7341,12 @@ var YangEngine = (() => {
     const validateMountedInstance = (mountPoint, element, resolved) => {
       const chain = options.mountChain ?? [];
       if (chain.includes(mountPoint)) {
-        indeterminate = true;
-        pendingIssue(
-          "pending.schema-mount-cycle",
-          mountPoint,
-          `mount point '${mountPoint.path}' is re-entered through a nested mount; the recursion is stopped`
-        );
+        channels.markIndeterminate();
+        channels.pushPending({
+          code: "pending.schema-mount-cycle",
+          path: mountPoint.path,
+          message: `mount point '${mountPoint.path}' is re-entered through a nested mount; the recursion is stopped`
+        });
         return;
       }
       const forceOverride = mountPoint.config === false || resolved.config === false;
@@ -7381,12 +7366,10 @@ var YangEngine = (() => {
           parentReferences,
           resolved.parentReferenceNamespaces ?? {},
           options.parentReferenceGraft ?? null,
-          () => {
-            indeterminate = true;
-          }
+          () => channels.markIndeterminate()
         );
       }
-      const result = validateDataTree(mountedSchema, syntheticDoc, {
+      const result = validate(mountedSchema, syntheticDoc, {
         ...options.mounts !== void 0 ? { mounts: options.mounts } : {},
         mountChain: [...chain, mountPoint],
         includeState: forceOverride ? false : options.includeState ?? true,
@@ -7396,36 +7379,73 @@ var YangEngine = (() => {
       });
       for (const resultIssue of result.issues) {
         if (resultIssue.code.startsWith("pending.")) {
-          pendingIssue(resultIssue.code, mountPoint, resultIssue.message);
+          channels.pushPending({ code: resultIssue.code, path: mountPoint.path, message: resultIssue.message });
         } else if (resultIssue.code === "cancelled") {
           continue;
         } else {
-          issues.push({ code: resultIssue.code, path: resultIssue.path, message: resultIssue.message });
+          channels.pushIssue({ code: resultIssue.code, path: resultIssue.path, message: resultIssue.message });
         }
       }
-      if (result.status === "indeterminate") indeterminate = true;
+      if (result.status === "indeterminate") channels.markIndeterminate();
     };
     const reportUnmatchedMountPointData = (mountPoint, element) => {
       const resolved = resolveMountSchema(mountPoint);
       if (resolved === "unavailable") {
-        indeterminate = true;
-        pendingIssue(
-          "pending.schema-mount-unavailable",
-          mountPoint,
-          `data under mount point '${mountPoint.path}' is not defined in the parent schema and no provider answered`
-        );
+        channels.markIndeterminate();
+        channels.pushPending({
+          code: "pending.schema-mount-unavailable",
+          path: mountPoint.path,
+          message: `data under mount point '${mountPoint.path}' is not defined in the parent schema and no provider answered`
+        });
         return;
       }
       if (resolved === void 0) {
-        issue(
-          "schema-mount-void",
-          mountPoint,
-          `data under mount point '${mountPoint.path}' is not defined in the parent schema and the mounted schema is void`
-        );
+        channels.pushIssue({
+          code: "schema-mount-void",
+          path: mountPoint.path,
+          message: `data under mount point '${mountPoint.path}' is not defined in the parent schema and the mounted schema is void`
+        });
         return;
       }
       validateMountedInstance(mountPoint, element, resolved);
     };
+    return { resolveMountSchema, unmatchedMountPointChildren, validateMountedInstance, reportUnmatchedMountPointData };
+  }
+
+  // src/validation/validate-instance.ts
+  function validateDataTree(schema, instance, options = {}) {
+    const includeState = options.includeState ?? true;
+    const evaluatorOptions = {};
+    const evaluator = createConstraintEvaluator(schema, evaluatorOptions);
+    const resolveLeafref = createLeafrefResolver(schema, evaluatorOptions);
+    const deadlineAt = options.deadlineAt ?? (options.deadlineMs !== void 0 ? Date.now() + options.deadlineMs : void 0);
+    const cancelledNow = () => Boolean(options.signal?.aborted) || deadlineAt !== void 0 && Date.now() >= deadlineAt;
+    const issues = [];
+    const pendingIssues = [];
+    let indeterminate = false;
+    let cancelled = false;
+    const pushIssue = (issue2) => {
+      issues.push(issue2);
+    };
+    const pushPending = (issue2) => {
+      pendingIssues.push(issue2);
+    };
+    const issue = (code, schemaNode, message) => {
+      pushIssue({ code, path: schemaNode.path, message });
+    };
+    const pendingIssue = (code, schemaNode, message) => {
+      pushPending({ code, path: schemaNode.path, message });
+    };
+    const { unmatchedMountPointChildren, reportUnmatchedMountPointData } = createSchemaMountJail({
+      instance,
+      schema,
+      options,
+      deadlineAt,
+      channels: { pushIssue, pushPending, markIndeterminate: () => {
+        indeterminate = true;
+      } },
+      validate: validateDataTree
+    });
     const elementsOf = (element, schemaNode) => Array.from(element.childNodes).filter((child) => isElement2(child) && child.localName === schemaNode.name && child.namespaceURI === schemaNode.namespace);
     const choiceMemberElements = (element, member) => member.kind === "choice" ? choiceEntries(element, member) : elementsOf(element, member);
     const choiceEntries = (element, choice) => choice.children.flatMap((caseNode) => caseNode.kind === "case" ? caseNode.children : [caseNode]).filter((child) => child.kind !== "case").flatMap((child) => choiceMemberElements(element, child));
