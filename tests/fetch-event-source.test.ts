@@ -45,12 +45,12 @@ describe("createFetchEventSource", () => {
   });
 
   it("sends Accept, host headers and credentials to fetch", async () => {
-    let seen: { url: string; init?: RequestInit } | undefined;
+    let seen: { url: string; init: RequestInit | undefined } | undefined;
     const source = createFetchEventSource({
       url: "https://host/s",
       headers: { Authorization: "Bearer t" },
       credentials: "include",
-      fetchImpl: async (url: any, init?: any) => {
+      fetchImpl: async (url: string | URL | Request, init?: RequestInit) => {
         seen = { url: String(url), init };
         return sseResponse(["data: x\n\n"]);
       },
@@ -88,8 +88,8 @@ describe("createFetchEventSource", () => {
         providerCalls++;
         return { Accept: "text/event-stream; charset=utf-8", "x-async": "yes" };
       },
-      fetchImpl: async (_url: any, init?: any) => {
-        seenAccept = new Headers(init!.headers as HeadersInit).get("accept");
+      fetchImpl: async (_url: string | URL | Request, init?: RequestInit) => {
+        seenAccept = new Headers(init?.headers).get("accept");
         return sseResponse(["data: x\n\n"]);
       },
     });
@@ -105,9 +105,9 @@ describe("createFetchEventSource", () => {
     const source = createFetchEventSource({
       url: "https://host/s",
       reconnect: { delayMs: 1, maxDelayMs: 5 },
-      fetchImpl: async (_url: any, init?: any) => {
+      fetchImpl: async (_url: string | URL | Request, init?: RequestInit) => {
         calls++;
-        lastEventIds.push(new Headers(init!.headers as HeadersInit).get("last-event-id"));
+        lastEventIds.push(new Headers(init?.headers).get("last-event-id"));
         if (calls === 1) return sseResponse(["id: 7\ndata: first\n\n"]);
         return sseResponse(["data: second\n\n"]);
       },

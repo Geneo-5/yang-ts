@@ -3,19 +3,11 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { compileYangModules, parseYang, resolveModuleSet } from "../src/index.js";
 import { isIdentityDerivedFrom } from "../src/internal.js";
+import { findNode } from "./dom.js";
 import type { YangModule } from "../src/index.js";
 
 function fixture(path: string): YangModule {
   return parseYang(readFileSync(fileURLToPath(new URL(`./fixtures/yang/${path}`, import.meta.url)), "utf8"));
-}
-
-function findNode(nodes: readonly { name: string; children: any[] }[], name: string): any {
-  for (const node of nodes) {
-    if (node.name === name) return node;
-    const found = findNode(node.children, name);
-    if (found) return found;
-  }
-  return undefined;
 }
 
 describe("semantic compilation foundation", () => {
@@ -39,11 +31,11 @@ describe("semantic compilation foundation", () => {
     const moduleSet = await resolveModuleSet([base, extension], { async loadModule() { return undefined; } });
     const schema = compileYangModules(moduleSet);
     const choice = findNode(schema.roots, "transport");
-    expect(choice.children.map((node: any) => [node.kind, node.name])).toEqual([
+    expect(choice?.children.map(node => [node.kind, node.name])).toEqual([
       ["case", "tcp"], ["case", "udp"], ["case", "local"], ["case", "quic"],
     ]);
-    expect(choice.children[0]).toMatchObject({ path: "/settings/transport/tcp", children: [{ kind: "leaf", name: "tcp", path: "/settings/transport/tcp/tcp" }] });
-    expect(choice.children[1].children[0]).toMatchObject({ kind: "container", name: "udp", children: [{ name: "port" }] });
+    expect(choice?.children[0]).toMatchObject({ path: "/settings/transport/tcp", children: [{ kind: "leaf", name: "tcp", path: "/settings/transport/tcp/tcp" }] });
+    expect(choice?.children[1]?.children[0]).toMatchObject({ kind: "container", name: "udp", children: [{ name: "port" }] });
     expect(schema.diagnostics).toEqual([]);
   });
 
@@ -411,10 +403,10 @@ describe("semantic compilation foundation", () => {
     expect(schema.diagnostics).toEqual([]);
     const interfaceList = findNode(schema.roots, "interface");
     expect(interfaceList?.kind).toBe("list");
-    expect(interfaceList?.children.map((node: any) => node.name)).toContain("ipv4");
-    expect(interfaceList?.children.map((node: any) => node.name)).toContain("ethernet-like");
+    expect(interfaceList?.children.map(node => node.name)).toContain("ipv4");
+    expect(interfaceList?.children.map(node => node.name)).toContain("ethernet-like");
     const statistics = findNode(interfaceList?.children ?? [], "statistics");
-    expect(statistics?.children.some((node: any) => node.name === "in-pkts-64-octets")).toBe(true);
+    expect(statistics?.children.some(node => node.name === "in-pkts-64-octets")).toBe(true);
   });
 
   it("filters if-feature expressions when the caller supplies enabled features", async () => {
@@ -454,13 +446,13 @@ describe("semantic compilation foundation", () => {
     const moduleSet = await resolveModuleSet([base, deviations], { async loadModule() { return undefined; } });
     const schema = compileYangModules(moduleSet);
     const system = findNode(schema.roots, "system");
-    expect(findNode(system.children, "daylight")).toBeUndefined();
-    expect(findNode(system.children, "count")).toMatchObject({
+    expect(findNode(system?.children ?? [], "daylight")).toBeUndefined();
+    expect(findNode(system?.children ?? [], "count")).toMatchObject({
       resolvedType: "uint16", properties: { default: [{ argument: "2" }] },
       deviations: [{ keyword: "deviation", argument: "/b:system/b:count" }],
     });
-    expect(findNode(system.children, "note")?.must).toEqual([]);
-    expect(findNode(system.children, "users")?.properties).toMatchObject({
+    expect(findNode(system?.children ?? [], "note")?.must).toEqual([]);
+    expect(findNode(system?.children ?? [], "users")?.properties).toMatchObject({
       "max-elements": [{ argument: "10" }], must: [{ argument: "count(.) <= 10" }],
     });
     expect(schema.diagnostics).toEqual([]);
@@ -504,12 +496,12 @@ describe("semantic compilation foundation", () => {
     const moduleSet = await resolveModuleSet([application], { async loadModule() { return library; } });
     const schema = compileYangModules(moduleSet);
     const service = findNode(schema.roots, "service");
-    expect(findNode(service.children, "port")).toMatchObject({
+    expect(findNode(service?.children ?? [], "port")).toMatchObject({
       module: "application", namespace: "urn:application", resolvedType: "uint16",
       typedefChain: [{ argument: "port-number" }],
       properties: { default: [{ argument: "443" }], description: [{ argument: "TLS listener port" }] },
     });
-    expect(findNode(service.children, "metadata")?.properties.presence?.[0]?.argument).toBe("metadata is explicitly configured");
+    expect(findNode(service?.children ?? [], "metadata")?.properties.presence?.[0]?.argument).toBe("metadata is explicitly configured");
     expect(schema.diagnostics).toEqual([]);
   });
 

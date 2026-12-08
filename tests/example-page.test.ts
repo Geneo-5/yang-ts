@@ -75,10 +75,19 @@ describe("example pages", () => {
     expect(opening, "standalone.html must keep its inline script").toBeGreaterThan(-1);
     const script = html.slice(html.indexOf(">", opening) + 1, html.indexOf("</script>", opening));
 
-    const byId = new Map<string, any>();
-    const makeEl = (): any => {
-      const el: any = {
-        id: "", value: "", checked: false, title: "", listeners: {}, children: [],
+    interface FakeTextNode { readonly text: string; }
+    interface FakeElement {
+      id: string; value: string; checked: boolean; title: string; className: string; type: string; textContent: string;
+      listeners: Record<string, ((event: { type: string }) => void)[]>;
+      append(...nodes: (FakeElement | FakeTextNode)[]): void;
+      addEventListener(type: string, fn: (event: { type: string }) => void): void;
+      dispatch(event: { type: string }): void;
+      setAttribute(name: string, value: string): void;
+    }
+    const byId = new Map<string, FakeElement>();
+    const makeEl = (): FakeElement => {
+      const el: FakeElement = {
+        id: "", value: "", checked: false, title: "", className: "", type: "", textContent: "", listeners: {},
         append() {},
         addEventListener(type: string, fn: (event: { type: string }) => void) { (el.listeners[type] ??= []).push(fn); },
         dispatch(event: { type: string }) { for (const fn of el.listeners[event.type] ?? []) fn(event); },
@@ -105,28 +114,29 @@ describe("example pages", () => {
     }
     // Range constraint from the typedef is enforced live in the page.
     const temperature = byId.get("input-oven-temperature");
+    expect(temperature, "input-oven-temperature must exist").toBeDefined();
     const bounds: readonly [string, RegExp | string][] = [["300", /0\.\.250|uint8/], ["251", /0\.\.250/], ["250", "OK"]];
     for (const [value, expected] of bounds) {
-      temperature.value = value;
-      temperature.dispatch({ type: "input" });
-      expect(byId.get("status-oven-temperature").textContent, `temperature ${value}`)
+      temperature!.value = value;
+      temperature!.dispatch({ type: "input" });
+      expect(byId.get("status-oven-temperature")!.textContent, `temperature ${value}`)
         .toEqual(expect.stringMatching(expected));
     }
     // Configuration preview: PUT carries the entered values.
-    temperature.value = "180";
-    temperature.dispatch({ type: "input" });
-    byId.get("preview-put").dispatch({ type: "click" });
+    temperature!.value = "180";
+    temperature!.dispatch({ type: "input" });
+    byId.get("preview-put")!.dispatch({ type: "click" });
     expect(result.textContent).toContain("PUT");
     expect(result.textContent).toContain("/restconf/data/oven:oven");
     expect(result.textContent).toContain('"temperature": 180');
     // State preview: operational datastore with origin data.
-    byId.get("preview-state-get").dispatch({ type: "click" });
+    byId.get("preview-state-get")!.dispatch({ type: "click" });
     expect(result.textContent).toContain("/restconf/ds/ietf-datastores:operational/oven:oven-state?with-origin");
     // RPCs: insert-food (with input) and remove-food (no body).
-    byId.get("preview-rpc-insert-food").dispatch({ type: "click" });
+    byId.get("preview-rpc-insert-food")!.dispatch({ type: "click" });
     expect(result.textContent).toContain("/restconf/operations/oven:insert-food");
     expect(result.textContent).toContain('"oven:input"');
-    byId.get("preview-rpc-remove-food").dispatch({ type: "click" });
+    byId.get("preview-rpc-remove-food")!.dispatch({ type: "click" });
     expect(result.textContent).toContain("/restconf/operations/oven:remove-food");
     expect(result.textContent).not.toContain("oven:input");
     // Notifications named in the schema are surfaced in the page.

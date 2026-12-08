@@ -31,8 +31,8 @@ export default tseslint.config(
       // Strict equality everywhere; `null` comparisons stay allowed (the
       // codebase uses `x == null` to cover both null and undefined).
       "eqeqeq": ["error", "always", { null: "ignore" }],
-      // Test doubles and structural helpers keep their `any` annotations; src stays clean.
-      "@typescript-eslint/no-explicit-any": "off",
+      // No `any` anywhere — tests included (ROADMAP Stage 11 backlog).
+      "@typescript-eslint/no-explicit-any": "error",
       // Tests: ceiling locked just above today's max (20 — metadata-validation
       // and prepare-mounts were split to fit).
       "complexity": ["error", { max: 20 }],

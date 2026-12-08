@@ -1,14 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { compileYangModules, parseYang, resolveModuleSet } from "../src/index.js";
-
-function findNode(nodes: readonly { name: string; children: any[] }[], name: string): any {
-  for (const node of nodes) {
-    if (node.name === name) return node;
-    const found = findNode(node.children, name);
-    if (found) return found;
-  }
-  return undefined;
-}
+import { findNode } from "./dom.js";
 
 async function compile(source: string) {
   const module = parseYang(source);
