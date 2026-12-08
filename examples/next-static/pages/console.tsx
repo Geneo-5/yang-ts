@@ -1,7 +1,7 @@
 import dynamic from "next/dynamic";
 
 // Pages Router: the engine-consuming component is client-only — static
-// prerendering ever sees just the loading placeholder (NEXTJS.md §4).
+// prerendering ever sees just the loading placeholder (doc/NEXTJS.md §4).
 const YangConsole = dynamic(() => import("../app/yang-console"), { ssr: false });
 
 export default function ConsolePage() {

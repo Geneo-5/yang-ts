@@ -5,7 +5,7 @@ import * as publicApi from "../src/index.js";
 import * as reactApi from "../src/react/index.js";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
-const GUIDE = `${root}/GUIDE.md`;
+const GUIDE = `${root}/doc/GUIDE.md`;
 
 /** The engine APIs the guide must document (the complete public surface). */
 const DOCUMENTED_APIS = [
@@ -43,7 +43,7 @@ describe("usage guide", () => {
   const markdown = existsSync(GUIDE) ? readFileSync(GUIDE, "utf8") : undefined;
 
   it("exists and covers the pipeline end to end", () => {
-    expect(markdown, "GUIDE.md is the usage guide — see ROADMAP Stage 8b").toBeDefined();
+    expect(markdown, "GUIDE.md is the usage guide — see doc/roadmap/stage-8-8b.md").toBeDefined();
   });
 
   it("documents every public engine API", () => {

@@ -9,7 +9,7 @@ const module = parseYang(`module demo { yang-version 1.1; namespace "urn:demo"; 
 console.log(module.argument); // demo
 ```
 
-The package parses the generic YANG statement grammar into a source-located AST, resolves module import/include closures through an injected async loader, and has an **initial semantic compiler** for source-linked schema trees, use-site grouping expansion with refinements, augments, deviations, identities and optional `if-feature` filtering. It also includes a form helper that turns the compiled schema into typed field metadata (data, RPC/action input/output, choice/case structure) with local type checks, and optional browser entries: a RESTCONF client, RFC 8040 §6 notification streams, a precompile CLI and headless React bindings. The package evaluates compiled `must`/`when` expressions over RFC 7950 accessible trees (XPath 1.0 through the `xpath` package) and validates instance data and finite-domain candidate values with valid/invalid/indeterminate results. These layers are partial: complete RFC 7950 semantics are not implemented, and the remaining defects and milestones are listed in [ROADMAP.md](./ROADMAP.md). See [ARCHITECTURE.md](./ARCHITECTURE.md) for scope and design, [ROADMAP.md](./ROADMAP.md) for milestones, and [TESTING.md](./TESTING.md) for validation gates and coverage policy.
+The package parses the generic YANG statement grammar into a source-located AST, resolves module import/include closures through an injected async loader, and has an **initial semantic compiler** for source-linked schema trees, use-site grouping expansion with refinements, augments, deviations, identities and optional `if-feature` filtering. It also includes a form helper that turns the compiled schema into typed field metadata (data, RPC/action input/output, choice/case structure) with local type checks, and optional browser entries: a RESTCONF client, RFC 8040 §6 notification streams, a precompile CLI and headless React bindings. The package evaluates compiled `must`/`when` expressions over RFC 7950 accessible trees (XPath 1.0 through the `xpath` package) and validates instance data and finite-domain candidate values with valid/invalid/indeterminate results. These layers are partial: complete RFC 7950 semantics are not implemented, and the remaining defects and milestones are listed in [ROADMAP.md](./ROADMAP.md). See [ARCHITECTURE.md](./doc/ARCHITECTURE.md) for scope and design, [ROADMAP.md](./ROADMAP.md) for milestones, and [TESTING.md](./doc/TESTING.md) for validation gates and coverage policy.
 
 ## Module dependencies
 
@@ -163,7 +163,7 @@ The request builders are paired with an optional browser client and React bindin
 - `createRestconfNotificationStream` subscribes to RFC 8040 §6 SSE streams discovered from `ietf-restconf-monitoring:restconf-state`, with capped exponential reconnect and cleanup.
 - `yang-browser-engine/react` (optional peer dependency) exposes `YangProvider`/`useYangSchema` plus `useFormModel`, `useFieldValidation`, `useDataValidation`, `useCandidates` and `useRestconfResource` as headless hooks, and `createYangRunner`/`spawnYangWorker` to run compilation and validation in a Web Worker with a main-thread fallback.
 
-See [GUIDE.md](./GUIDE.md) for end-to-end usage of each.
+See [GUIDE.md](./doc/GUIDE.md) for end-to-end usage of each.
 
 ## Browser example
 
@@ -171,16 +171,16 @@ After building, serve the repository root over HTTP and open [`examples/browser-
 
 ## Next.js static-export example
 
-[`examples/next-static/`](./examples/next-static/) is a runnable App Router console. It discovers the `oven` module from a RESTCONF YANG Library, builds configuration and RPC forms in the browser, validates type restrictions, and sends a PATCH or RPC request. Start its in-memory API with `npm run next-static:serve`, then follow [NEXTJS.md](./NEXTJS.md) to build and serve the export. The E2E commands build the site and run Chromium checks at the root and under `/yang-console`.
+[`examples/next-static/`](./examples/next-static/) is a runnable App Router console. It discovers the `oven` module from a RESTCONF YANG Library, builds configuration and RPC forms in the browser, validates type restrictions, and sends a PATCH or RPC request. Start its in-memory API with `npm run next-static:serve`, then follow [NEXTJS.md](./doc/NEXTJS.md) to build and serve the export. The E2E commands build the site and run Chromium checks at the root and under `/yang-console`.
 
 ## Status
 
-This is a pre-1.0 engine, not a conformance-tested YANG implementation. Where an area is only partly implemented, the engine reports `indeterminate`/`pending` instead of a pass; the correctness review of 2026-11-26 closed the review findings (leafrefs through typedefs, `choice`/`case` validation, `unique` semantics, identityref XML prefixes, partial-pattern handling — see `CONFORMANCE.md`).
+This is a pre-1.0 engine, not a conformance-tested YANG implementation. Where an area is only partly implemented, the engine reports `indeterminate`/`pending` instead of a pass; the correctness review of 2026-11-26 closed the review findings (leafrefs through typedefs, `choice`/`case` validation, `unique` semantics, identityref XML prefixes, partial-pattern handling — see `doc/CONFORMANCE.md`).
 
-- [CONFORMANCE.md](./CONFORMANCE.md) records the status of each RFC area and its known gaps; it is the authority on what is implemented.
-- [GUIDE.md](./GUIDE.md) is the end-to-end usage guide (pipeline, validation, forms, RFC 7951 JSON, RESTCONF, precompilation, untrusted-source safety).
+- [CONFORMANCE.md](./doc/CONFORMANCE.md) records the status of each RFC area and its known gaps; it is the authority on what is implemented.
+- [GUIDE.md](./doc/GUIDE.md) is the end-to-end usage guide (pipeline, validation, forms, RFC 7951 JSON, RESTCONF, precompilation, untrusted-source safety).
 - [ROADMAP.md](./ROADMAP.md) lists the open defects by stage and the priority order for fixing them.
-- `capabilities` in the bundle reports possession of a feature layer, not conformance; `validation` is `partial` (see `CONFORMANCE.md` for the exact rows).
+- `capabilities` in the bundle reports possession of a feature layer, not conformance; `validation` is `partial` (see `doc/CONFORMANCE.md` for the exact rows).
 - The optional YANG Library loader (`createRestconfModuleLoader`) reads RFC 7895/8525 payloads — `baseUrl` is the server origin and `restconfRoot` (default `/restconf`) carries the root (a root-suffixed `baseUrl` keeps working, deprecated), including RFC 8525 nested `submodule` lists and `import-only-module` entries — and forwards `AbortSignal`s; its request shapes are covered by simulated fetches and the in-memory HTTP mock used by the Next.js E2E example.
 - Resource budgets cover module loading (counts, source characters, deadline, `maxDepth`), grouping/`uses` fan-out (`maxSchemaNodes`) and validation/candidate evaluation (`deadlineMs`, `AbortSignal`); pattern compilation is guarded against oversized and ReDoS-shaped regexes. A single XPath expression still cannot be interrupted mid-evaluation — long-running stores need the host's worker isolation (see `createYangRunner`).
 

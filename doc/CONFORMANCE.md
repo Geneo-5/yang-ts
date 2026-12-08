@@ -87,7 +87,7 @@ Last updated: 2026-12-07 (React bindings and notification-stream rows added; ref
 
 ## Known gaps (explicitly unsupported)
 
-Each gap below is tracked in ROADMAP.md Stage 9 with intermediate steps; the roadmap is the authority for what remains, this section is the authority for what is unsupported.
+Each gap below is tracked in `../ROADMAP.md` (open stages) and `roadmap/stage-9.md` (closed Stage 9 record) with intermediate steps; the roadmap is the authority for what remains, this section is the authority for what is unsupported.
 
 - **Schema-mount (RFC 8528), boundary**: supported end to end for validation — the `mount-point` extension statement, the jail (structure, mandatory, `must`/`when`, leafref, nested mounts, `config` override, `parent-reference` graft for XPath evaluation only) and `deref()`/`instance-identifier` at the graft boundary in both directions (ROADMAP stages 2.1–2.9, `tests/schema-mount.test.ts`). Out of scope by design: mounted RPCs/actions/notifications surfaced on the mount point (RFC 8528 §5) in forms and request builders, and NACM interaction (RFC 8528 §7) — neither is modeled; the RESTCONF helper (`prepareSchemaMounts`) covers validation preparation only, not mounted operations.
 - **Metadata annotations (RFC 7952)**: validated at compile time (`invalid-metadata` diagnostics for disallowed parents, unknown substatements, missing arguments, children and non-date revisions) and compiled into the schema (2026-12-02) — `CompiledSchemaNode.metadata`/`CompiledOperation.metadata` carry the substatements keyed by substatement keyword (source-linked), round-tripped by `serializeCompiledSchema`/`deserializeCompiledSchema`.

@@ -11,7 +11,7 @@
  *
  * The precompiled schema (`yang-browser-engine precompile`) and the module
  * worker (`spawnYangWorker`) need no further configuration: `public/` assets
- * and `new Worker(new URL(…))` are handled by the bundler — see NEXTJS.md.
+ * and `new Worker(new URL(…))` are handled by the bundler — see doc/NEXTJS.md.
  */
 
 export interface YangNextConfig {

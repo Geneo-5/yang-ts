@@ -1,7 +1,7 @@
 // Stage 10.5.5/10.5.6 — delegates to the shipped audit (`yang-browser-engine
 // check-export`) so the repo gate and the CLI share one implementation. The
 // example ships BOTH routers (app `/` + pages `/console`), so the build emits
-// one lazy engine chunk per router — recorded here and in NEXTJS.md §4.
+// one lazy engine chunk per router — recorded here and in doc/NEXTJS.md §4.
 import path from "node:path";
 import { auditStaticExport, DEFAULT_CHUNK_BUDGET_BYTES } from "../dist/bin/export-audit.js";
 

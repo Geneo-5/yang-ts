@@ -11,7 +11,7 @@ une CLI de précompilation pour la production.
 Ce guide explique **comment utiliser le projet** de bout en bout. La couverture
 normative détaillée (ce qui est conforme, partiel ou exclu) vit dans
 [CONFORMANCE.md](CONFORMANCE.md) ; les exemples exécutables hors bibliothèque
-sont dans [examples/](examples/). Ce guide ET la liste des API publiques sont
+sont dans [examples/](../examples/). Ce guide ET la liste des API publiques sont
 contrôlés par un test de régression : `npx vitest run
 tests/documentation.test.ts` échoue si le guide cite une API qui n'existe pas
 dans le baril public.
@@ -1546,8 +1546,8 @@ npx yang-browser-engine check-export out --expected-chunks 2
 - L'exclusivité `case` des `choice` et le développement `uses`/`augment`
   niveau option ne sont pas couverts dans le modèle de formulaire (§5).
 
-Autres ressources : [README.md](README.md) (aperçu et statut),
-[examples/](examples/)
+Autres ressources : [../README.md](../README.md) (aperçu et statut),
+[examples/](../examples/)
 (`standalone.html`, `browser-usage.html` : HTML autonome, aucune commande, un
-navigateur suffit), [ROADMAP.md](ROADMAP.md) (travail ouvert), et
+navigateur suffit), [../ROADMAP.md](../ROADMAP.md) (travail ouvert), et
 `npx vitest run` pour la suite de tests complète.

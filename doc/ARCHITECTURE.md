@@ -1,6 +1,6 @@
 # Architecture and conformance plan
 
-Status: this document describes the architecture as built on 2026-11-26. Where a section used to say "planned", the code now exists; known defects and open work are tracked in [ROADMAP.md](./ROADMAP.md) and per-row status in [CONFORMANCE.md](./CONFORMANCE.md). Nothing here is a claim of RFC 7950 conformance.
+Status: this document describes the architecture as built on 2026-11-26. Where a section used to say "planned", the code now exists; known defects and open work are tracked in [../ROADMAP.md](../ROADMAP.md) and per-row status in [CONFORMANCE.md](./CONFORMANCE.md). Nothing here is a claim of RFC 7950 conformance.
 
 ## Audit decision (2026-11-25)
 

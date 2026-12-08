@@ -29,13 +29,8 @@
     "dist",
     "examples",
     "README.md",
-    "ARCHITECTURE.md",
-    "CONFORMANCE.md",
-    "GUIDE.md",
-    "NEXTJS.md",
     "ROADMAP.md",
-    "TESTING.md",
-    "XPATH_SPIKE.md"
+    "doc"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json && node scripts/build-example.mjs",

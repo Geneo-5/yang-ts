@@ -9,7 +9,7 @@
  * contract); the origin and root live in the 10.5.1 runtime config, never here.
  *
  * - hash mode (default): the whole fragment IS the state — no key, in-page
- *   anchors ceded to the path state (documented in NEXTJS.md). The fragment
+ *   anchors ceded to the path state (documented in doc/NEXTJS.md). The fragment
  *   survives redirects by MUST (RFC 7231 §7.1.2) and never reaches a server
  *   (RFC 7230 §5.3.1).
  * - search mode: the state travels under the namespaced `yang-path` key so

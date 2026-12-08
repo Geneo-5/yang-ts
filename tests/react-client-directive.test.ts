@@ -14,7 +14,7 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 const REACT_DIR = `${root}/src/react`;
 const DIST_REACT_DIR = `${root}/dist/react`;
 
-/** Modules that import `react` — the ones Stage 8.4/NEXTJS.md make client-only. */
+/** Modules that import `react` — the ones Stage 8.4 / doc/NEXTJS.md make client-only. */
 function reactImportingModules(): string[] {
   return readdirSync(REACT_DIR)
     .filter(file => file.endsWith(".ts"))
