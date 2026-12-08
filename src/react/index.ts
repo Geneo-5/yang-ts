@@ -6,6 +6,10 @@ export {
   type YangSchemaState, type YangProviderProps,
 } from "./provider.js";
 export {
+  useYangField, YangField,
+  type YangFieldValue, type YangFieldProps,
+} from "./field.js";
+export {
   useFormModel, useFieldValidation, useDataValidation, useCandidates, useRestconfResource,
   type RestconfResourceState, type RestconfResourceOptions,
 } from "./hooks.js";

@@ -3966,6 +3966,7 @@ var YangEngine = (() => {
     validateFormValue: () => validateFormValue,
     watchYangLibrary: () => watchYangLibrary,
     withListEntry: () => withListEntry,
+    yangFieldSpec: () => yangFieldSpec,
     yangJsonToDocument: () => yangJsonToDocument,
     yangLibraryInventory: () => yangLibraryInventory
   });
@@ -9050,6 +9051,166 @@ var YangEngine = (() => {
       return segment;
     });
     return segments;
+  }
+
+  // src/forms/widget-spec.ts
+  var NUMBER_WIDGET_TYPES = /* @__PURE__ */ new Set(["int8", "int16", "int32", "uint8", "uint16", "uint32"]);
+  var TEXT_INPUTMODE_TYPES = {
+    int64: "numeric",
+    uint64: "numeric",
+    decimal64: "decimal"
+  };
+  var TEXT_TYPES = /* @__PURE__ */ new Set(["string", "binary", "union", "leafref", "identityref", "instance-identifier"]);
+  var MAX_DOM_BOUND = BigInt("9007199254740991");
+  function builtinBounds(type) {
+    const signed = { int8: 8, int16: 16, int32: 32, int64: 64 };
+    const unsigned = { uint8: 8, uint16: 16, uint32: 32, uint64: 64 };
+    if (signed[type]) {
+      const bits = BigInt(signed[type]);
+      return [-(1n << bits - 1n), (1n << bits - 1n) - 1n];
+    }
+    if (unsigned[type]) {
+      const bits = BigInt(unsigned[type]);
+      return [0n, (1n << bits) - 1n];
+    }
+    return void 0;
+  }
+  function parseRangeEndpoint(endpoint, builtin) {
+    if (endpoint === "min") return builtin[0];
+    if (endpoint === "max") return builtin[1];
+    return /^[+-]?\d+$/.test(endpoint) ? BigInt(endpoint) : void 0;
+  }
+  function effectiveNumericBounds(field) {
+    const builtin = builtinBounds(field.yangType);
+    if (!builtin) return void 0;
+    const ranges = field.restrictions.ranges;
+    let minimum = builtin[0];
+    let maximum = builtin[1];
+    for (const expression of ranges) {
+      const intervals = expression.split("|");
+      if (intervals.length !== 1) return void 0;
+      const halves = intervals[0].trim().split("..");
+      if (halves.length !== 2) return void 0;
+      const low = parseRangeEndpoint(halves[0].trim(), builtin);
+      const high = parseRangeEndpoint(halves[1].trim(), builtin);
+      if (low === void 0 || high === void 0) return void 0;
+      minimum = low > minimum ? low : minimum;
+      maximum = high < maximum ? high : maximum;
+    }
+    if (minimum > maximum) return void 0;
+    return { min: Number(minimum), max: Number(maximum) };
+  }
+  function effectiveLengthBounds(field) {
+    const lengths = field.restrictions.lengths;
+    if (!lengths.length) return void 0;
+    let minimum = 0n;
+    let maximum = (1n << 64n) - 1n;
+    for (const expression of lengths) {
+      const intervals = expression.split("|");
+      if (intervals.length !== 1) return void 0;
+      const halves = intervals[0].trim().split("..");
+      if (halves.length !== 2) return void 0;
+      const lowText = halves[0].trim();
+      const highText = halves[1].trim();
+      const low = /^\d+$/.test(lowText) ? BigInt(lowText) : void 0;
+      const high = /^\d+$/.test(highText) ? BigInt(highText) : void 0;
+      if (low === void 0 || high === void 0) return void 0;
+      minimum = low > minimum ? low : minimum;
+      maximum = high < maximum ? high : maximum;
+    }
+    if (minimum > maximum) return void 0;
+    if (minimum > MAX_DOM_BOUND || maximum > MAX_DOM_BOUND) return void 0;
+    return { min: Number(minimum), max: Number(maximum) };
+  }
+  function domPattern(field) {
+    const patterns = field.restrictions.patterns;
+    if (patterns.length !== 1) return void 0;
+    const only = patterns[0];
+    if (only.invertMatch) return void 0;
+    const compiled = compileXsdPattern(only.expression);
+    if (!compiled) return void 0;
+    const source = compiled.source;
+    if (!source.startsWith("^(?:") || !source.endsWith(")$")) return void 0;
+    return source.slice(4, -2);
+  }
+  function orderedBits(field) {
+    const positions = new Map(field.restrictions.bits.map((bit) => [bit.name, bit.position]));
+    return field.options.map((option, index) => ({ option, position: positions.get(option.value) ?? index })).sort((left, right) => left.position - right.position).map((entry) => entry.option);
+  }
+  function choiceSpec(model, choice, radioThreshold) {
+    return {
+      path: choice.path,
+      target: "choice",
+      widget: choice.cases.length <= radioThreshold ? "radio-group" : "select",
+      label: choice.name,
+      required: choice.required,
+      readOnly: false,
+      choice,
+      offersNone: !choice.required
+    };
+  }
+  function fieldSpec(field, radioThreshold) {
+    const base = {
+      path: field.path,
+      target: "field",
+      widget: "unsupported",
+      label: field.label,
+      ...field.help ? { help: field.help } : {},
+      required: field.required,
+      readOnly: field.readOnly,
+      ...field.multiple ? { multiple: true } : {},
+      yangType: field.yangType
+    };
+    if (field.unresolvedType || !field.yangType) {
+      return { ...base, widget: "unsupported", reason: "type could not be resolved from the supplied modules" };
+    }
+    const type = field.yangType;
+    if (type === "boolean") return { ...base, widget: "switch" };
+    if (type === "empty") return { ...base, widget: "presence" };
+    if (type === "enumeration") {
+      return {
+        ...base,
+        widget: field.options.length <= radioThreshold ? "radio-group" : "select",
+        options: field.options
+      };
+    }
+    if (type === "bits") {
+      return { ...base, widget: "checkbox-group", options: orderedBits(field) };
+    }
+    if (NUMBER_WIDGET_TYPES.has(type)) {
+      const bounds = effectiveNumericBounds(field);
+      return {
+        ...base,
+        widget: "number",
+        step: 1,
+        ...bounds ? { min: bounds.min, max: bounds.max } : {}
+      };
+    }
+    if (TEXT_INPUTMODE_TYPES[type]) {
+      return { ...base, widget: "text", inputmode: TEXT_INPUTMODE_TYPES[type] };
+    }
+    if (type === "string") {
+      const length = effectiveLengthBounds(field);
+      const pattern = domPattern(field);
+      return {
+        ...base,
+        widget: "text",
+        ...pattern ? { pattern } : {},
+        ...length ? { minLength: length.min, maxLength: length.max } : {}
+      };
+    }
+    if (TEXT_TYPES.has(type)) {
+      return { ...base, widget: "text" };
+    }
+    return { ...base, widget: "unsupported", reason: `unsupported YANG type '${type}'` };
+  }
+  function yangFieldSpec(model, path, options = {}) {
+    const radioThreshold = options.radioThreshold ?? 4;
+    const choice = model.choices.find((candidate) => candidate.path === path);
+    if (choice) return choiceSpec(model, choice, radioThreshold);
+    const field = model.fields.find((candidate) => candidate.path === path);
+    if (!field) return void 0;
+    return fieldSpec(field, radioThreshold);
   }
 
   // src/restconf/library-loader.ts

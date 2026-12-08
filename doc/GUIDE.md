@@ -598,6 +598,32 @@ Deux modes, sélectionnables via `{ mode }` (défaut `"hash"`) :
 
 Le round-trip est garanti : l'état écrit relu donne les mêmes segments via `parseRestconfDataPath` (premier segment qualifié du module, clés décodées — contrat du corpus 10.1.4, clés contenant `/`, `,`, `%` et guillemets). Hors navigateur le hook ressort `path: null` et `setPath` est un no-op.
 
+## 6.9 Balise auto-widget (`yangFieldSpec`, `useYangField`, `<YangField>`, roadmap Stage 10.4.11)
+
+Une seule balise native pour un nœud adressable par chemin — un `FormField.path` ou un `FormModel.choices[].path`, les mêmes chaînes que la machinerie instance-identifier et `error-path` échangent. `yangFieldSpec` (cœur, barre principale) décide du widget à partir du type YANG résolu et transporte les données de contrainte ; `useYangField` et `<YangField>` (sous-chemin React) rendent ce widget en éléments natifs — zéro style, pas de kit d'UI : le hôte possède la mise en page et l'apparence. C'est l'exception délibérée à la couche headless (décision utilisateur 2026-12-08).
+
+```ts
+import { yangFieldSpec } from "yang-browser-engine";
+
+const spec = yangFieldSpec(model, "/count");
+// spec.widget : "switch" | "presence" | "radio-group" | "select" | "checkbox-group" | "number" | "text" | "unsupported"
+// spec.min / spec.max : intersection effective des couches de plage, un seul intervalle sinon absent
+// spec.pattern / spec.minLength / spec.maxLength : traduction JS du pattern unique non inversé ; bornes de longueur effectives
+```
+
+```ts
+import { createElement } from "react";
+import { YangField, useYangField } from "yang-browser-engine/react";
+
+// Contrôlée : le hôte garde la valeur, la balise n'en possède pas d'état.
+createElement(YangField, { model, path: "/count", value, onChange: setValue });
+// useYangField(model, path, { radioThreshold }) : le même spec, mémorisé — pour les hôtes qui rendent eux-mêmes.
+```
+
+Correspondance (RFC 7950) : `boolean` → interrupteur (`role="switch"`) ; `enumeration` → radio-group si le nombre d'options est ≤ `radioThreshold` (défaut 4) sinon select ; `bits` → checkbox-group, une case par bit, dans l'ordre de position RFC 6991 ; `int8/16/32` et `uint8/16/32` → champ numérique (`<input type="number">`) avec bornes effectives ; `int64/uint64/decimal64` → texte avec `inputMode` numérique/décimal (leur espace de valeurs dépasse IEEE-754 — jamais `type="number"`) ; `string`/`binary` → texte avec pattern traduit et bornes de longueur effectives (binaire : aucune borne de caractères — son unité est l'octet) ; `union`/`leafref`/`identityref`/`instance-identifier` → texte ; `empty` → présence (case à cocher émettant `[null]` ou `undefined`) ; tout le reste/non résolu → `unsupported` (champ désactivé portant le type et la raison). Les couches de contrainte multiples ou illisibles omettent les bornes DOM plutôt que de les élargir ; le contrôle autoritaire reste `validateFormValue`.
+
+Un chemin nommant une entrée de `model.choices` rend un **sélecteur de cas** (radio-group ou select sur les cas) dont la sélection voyage via le `ActiveCases` du hôte, jamais via les `FormValues` ; une case non obligatoire propose un « none » explicite (désélection), une obligatoire n'en propose pas. Les leaf-lists restent une valeur par instance : le hôte monte une balise par instance (via `listEntryValues` / `withListEntry`) — pas de chrome d'ajout/suppression. Un chemin inconnu rend `null` — jamais un verdict deviné.
+
 ## 7. Arbre accessible et contraintes XPath
 
 Les expressions `must`/`when` compilent et s'évaluent contre un **arbre

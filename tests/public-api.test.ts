@@ -11,7 +11,7 @@ import { describe, expect, it } from "vitest";
 const PUBLIC_VALUES = [
   "parseYang", "YangSyntaxError", "YangParseInterruptedError", "resolveModuleSet", "compileYangModules",
   "serializeCompiledSchema", "deserializeCompiledSchema", "CompiledSchemaFormatError",
-  "createFormModel", "validateFormValue", "canonicalFormOf",
+  "createFormModel", "validateFormValue", "canonicalFormOf", "yangFieldSpec",
   "activeCaseFields", "activeRequiredValues", "listEntryFields", "listEntryValues", "withListEntry",
   "formValuesToRestconfBody", "formInputToRestconfBody", "formPathToYangPathSegments",
   "validateDataTree", "evaluateCandidates", "buildAccessibleTree", "createConstraintEvaluator",

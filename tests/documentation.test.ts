@@ -17,6 +17,7 @@ const DOCUMENTED_APIS = [
   "yangJsonToDocument", "documentToYangJson", "YangJsonError", "restconfErrorToFieldPath", "conditionalHeaders", "discoverRestconfRoot", "discoverSubscribedNotificationStreams", "establishRestconfSubscription", "modifyRestconfSubscription", "deleteRestconfSubscription", "createRestconfSubscription", "SubscriptionUriInUseError", "readYangLibraryId", "watchYangLibrary", "createRestconfYangPatchRequest", "readYangPatchStatus", "parseRestconfNotification", "RestconfNotificationError", "createFetchEventSource",
   "createRestconfModuleLoader", "findSchemaLibraryMismatches", "yangLibraryInventory", "compileInputsFromInventory",
   "nodeToRestconfDataPath", "nodeToRestconfDatastorePath", "nodeToXPath", "createRestconfNotificationStream",
+  "yangFieldSpec",
   "createRestconfGetRequest", "createRestconfDatastoreRequest", "createRestconfNmdaProbeRequest",
   "createRestconfSetRequest", "createRestconfAddRequest", "createRestconfUpdateRequest",
   "createRestconfDeleteRequest", "createRestconfRpcRequest", "createRestconfActionRequest",
@@ -59,7 +60,7 @@ describe("usage guide", () => {
     expect(markdown).toBeDefined();
     if (!markdown) return;
     for (const hook of ["YangProvider", "useYangSchema", "useFormModel", "useFieldValidation", "useDataValidation", "useCandidates", "useRestconfResource", "useRestconfOperation", "useRestconfNotifications", "useYangRestconfSchema", "useRestconfSubscription", "useValidatedGetBody",
-      "createYangRunner", "spawnYangWorker", "YangTaskCancelledError", "useYangLocation"]) {
+      "createYangRunner", "spawnYangWorker", "YangTaskCancelledError", "useYangLocation", "useYangField", "YangField"]) {
       expect(new RegExp(`\\b${hook}\\b`).test(markdown), `GUIDE.md must mention '${hook}'`).toBe(true);
       // The sub-path barrel decides existence; the core barrel stays React-free.
       expect(hook in reactApi, `'${hook}' must exist in yang-browser-engine/react`).toBe(true);

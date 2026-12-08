@@ -49,6 +49,10 @@ export {
   formPathToYangPathSegments,
 } from "./forms/restconf-body.js";
 export {
+  yangFieldSpec,
+} from "./forms/widget-spec.js";
+export type { YangWidget, YangFieldSpec, YangFieldSpecOptions } from "./forms/widget-spec.js";
+export {
   createRestconfModuleLoader,
   yangLibraryInventory,
   compileInputsFromInventory,
