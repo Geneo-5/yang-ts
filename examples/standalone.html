@@ -5345,6 +5345,112 @@ var YangEngine = (() => {
     return { qnamePath, operationAugments, pendingAugmentActions, pendingAugmentNotifications };
   }
 
+  // src/yang/deviations.ts
+  function applyDeviations(deps) {
+    const { modules, roots, operations, submodulesFor, qnamePath, resolveType: resolveType2, report } = deps;
+    const walkSchemaSegments = (siblings, path) => {
+      for (let partIndex = 0; partIndex < path.length; partIndex++) {
+        const part = path[partIndex];
+        const index = siblings.findIndex((node2) => node2.module === part.module.argument && node2.name === part.name);
+        if (index < 0) return void 0;
+        const node = siblings[index];
+        if (partIndex === path.length - 1) return { siblings, index, node };
+        siblings = node.children;
+      }
+      return void 0;
+    };
+    const locateTarget = (path) => walkSchemaSegments(roots, path);
+    const locateOperationTarget = (path) => {
+      for (let split = path.length; split >= 1; split--) {
+        const operation = operations.find((candidate) => candidate.schemaPath.length === split && candidate.schemaPath.every((part, index) => part.module === path[index].module.argument && part.name === path[index].name));
+        if (!operation) continue;
+        const parameterPath = path.slice(split);
+        if (operation.kind === "notification") {
+          if (!parameterPath.length) continue;
+          return walkSchemaSegments(operation.data, parameterPath);
+        }
+        if (parameterPath[0]?.name !== "input" && parameterPath[0]?.name !== "output") continue;
+        return walkSchemaSegments(operation[parameterPath[0].name], parameterPath.slice(1));
+      }
+      return void 0;
+    };
+    const deviableProperties = /* @__PURE__ */ new Set(["config", "default", "mandatory", "max-elements", "min-elements", "must", "type", "unique", "units"]);
+    const repeatableProperty = (node, property) => property === "must" || property === "unique" || property === "default" && node.kind === "leaf-list";
+    const refreshConfig = (node, inheritedConfig) => {
+      const ownConfig = node.properties.config?.[0]?.argument;
+      node.config = ownConfig === "true" ? true : ownConfig === "false" ? false : inheritedConfig;
+      node.children.forEach((child) => refreshConfig(child, node.config));
+    };
+    const deviationSources = modules.flatMap((module) => [module, ...submodulesFor(module)].flatMap(
+      (source) => childrenOf(source, "deviation").map((statement) => ({ module, source, statement }))
+    ));
+    for (const { module, source, statement } of deviationSources) {
+      const path = qnamePath(source, statement.argument ?? "");
+      const targetLocation = path && locateTarget(path);
+      const operationLocation = !targetLocation && path ? locateOperationTarget(path) : void 0;
+      if (!targetLocation && !operationLocation) {
+        report("unresolved-deviation", `Deviation target '${statement.argument ?? ""}' was not found`, module, statement);
+        continue;
+      }
+      const { siblings, index, node } = targetLocation ?? operationLocation;
+      node.deviations.push(statement);
+      let removed = false;
+      for (const deviate of childrenOf(statement, "deviate")) {
+        const action = deviate.argument;
+        if (action === "not-supported") {
+          siblings.splice(index, 1);
+          removed = true;
+          break;
+        }
+        if (action !== "add" && action !== "replace" && action !== "delete") {
+          report("invalid-deviation", `Unknown deviate operation '${action ?? ""}'`, module, deviate);
+          continue;
+        }
+        for (const property of deviate.children) {
+          if (!deviableProperties.has(property.keyword)) {
+            report("invalid-deviation", `Property '${property.keyword}' cannot be changed by a deviation`, module, property);
+            continue;
+          }
+          const current = node.properties[property.keyword] ?? [];
+          if (action === "add") {
+            if (!repeatableProperty(node, property.keyword) && current.length > 0) {
+              report("invalid-deviation", `Cannot add '${property.keyword}': the property already exists`, module, property);
+              continue;
+            }
+            node.properties[property.keyword] = [...current, property];
+          } else if (action === "replace") {
+            if (current.length === 0) {
+              report("invalid-deviation", `Cannot replace '${property.keyword}': the property does not exist`, module, property);
+              continue;
+            }
+            node.properties[property.keyword] = [...deviate.children.filter((child) => child.keyword === property.keyword)];
+          } else {
+            const match = current.findIndex((existing) => existing.argument === property.argument);
+            if (match < 0) {
+              report("invalid-deviation", `Cannot delete '${property.keyword} ${property.argument ?? ""}': no matching property exists`, module, property);
+              continue;
+            }
+            node.properties[property.keyword] = current.filter((_, currentIndex) => currentIndex !== match);
+          }
+        }
+      }
+      if (removed) continue;
+      node.must = node.properties.must ?? [];
+      const replacementType = node.properties.type?.[0];
+      if (replacementType) {
+        node.type = replacementType;
+        const resolved = resolveType2(module, replacementType);
+        if (!resolved.name) report("invalid-deviation", `Replacement type '${replacementType.argument ?? ""}' could not be resolved`, module, replacementType);
+        else {
+          node.resolvedType = resolved.name;
+          node.typedefChain = resolved.chain;
+          node.typedefChainModules = resolved.chainModules;
+        }
+      }
+    }
+    roots.forEach((node) => refreshConfig(node, true));
+  }
+
   // src/yang/compiler.ts
   function documentOf(schema, documentName) {
     return schema.modules.find((module) => module.argument === documentName) ?? schema.submodules.find((submodule) => submodule.argument === documentName);
@@ -5819,39 +5925,6 @@ var YangEngine = (() => {
       report,
       dataKinds: DATA_KINDS
     });
-    const walkSchemaSegments = (siblings, path) => {
-      for (let partIndex = 0; partIndex < path.length; partIndex++) {
-        const part = path[partIndex];
-        const index = siblings.findIndex((node2) => node2.module === part.module.argument && node2.name === part.name);
-        if (index < 0) return void 0;
-        const node = siblings[index];
-        if (partIndex === path.length - 1) return { siblings, index, node };
-        siblings = node.children;
-      }
-      return void 0;
-    };
-    const locateTarget = (path) => walkSchemaSegments(roots, path);
-    const locateOperationTarget = (path) => {
-      for (let split = path.length; split >= 1; split--) {
-        const operation = operations.find((candidate) => candidate.schemaPath.length === split && candidate.schemaPath.every((part, index) => part.module === path[index].module.argument && part.name === path[index].name));
-        if (!operation) continue;
-        const parameterPath = path.slice(split);
-        if (operation.kind === "notification") {
-          if (!parameterPath.length) continue;
-          return walkSchemaSegments(operation.data, parameterPath);
-        }
-        if (parameterPath[0]?.name !== "input" && parameterPath[0]?.name !== "output") continue;
-        return walkSchemaSegments(operation[parameterPath[0].name], parameterPath.slice(1));
-      }
-      return void 0;
-    };
-    const deviableProperties = /* @__PURE__ */ new Set(["config", "default", "mandatory", "max-elements", "min-elements", "must", "type", "unique", "units"]);
-    const repeatableProperty = (node, property) => property === "must" || property === "unique" || property === "default" && node.kind === "leaf-list";
-    const refreshConfig = (node, inheritedConfig) => {
-      const ownConfig = node.properties.config?.[0]?.argument;
-      node.config = ownConfig === "true" ? true : ownConfig === "false" ? false : inheritedConfig;
-      node.children.forEach((child) => refreshConfig(child, node.config));
-    };
     const operations = [];
     const compileOperation = (module, statement, parentPath = "", parentSchemaPath = [], sourceModule = module) => {
       if (statement.keyword !== "rpc" && statement.keyword !== "action" && statement.keyword !== "notification") return;
@@ -5933,74 +6006,7 @@ var YangEngine = (() => {
       }
       checkDuplicates(targetNodes, augment.module);
     }
-    const deviationSources = modules.flatMap((module) => [module, ...submodulesFor(module)].flatMap(
-      (source) => childrenOf(source, "deviation").map((statement) => ({ module, source, statement }))
-    ));
-    for (const { module, source, statement } of deviationSources) {
-      const path = qnamePath(source, statement.argument ?? "");
-      const targetLocation = path && locateTarget(path);
-      const operationLocation = !targetLocation && path ? locateOperationTarget(path) : void 0;
-      if (!targetLocation && !operationLocation) {
-        report("unresolved-deviation", `Deviation target '${statement.argument ?? ""}' was not found`, module, statement);
-        continue;
-      }
-      const { siblings, index, node } = targetLocation ?? operationLocation;
-      node.deviations.push(statement);
-      let removed = false;
-      for (const deviate of childrenOf(statement, "deviate")) {
-        const action = deviate.argument;
-        if (action === "not-supported") {
-          siblings.splice(index, 1);
-          removed = true;
-          break;
-        }
-        if (action !== "add" && action !== "replace" && action !== "delete") {
-          report("invalid-deviation", `Unknown deviate operation '${action ?? ""}'`, module, deviate);
-          continue;
-        }
-        for (const property of deviate.children) {
-          if (!deviableProperties.has(property.keyword)) {
-            report("invalid-deviation", `Property '${property.keyword}' cannot be changed by a deviation`, module, property);
-            continue;
-          }
-          const current = node.properties[property.keyword] ?? [];
-          if (action === "add") {
-            if (!repeatableProperty(node, property.keyword) && current.length > 0) {
-              report("invalid-deviation", `Cannot add '${property.keyword}': the property already exists`, module, property);
-              continue;
-            }
-            node.properties[property.keyword] = [...current, property];
-          } else if (action === "replace") {
-            if (current.length === 0) {
-              report("invalid-deviation", `Cannot replace '${property.keyword}': the property does not exist`, module, property);
-              continue;
-            }
-            node.properties[property.keyword] = [...deviate.children.filter((child) => child.keyword === property.keyword)];
-          } else {
-            const match = current.findIndex((existing) => existing.argument === property.argument);
-            if (match < 0) {
-              report("invalid-deviation", `Cannot delete '${property.keyword} ${property.argument ?? ""}': no matching property exists`, module, property);
-              continue;
-            }
-            node.properties[property.keyword] = current.filter((_, currentIndex) => currentIndex !== match);
-          }
-        }
-      }
-      if (removed) continue;
-      node.must = node.properties.must ?? [];
-      const replacementType = node.properties.type?.[0];
-      if (replacementType) {
-        node.type = replacementType;
-        const resolved = resolveType2(module, replacementType);
-        if (!resolved.name) report("invalid-deviation", `Replacement type '${replacementType.argument ?? ""}' could not be resolved`, module, replacementType);
-        else {
-          node.resolvedType = resolved.name;
-          node.typedefChain = resolved.chain;
-          node.typedefChainModules = resolved.chainModules;
-        }
-      }
-    }
-    roots.forEach((node) => refreshConfig(node, true));
+    applyDeviations({ modules, roots, operations, submodulesFor, qnamePath, resolveType: resolveType2, report });
     const identities = [];
     for (const module of modules) {
       for (const source of [module, ...submodulesFor(module)]) {
