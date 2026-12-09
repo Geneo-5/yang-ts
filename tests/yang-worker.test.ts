@@ -128,7 +128,7 @@ describe("createYangRunner", () => {
 
 describe("createYangRunner cancelAll with a worker", () => {
   it("posts a cancel per pending task to the transport", async () => {
-    const transport = emulateWorkerSide((request, reply) => {
+    const transport = emulateWorkerSide((request) => {
       if (request.kind === "cancel") return;
       // Never answer — the tasks stay pending.
     });
