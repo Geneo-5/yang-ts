@@ -163,3 +163,158 @@ describe("watchYangLibrary notification trigger (10.2.4.3)", () => {
     expect(FakeEventSource.instances[0]!.isClosed).toBe(true);
   });
 });
+
+describe("watchYangLibrary trigger gap arms", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    FakeEventSource.instances = [];
+  });
+  afterEach(() => vi.useRealTimers());
+
+  function deferredClient(ids: string[]) {
+    let index = 0;
+    const resolvers: Array<() => void> = [];
+    const seen: string[] = [];
+    const client = {
+      send: async (request: { path: string }) => {
+        seen.push(request.path);
+        const id = ids[Math.min(index, ids.length - 1)]!;
+        index += 1;
+        return new Promise(resolve => resolvers.push(() => resolve({
+          status: 200, headers: { get: () => null }, json: async () => ({ "ietf-yang-library:content-id": id }),
+        })));
+      },
+    } as unknown as RestconfClient;
+    return { client, seen, flush: () => resolvers.shift()?.() };
+  }
+
+  it("ignores a notification with an unparseable payload", async () => {
+    const changes: Array<{ previous: string; current: string }> = [];
+    const { client, seen } = watchRoutes(["v1", "v2"]);
+    const stop = watchYangLibrary(client, {
+      intervalMs: 60_000,
+      libraryResource: "ietf-yang-library:yang-library",
+      onChange: c => changes.push(c),
+      trigger: { baseUrl: "https://host", fetchImpl: discoveryFetch, createEventSource: url => new FakeEventSource(url) as unknown as EventSource },
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(0);
+    FakeEventSource.instances[0]!.onmessage?.({ data: "not json at all" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(seen).toEqual([CONTENT_ID_ROUTE]);
+    expect(changes).toEqual([]);
+    stop();
+  });
+
+  it("degrades to polling when no EventSource factory is available", async () => {
+    const changes: Array<{ previous: string; current: string }> = [];
+    const { client, seen } = watchRoutes(["v1", "v2"]);
+    const stop = watchYangLibrary(client, {
+      intervalMs: 1000,
+      libraryResource: "ietf-yang-library:yang-library",
+      onChange: c => changes.push(c),
+      trigger: { baseUrl: "https://host", fetchImpl: discoveryFetch },
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(seen).toEqual([CONTENT_ID_ROUTE]);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(changes).toEqual([{ previous: "v1", current: "v2", flavour: "yang-library" }]);
+    stop();
+  });
+
+  it("re-reads once the in-flight poll settles when a notification arrives mid-poll", async () => {
+    const changes: Array<{ previous: string; current: string }> = [];
+    const { client, seen, flush } = deferredClient(["v1", "v2"]);
+    const stop = watchYangLibrary(client, {
+      intervalMs: 60_000,
+      libraryResource: "ietf-yang-library:yang-library",
+      onChange: c => changes.push(c),
+      trigger: { baseUrl: "https://host", fetchImpl: discoveryFetch, createEventSource: url => new FakeEventSource(url) as unknown as EventSource },
+    });
+    await vi.advanceTimersByTimeAsync(0);           // tick → poll → send#1 pending
+    expect(seen).toEqual([CONTENT_ID_ROUTE]);
+    await vi.advanceTimersByTimeAsync(0);           // discovery + source open
+    FakeEventSource.instances[0]!.onmessage?.({ data: notificationPayload("yang-library-change") });
+    flush();                                        // baseline poll settles
+    await vi.advanceTimersByTimeAsync(0);           // finally → pendingTrigger → re-poll
+    expect(seen).toEqual([CONTENT_ID_ROUTE, CONTENT_ID_ROUTE]);
+    flush();                                        // re-poll settles
+    await vi.advanceTimersByTimeAsync(0);
+    expect(changes).toEqual([{ previous: "v1", current: "v2", flavour: "yang-library" }]);
+    stop();
+  });
+
+  it("ignores a notification that arrives after stop", async () => {
+    const changes: Array<{ previous: string; current: string }> = [];
+    const { client, seen } = watchRoutes(["v1", "v2"]);
+    const stop = watchYangLibrary(client, {
+      intervalMs: 60_000,
+      libraryResource: "ietf-yang-library:yang-library",
+      onChange: c => changes.push(c),
+      trigger: { baseUrl: "https://host", fetchImpl: discoveryFetch, createEventSource: url => new FakeEventSource(url) as unknown as EventSource },
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(0);
+    stop();
+    FakeEventSource.instances[0]!.onmessage?.({ data: notificationPayload("yang-library-change") });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(seen).toEqual([CONTENT_ID_ROUTE]);
+    expect(changes).toEqual([]);
+  });
+
+  it("does not schedule the next timer when aborted mid-poll", async () => {
+    const controller = new AbortController();
+    const { client, seen, flush } = deferredClient(["v1"]);
+    watchYangLibrary(client, {
+      intervalMs: 1000,
+      libraryResource: "ietf-yang-library:yang-library",
+      signal: controller.signal,
+      onChange: () => void 0,
+    });
+    await vi.advanceTimersByTimeAsync(0);           // tick → poll → send pending
+    controller.abort();
+    flush();                                        // baseline poll settles after abort
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(seen).toEqual([CONTENT_ID_ROUTE]);
+  });
+
+  it("stays on polling when the EventSource factory throws synchronously", async () => {
+    const changes: Array<{ previous: string; current: string }> = [];
+    const { client, seen } = watchRoutes(["v1", "v2"]);
+    const stop = watchYangLibrary(client, {
+      intervalMs: 1000,
+      libraryResource: "ietf-yang-library:yang-library",
+      onChange: c => changes.push(c),
+      trigger: { baseUrl: "https://host", fetchImpl: discoveryFetch, createEventSource: (() => { throw new Error("boom"); }) as unknown as (url: string) => EventSource },
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(seen).toEqual([CONTENT_ID_ROUTE]);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(changes).toEqual([{ previous: "v1", current: "v2", flavour: "yang-library" }]);
+    stop();
+  });
+
+  it("passes encoding and restconfRoot through to stream discovery", async () => {
+    const xmlDiscovery = (async (): Promise<Response> => ({
+      ok: true, status: 200,
+      json: async () => ({
+        "ietf-restconf-monitoring:restconf-state": {
+          streams: { stream: [{ name: "NETCONF", access: [{ encoding: "xml", location: "/custom/streams/netconf-xml" }] }] },
+        },
+      }),
+    } as unknown as Response)) as unknown as typeof fetch;
+    const changes: Array<{ previous: string; current: string }> = [];
+    const { client } = watchRoutes(["v1"]);
+    const stop = watchYangLibrary(client, {
+      intervalMs: 60_000,
+      libraryResource: "ietf-yang-library:yang-library",
+      onChange: c => changes.push(c),
+      trigger: { baseUrl: "https://host", restconfRoot: "/custom", encoding: "xml", fetchImpl: xmlDiscovery, createEventSource: url => new FakeEventSource(url) as unknown as EventSource },
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(FakeEventSource.instances).toHaveLength(1);
+    expect(FakeEventSource.instances[0]!.url).toContain("/custom");
+    stop();
+  });
+});

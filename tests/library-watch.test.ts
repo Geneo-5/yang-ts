@@ -161,3 +161,70 @@ describe("watchYangLibrary (10.2.4.2)", () => {
     expect(seen.length).toBe(before);
   });
 });
+
+describe("readYangLibraryId gap arms", () => {
+  it("throws when the payload is not an object", async () => {
+    for (const body of [["x"], "str", 42]) {
+      const client = fakeClient({ [CONTENT_ID_ROUTE]: { body } }, []);
+      await expect(readYangLibraryId(client, { libraryResource: "ietf-yang-library:yang-library" })).rejects.toThrow(/content-id/);
+    }
+  });
+
+  it("rethrows a non-404 detection failure", async () => {
+    const client = fakeClient({ [VERSION_ROUTE]: { status: 500, body: {} } }, []);
+    await expect(readYangLibraryId(client, { libraryResource: "auto" })).rejects.toThrow(/HTTP 500/);
+  });
+});
+
+describe("watchYangLibrary gap arms", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it("clamps the default interval and polls on the clamped schedule", async () => {
+    let index = 0;
+    const ids = ["v1", "v2"];
+    const seen: string[] = [];
+    const client = {
+      send: async (request: { path: string }) => {
+        seen.push(request.path);
+        const id = ids[Math.min(index, ids.length - 1)]!;
+        index += 1;
+        return { status: 200, headers: { get: () => null }, json: async () => ({ "ietf-yang-library:content-id": id }) };
+      },
+    } as unknown as RestconfClient;
+    const changes: unknown[] = [];
+    const stop = watchYangLibrary(client, { libraryResource: "ietf-yang-library:yang-library", onChange: c => changes.push(c) });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(seen).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(59_999);
+    expect(seen).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(seen).toHaveLength(2);
+    expect(changes).toEqual([{ previous: "v1", current: "v2", flavour: "yang-library" }]);
+    stop();
+  });
+
+  it("detects the flavour with 'auto' during polling", async () => {
+    let index = 0;
+    const ids = ["v1", "v2"];
+    const seen: string[] = [];
+    const client = {
+      send: async (request: { path: string }) => {
+        seen.push(request.path);
+        if (request.path === VERSION_ROUTE) {
+          return { status: 200, headers: { get: () => null }, json: async () => ({ "ietf-restconf:yang-library-version": "2019-01-04" }) };
+        }
+        const id = ids[Math.min(index, ids.length - 1)]!;
+        index += 1;
+        return { status: 200, headers: { get: () => null }, json: async () => ({ "ietf-yang-library:content-id": id }) };
+      },
+    } as unknown as RestconfClient;
+    const changes: unknown[] = [];
+    const stop = watchYangLibrary(client, { intervalMs: 1000, onChange: c => changes.push(c) });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(seen).toEqual([VERSION_ROUTE, CONTENT_ID_ROUTE]);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(changes).toEqual([{ previous: "v1", current: "v2", flavour: "yang-library" }]);
+    stop();
+  });
+});
