@@ -11,7 +11,7 @@ jobs:
     # package name tracks the distribution — libyang2-tools (<= 24.04),
     # libyang3-tools (26.04 LTS), libyang-tools (26.10+, libyang 6) — so a
     # floating runner silently installs the wrong one. Pin and bump deliberately.
-    runs-on: ubuntu-26.10
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -27,7 +27,7 @@ jobs:
       # A wrong package name fails this step loudly — it never silently skips.
       - run: |
           cat /etc/os-release | head -2
-          sudo apt-get update && sudo apt-get install -y libyang-tools && yanglint --version
+          sudo apt-get update && sudo apt-get install -y libyang3-tools && yanglint --version
       - run: npm test
       - run: npm run test:coverage
       - run: npm run next-static:e2e
@@ -40,7 +40,7 @@ jobs:
     # the audit stay in the main job; the example itself runs React 19 (Next 16).
     # The Pages Router is the only route that consumes the installed react, so
     # the browser leg exercises it alone (10.4.10.7).
-    runs-on: ubuntu-26.10
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -50,7 +50,7 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: |
-          sudo apt-get update && sudo apt-get install -y libyang-tools && yanglint --version
+          sudo apt-get update && sudo apt-get install -y libyang3-tools && yanglint --version
       - run: npm install --no-save react@^18 react-dom@^18 @types/react@^18 @types/react-dom@^18
       - name: Guard — the install must land on React 18
         run: node -p "require('react/package.json').version" | grep -q '^18\.'
@@ -65,7 +65,7 @@ jobs:
     # binary) and both e2e variants (the audit rides inside them). Lint and
     # coverage drop out: they cannot vary with the Next major. Next 15 runs the
     # installed React 19, so nothing is pinned per leg (10.5.8.2).
-    runs-on: ubuntu-26.10
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -75,7 +75,7 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: |
-          sudo apt-get update && sudo apt-get install -y libyang-tools && yanglint --version
+          sudo apt-get update && sudo apt-get install -y libyang3-tools && yanglint --version
       - run: npm install --no-save next@^15
       - name: Guard — the install must land on Next 15
         run: node -p "require('next/package.json').version" | grep -q '^15\.'
