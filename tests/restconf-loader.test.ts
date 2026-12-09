@@ -280,3 +280,56 @@ describe("RESTCONF loader hardening (RFC 8040/8525)", () => {
     expect(signals.filter(signal => signal === controller.signal).length).toBe(2);
   });
 });
+
+describe("RESTCONF loader pinned-revision arms", () => {
+  const TWO_REVISIONS = {
+    "ietf-yang-library:modules-state": {
+      module: [
+        { name: "oven", revision: "2020-01-01", location: "https://host/oven@2020.yang" },
+        { name: "oven", revision: "2021-06-01", location: "https://host/oven@2021.yang" },
+      ],
+    },
+  };
+
+  it("pins the requested revision when one row matches exactly", async () => {
+    const calls: Call[] = [];
+    const loader = createRestconfModuleLoader({
+      baseUrl: "http://server",
+      libraryPayload: TWO_REVISIONS,
+      fetchImpl: fakeFetch(TWO_REVISIONS, { "oven@2021": OVEN, "oven@2020": BREAD }, calls),
+    });
+    const document = await loader.loadModule("oven", "2021-06-01");
+    expect(typeof document).toBe("string");
+    expect(String(document)).toContain("urn:oven");
+    expect(calls.some(c => c.url.includes("oven@2021"))).toBe(true);
+  });
+
+  it("returns undefined for a pinned revision no row carries when several rows compete", async () => {
+    const calls: Call[] = [];
+    const loader = createRestconfModuleLoader({
+      baseUrl: "http://server",
+      libraryPayload: TWO_REVISIONS,
+      fetchImpl: fakeFetch(TWO_REVISIONS, { "oven@2021": OVEN, "oven@2020": BREAD }, calls),
+    });
+    const document = await loader.loadModule("oven", "1999-01-01");
+    expect(document).toBeUndefined();
+  });
+
+  it("falls through to the newest row when the pin misses and only one row competes", async () => {
+    const calls: Call[] = [];
+    // A revision-less row passes the pin filter (entry.revision === undefined),
+    // so the pin miss falls through to the newest-row arm instead of bailing.
+    const single = {
+      "ietf-yang-library:modules-state": {
+        module: [{ name: "oven", location: "https://host/oven@2020.yang" }],
+      },
+    };
+    const loader = createRestconfModuleLoader({
+      baseUrl: "http://server",
+      libraryPayload: single,
+      fetchImpl: fakeFetch(single, { "oven@2020": OVEN }, calls),
+    });
+    const document = await loader.loadModule("oven", "1999-01-01");
+    expect(String(document)).toContain("urn:oven");
+  });
+});

@@ -181,3 +181,47 @@ describe("get-schema fallback (10.2.5.3)", () => {
     expect(calls.some(c => c.url.includes("yang?module="))).toBe(false);
   });
 });
+
+describe("get-schema failure arms", () => {
+  it("rides a network-level fetch rejection as a get-schema diagnostic naming the cause", async () => {
+    const calls: Call[] = [];
+    const rejecting = (async (): Promise<Response> => { throw new Error("socket hangup"); }) as unknown as typeof fetch;
+    const loader = createRestconfModuleLoader({
+      baseUrl: "http://server",
+      libraryPayload: LIBRARY,
+      fetchImpl: rejecting,
+      getSchema: true,
+    });
+    const set = await resolve(loader);
+    expect(set.modules.some(m => m.argument === "oven")).toBe(false);
+    const diagnostic = set.diagnostics.find(d => /get-schema/.test(d.message));
+    expect(diagnostic, JSON.stringify(set.diagnostics)).toBeDefined();
+    expect(diagnostic!.message).toContain("socket hangup");
+    expect(calls).toEqual([]);
+  });
+
+  it("rides an unreadable get-schema response as a get-schema diagnostic", async () => {
+    const calls: Call[] = [];
+    const unreadable = (async (input: RequestInfo | URL): Promise<Response> => {
+      const url = String(input);
+      calls.push({ method: "GET", url });
+      if (url.includes("modules-state")) {
+        return { ok: true, status: 200, json: async () => LIBRARY } as unknown as Response;
+      }
+      if (url.includes("operations/ietf-netconf-monitoring:get-schema")) {
+        return { ok: true, status: 200, json: async () => { throw new Error("bad json"); } } as unknown as Response;
+      }
+      return { ok: false, status: 404, text: async () => "" } as unknown as Response;
+    }) as unknown as typeof fetch;
+    const loader = createRestconfModuleLoader({
+      baseUrl: "http://server",
+      fetchImpl: unreadable,
+      getSchema: true,
+    });
+    const set = await resolve(loader);
+    expect(set.modules.some(m => m.argument === "oven")).toBe(false);
+    const diagnostic = set.diagnostics.find(d => /get-schema/.test(d.message));
+    expect(diagnostic, JSON.stringify(set.diagnostics)).toBeDefined();
+    expect(diagnostic!.message).toMatch(/unreadable response/);
+  });
+});
