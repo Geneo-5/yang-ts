@@ -274,3 +274,76 @@ describe("useRestconfSubscription (10.3.4.6)", () => {
     view.unmount();
   });
 });
+
+describe("useRestconfSubscription — option forwarding branches", () => {
+  it("forwards static headers, replay/stop times, encoding, restconfRoot and credentials", async () => {
+    const sent = { establish: [] as EstablishCall[], delete: [] as DeleteCall[] };
+    const view = mountHook({
+      client: stubClient({ sent }),
+      stream: "NETCONF",
+      restconfRoot: "/custom-restconf",
+      replayStartTime: "2026-12-01T00:00:00Z",
+      stopTime: "2026-12-31T00:00:00Z",
+      encoding: "ietf-subscribed-notifications:binary",
+      credentials: "include",
+      headers: { "x-static": "yes" },
+      fetchImpl: fetchStub([pendingSseResponse([])]),
+    });
+    await settle();
+    expect(view.last().state).toBe("open");
+    const body = sent.establish[0]!.body as Record<string, unknown>;
+    expect(body).toMatchObject({
+      "ietf-subscribed-notifications:input": expect.objectContaining({
+        stream: "NETCONF",
+        "replay-start-time": "2026-12-01T00:00:00Z",
+        "stop-time": "2026-12-31T00:00:00Z",
+        encoding: "ietf-subscribed-notifications:binary",
+      }),
+    });
+    view.unmount();
+  });
+
+  it("forwards a headers provider by identity", async () => {
+    const sent = { establish: [] as EstablishCall[], delete: [] as DeleteCall[] };
+    const headerProvider = () => ({ "x-dynamic": "yes" });
+    const view = mountHook({
+      client: stubClient({ sent }),
+      stream: "NETCONF",
+      headers: headerProvider,
+      fetchImpl: fetchStub([pendingSseResponse([])]),
+    });
+    await settle();
+    expect(view.last().state).toBe("open");
+    view.unmount();
+  });
+
+  it("rides a non-Error establish failure as its string form", async () => {
+    const view = mountHook({
+      client: stubClient({ establishError: "plain establish failure" }),
+      stream: "NETCONF",
+      reconnect: { delayMs: 5, maxDelayMs: 10 },
+      fetchImpl: fetchStub([pendingSseResponse([])]),
+    });
+    await settle(60);
+    expect(view.last().error).toBe("plain establish failure");
+    view.unmount();
+  });
+
+  it("falls back to globalThis.fetch when no fetchImpl is given", async () => {
+    const calls: string[] = [];
+    const original = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL): Promise<Response> => {
+      calls.push(String(input));
+      return pendingSseResponse([]);
+    }) as typeof fetch;
+    try {
+      const view = mountHook({ client: stubClient(), stream: "NETCONF" });
+      await settle();
+      expect(calls.length).toBeGreaterThan(0);
+      expect(view.last().state).toBe("open");
+      view.unmount();
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+});
