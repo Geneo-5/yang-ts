@@ -10,7 +10,11 @@ built and tested with React 19 and Next.js 16; it is not run on React 18 — the
 React 18 CI leg exercises type-checking and the jsdom suites plus the Pages
 Router route alone (`node scripts/next-static-e2e.mjs pages`), because the App
 Router of Next 16 executes its own bundled React rather than the installed one.
-Its E2E checks
+A second CI leg runs the same example on Next.js 15 (`next@^15`, installed with
+`--no-save` plus a major-15 guard): it proves type-checking, the jsdom suites
+and the init acceptance (which spawns the repo's `next` binary) and the static
+export under both e2e variants — lint and coverage stay in the main job, as
+they cannot vary with the Next major. Its E2E checks
 build and serve the exported files, discover the oven module through the mock
 YANG Library, validate and PATCH configuration, and invoke an RPC in Chromium.
 The separate `next-static:e2e:basepath` run repeats that path under
