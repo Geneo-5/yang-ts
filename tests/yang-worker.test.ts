@@ -82,6 +82,13 @@ describe("createYangRunner", () => {
     await expect(crashed).rejects.toBeInstanceOf(YangTaskCancelledError);
   });
 
+  it("fallback path: a rejected task rides as an Error with the original name", async () => {
+    const runner = createYangRunner({ parseXml: parser });
+    const compiled = await runner.compile([SCHEMA_SOURCE]);
+    const broken = runner.validate(compiled.schema as CompiledYangSchema, "<not>matching");
+    await expect(broken).rejects.toMatchObject({ name: "ParseError" });
+  });
+
   it("worker path: id-routed replies, error flavor, cancelled tasks", async () => {
     const schema = await runnerLater();
     const transport = emulateWorkerSide((request, reply) => {
@@ -116,6 +123,26 @@ describe("createYangRunner", () => {
     // are thrown, never smuggled through as an invalid verdict.
     const broken = runner.validate(schema, "<not>matching");
     await expect(broken).rejects.toMatchObject({ name: "ParseError" });
+  });
+});
+
+describe("createYangRunner cancelAll with a worker", () => {
+  it("posts a cancel per pending task to the transport", async () => {
+    const transport = emulateWorkerSide((request, reply) => {
+      if (request.kind === "cancel") return;
+      // Never answer — the tasks stay pending.
+    });
+    const runner = createYangRunner({
+      worker: transport as unknown as Parameters<typeof createYangRunner>[0]["worker"],
+      parseXml: parser,
+    });
+    const slow = runner.compile([SCHEMA_SOURCE]);
+    const alsoSlow = runner.candidates({} as CompiledYangSchema, "<x/>", "/level");
+    runner.cancelAll();
+    await expect(slow).rejects.toBeInstanceOf(YangTaskCancelledError);
+    await expect(alsoSlow).rejects.toBeInstanceOf(YangTaskCancelledError);
+    const cancels = transport.sent.filter(m => m.kind === "cancel");
+    expect(cancels).toHaveLength(2);
   });
 });
 
