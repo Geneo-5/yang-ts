@@ -3,6 +3,7 @@ import { childOf, childrenOf } from "./parser.js";
 import { YangModuleSet } from "./module-set.js";
 import { BUILTIN_TYPES, RESTRICTION_BUILTINS } from "../types/builtins.js";
 import { compileXsdPattern } from "../types/xsd-pattern.js";
+import { createFeatureEvaluator } from "./feature-eval.js";
 
 /** The document (module or submodule) named `documentName`, or `undefined`. */
 export function documentOf(schema: CompiledYangSchema, documentName: string): YangModule | undefined {
@@ -495,80 +496,15 @@ export function compileYangModules(moduleSet: YangModuleSet, options: YangCompil
     return familyIndexOf(module)[kind === "typedef" ? "typedefs" : "groupings"].get(name);
   };
   const builtinTypes = BUILTIN_TYPES;
-  const featureCache = new Map<string, boolean>();
-  const evaluatingFeatures = new Set<string>();
-  const evaluateFeature = (moduleName: string, expression: string, source: YangStatement): boolean => {
-    const cacheKey = `${moduleName}:${expression}`;
-    if (featureCache.has(cacheKey)) return featureCache.get(cacheKey)!;
-    const context = [...modules, ...submodules].find(module => module.argument === moduleName);
-    if (!context) return false;
-    const tokens = expression.match(/[A-Za-z_][A-Za-z0-9_.-]*(?::[A-Za-z_][A-Za-z0-9_.-]*)?|[()]/g) ?? [];
-    if (tokens.join("") !== expression.replace(/\s+/g, "")) {
-      report("invalid-feature-expression", `Invalid if-feature expression '${expression}'`, context, source);
-      featureCache.set(cacheKey, false);
-      return false;
-    }
-    let index = 0;
-    const peek = () => tokens[index];
-    const primary = (): boolean => {
-      if (peek() === "not") { index++; return !primary(); }
-      if (peek() === "(") {
-        index++;
-        const value = disjunction();
-        if (peek() !== ")") throw new Error("Missing closing parenthesis");
-        index++;
-        return value;
-      }
-      const token = tokens[index++];
-      if (!token || token === "and" || token === "or" || token === ")") throw new Error("Expected feature identifier");
-      const resolved = resolveQName(context, token, modules);
-      const feature = resolved
-        ? relatedSources(resolved.module).flatMap(declared => childrenOf(declared, "feature")).find(declared => declared.argument === resolved.name)
-        : undefined;
-      if (!resolved || !feature) {
-        report("unresolved-feature", `Feature '${token}' could not be resolved`, context, source);
-        return false;
-      }
-      // No supplied feature set means every declared feature is available,
-      // matching how feature-gated nodes are kept by default.
-      if (options.enabledFeatures && !options.enabledFeatures.has(`${canonicalModule(resolved.module).argument}:${resolved.name}`)) return false;
-      // RFC 7950 section 7.20.2: a feature's own if-feature gates the feature
-      // itself; the inner expression resolves in the feature's declaring
-      // module. An in-flight name seen again means the requirements cycle.
-      const requirements = childrenOf(feature, "if-feature").map(item => ({ module: resolved.module.argument, expression: item.argument ?? "", source: item }));
-      if (!requirements.length) return true;
-      const stackKey = `${resolved.module.argument}:${resolved.name}`;
-      if (evaluatingFeatures.has(stackKey)) return false;
-      evaluatingFeatures.add(stackKey);
-      try {
-        return requirements.every(requirement => evaluateFeature(requirement.module, requirement.expression, requirement.source));
-      } finally {
-        evaluatingFeatures.delete(stackKey);
-      }
-    };
-    const conjunction = (): boolean => {
-      let value = primary();
-      while (peek() === "and") { index++; const right = primary(); value = value && right; }
-      return value;
-    };
-    const disjunction = (): boolean => {
-      let value = conjunction();
-      while (peek() === "or") { index++; const right = conjunction(); value = value || right; }
-      return value;
-    };
-    try {
-      const value = disjunction();
-      if (index !== tokens.length) throw new Error("Unexpected token");
-      featureCache.set(cacheKey, value);
-      return value;
-    } catch {
-      report("invalid-feature-expression", `Invalid if-feature expression '${expression}'`, context, source);
-      featureCache.set(cacheKey, false);
-      return false;
-    }
-  };
-  const featureRequirementsEnabled = (requirements: readonly { module: string; expression: string; source: YangStatement }[]) =>
-    requirements.every(requirement => evaluateFeature(requirement.module, requirement.expression, requirement.source));
+  const { featureRequirementsEnabled } = createFeatureEvaluator({
+    modules,
+    submodules,
+    enabledFeatures: options.enabledFeatures,
+    report,
+    resolveQName,
+    relatedSources,
+    canonicalModule,
+  });
   const resolveType = (owner: YangModule, type: YangStatement, stack: readonly string[] = [], scope: readonly ScopeLevel[] = []): { name?: string; chain: YangStatement[]; chainModules: string[] } => {
     const typeName = type.argument ?? "";
     if (builtinTypes.has(typeName)) return { name: typeName, chain: [], chainModules: [] };
