@@ -228,3 +228,52 @@ describe("useValidatedGetBody (10.4.8)", () => {
     await unmount(root, container);
   });
 });
+
+describe("useValidatedGetBody — rejection and cancel arms", () => {
+  it("rides a worker error reply as error text, never a crash", async () => {
+    const schema = await compileSchema();
+    const transport = {
+      sent: [] as YangWorkerRequest[],
+      onmessage: null as ((event: { data: YangWorkerReply }) => void) | null,
+      postMessage(message: YangWorkerRequest) {
+        this.sent.push(message);
+        if (message.kind === "cancel") return;
+        setTimeout(() => this.onmessage?.({ data: { id: message.id, type: "error", name: "AdapterError", message: "adapter locator exploded" } }), 0);
+      },
+      terminate() { /* no-op */ },
+    };
+    const worker = transport as unknown as Parameters<typeof useValidatedGetBody>[0]["worker"];
+    let latest: ReturnType<typeof useValidatedGetBody> | undefined;
+    const { root, container } = mount(createElement(Probe, {
+      schema, body: VALID_BODY, worker, onState: s => { latest = s; },
+    }));
+    await settle();
+    expect(latest?.status).toBe("error");
+    expect(latest?.error).toMatch(/adapter locator exploded/);
+    await unmount(root, container);
+  });
+
+  it("cancel() settles the task and surfaces cancelled", async () => {
+    const schema = await compileSchema();
+    // In-flight task: reply only after cancel lands.
+    const transport = emulateWorkerSide((request, reply) => {
+      if (request.kind === "cancel") return;
+      handleYangTask(request, { parseXml }).then(
+        value => setTimeout(() => reply({ id: request.id, type: "result", value }), 30),
+        (error: unknown) => reply(error instanceof Error
+          ? { id: request.id, type: "error", name: error.name, message: error.message }
+          : { id: request.id, type: "error", name: "Error", message: String(error) }),
+      );
+    });
+    const worker = transport as unknown as Parameters<typeof useValidatedGetBody>[0]["worker"];
+    let latest: ReturnType<typeof useValidatedGetBody> | undefined;
+    const { root, container } = mount(createElement(Probe, {
+      schema, body: VALID_BODY, worker, onState: s => { latest = s; },
+    }));
+    await settle(10);
+    act(() => { latest!.cancel(); });
+    await settle();
+    expect(latest?.status).toBe("cancelled");
+    await unmount(root, container);
+  });
+});
