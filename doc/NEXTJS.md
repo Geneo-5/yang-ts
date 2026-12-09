@@ -34,7 +34,7 @@ build under a URL prefix, set
 `NEXT_PUBLIC_BASE_PATH` (for example `/yang-console`). The integration gates
 are `npm run next-static:e2e` and `npm run next-static:e2e:basepath`; both need
 the Playwright Chromium browser installed. `npm run next-static:check` checks
-the server-free export and the dynamic engine chunk's 256 KiB raw-size budget.
+the server-free export and the dynamic engine chunk's 260 KiB raw-size budget.
 
 Verify Next.js-specific behavior against the official documentation of the
 version in use; the example pins Next.js as a development dependency.
@@ -262,7 +262,7 @@ CSP without `unsafe-eval` is supportable. The directives that matter:
   code in the prerendered HTML or its initial chunks, exactly the expected
   number of dynamically split engine chunks (one per router that pulls the
   engine — `--expected-chunks <n>`, default 1) each within the raw-size
-  budget (default 256 KiB, `--budget <bytes>`). The marker text that flags
+  budget (default 260 KiB, `--budget <bytes>`). The marker text that flags
   engine code can be overridden with `--marker <text>` and a `basePath` with
   `--base-path <prefix>`. Exit codes: `0` clean, `1` usage or missing
   directory, `2` audit findings. `scripts/check-next-static.mjs` delegates to

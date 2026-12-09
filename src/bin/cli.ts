@@ -41,7 +41,7 @@ Commands:
   check-export <out-dir> [--budget <bytes>] [--marker <text>] [--base-path <prefix>] [--expected-chunks <n>]
     Audit a static export: reject server runtime artifacts, require exactly
     --expected-chunks (default 1) dynamically split engine chunks, each within
-    the raw-size budget (default 256 KiB), and reject engine code in the
+    the raw-size budget (default 260 KiB), and reject engine code in the
     prerendered HTML or its initial chunks. --marker overrides the engine-code
     fingerprint; --base-path strips a deployment prefix from initial-chunk srcs.
 

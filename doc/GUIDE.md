@@ -1557,7 +1557,7 @@ Après chaque build, prouvez que l'export reste sans serveur et dans le budget
 avec la CLI : aucun artefact de runtime serveur, aucun code moteur dans le HTML
 prerendu ni ses chunks initiaux, exactement le nombre de chunks moteur attendu
 (un par routeur qui tire le moteur — `--expected-chunks <n>`, 1 par défaut),
-chacun sous le budget brut (256 Kio par défaut, `--budget <octets>`). Le texte
+chacun sous le budget brut (260 Kio par défaut, `--budget <octets>`). Le texte
 de marqueur peut être surchargé (`--marker <texte>`) et un `basePath` passé
 (`--base-path <préfixe>`). Codes de sortie : `0` propre, `1` usage ou répertoire
 manquant, `2` constats d'audit.
