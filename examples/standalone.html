@@ -8618,6 +8618,93 @@ var YangEngine = (() => {
     return out;
   }
 
+  // src/forms/cross-reference.ts
+  function validateCrossReference(field, value, errors, crossReference) {
+    if (field.yangType !== "leafref" && field.yangType !== "identityref") return false;
+    if (!crossReference) return true;
+    if (field.multiple) {
+      if (!Array.isArray(value)) {
+        errors.push({ code: "type.array", message: `${field.label} must be a list of values.` });
+        return false;
+      }
+      let pending = false;
+      value.forEach((item, index) => {
+        const before = errors.length;
+        const verdict = validateCrossReference({ ...field, multiple: false }, item, errors, crossReference);
+        if (verdict) pending = true;
+        else for (const failure of errors.slice(before)) failure.message = `${failure.message} (entry ${index + 1})`;
+      });
+      return pending;
+    }
+    return validateSingleCrossReference(field, value, errors, crossReference);
+  }
+  function validateSingleCrossReference(field, value, errors, crossReference) {
+    if (field.yangType !== "leafref" && field.yangType !== "identityref") return false;
+    if (field.yangType === "leafref") {
+      if (!crossReference.anchor) return true;
+      const schemaNode = findSchemaNodeByPath(crossReference.schema, field.path);
+      if (schemaNode?.resolvedType !== "leafref") return true;
+      const text2 = typeof value === "string" || typeof value === "number" ? String(value) : void 0;
+      if (text2 === void 0 || text2 === "") {
+        errors.push({ code: "type.leafref", message: `${field.label} must be a node reference.` });
+        return false;
+      }
+      const pathArgument = leafrefPathStatementOf(schemaNode)?.argument;
+      if (!pathArgument) return true;
+      const compiled = compileModuleExpression(crossReference.schema, schemaNode.module, pathArgument, schemaNode.declaredIn ?? schemaNode.module);
+      if (!compiled) return true;
+      let reached;
+      try {
+        reached = compiled.select({ node: crossReference.anchor }).filter((child) => child.nodeType === 1 && child.textContent === text2);
+      } catch {
+        return true;
+      }
+      if (!reached.length) {
+        errors.push({ code: "constraint.leafref", message: `${field.label} does not reference an existing node.` });
+        return false;
+      }
+      return false;
+    }
+    const bases = field.restrictions.bases.map((base) => resolveBaseRef(base, field.module, crossReference.schema)).filter((base) => Boolean(base));
+    if (!bases.length) return true;
+    const text = typeof value === "string" ? value.trim() : "";
+    if (!text) {
+      errors.push({ code: "type.identityref", message: `${field.label} must name an identity.` });
+      return false;
+    }
+    const derived = bases.some((base) => matchesIdentityBase(crossReference.schema, text, base, crossReference.anchor));
+    if (!derived) {
+      errors.push({ code: "type.identityref", message: `${field.label} must be an identity derived from ${bases.join(", ")}.` });
+    }
+    return false;
+  }
+  function resolveBaseRef(base, moduleName, schema) {
+    if (!base) return void 0;
+    const separator = base.indexOf(":");
+    if (separator < 0) return `${moduleName}:${base}`;
+    const qualifier = base.slice(0, separator);
+    if (schema.modules.some((module) => module.argument === qualifier)) return base;
+    const owner = schema.modules.find((module) => module.argument === moduleName);
+    const importedName = owner && childrenOf(owner, "import").find((importNode) => childOf(importNode, "prefix")?.argument === qualifier)?.argument;
+    return importedName ? `${importedName}:${base.slice(separator + 1)}` : void 0;
+  }
+  function matchesIdentityBase(schema, value, base, anchor) {
+    if (value.includes(":")) {
+      const qualified = xmlQualifiedIdentity(schema, value, anchor);
+      if (qualified) return qualified === base || isIdentityDerivedFrom(schema, qualified, base);
+      return value === base || isIdentityDerivedFrom(schema, value, base);
+    }
+    return schema.identities.some((identity) => identity.name === value && (identity.module === base.slice(0, base.indexOf(":")) || isIdentityDerivedFrom(schema, `${identity.module}:${identity.name}`, base)));
+  }
+  function xmlQualifiedIdentity(schema, value, anchor) {
+    if (!anchor || !value.includes(":")) return void 0;
+    const separator = value.indexOf(":");
+    const namespace = xmlNamespaceForPrefix(anchor, value.slice(0, separator));
+    if (!namespace) return void 0;
+    const owner = schema.modules.find((module) => childOf(module, "namespace")?.argument === namespace);
+    return owner ? `${owner.argument}:${value.slice(separator + 1)}` : void 0;
+  }
+
   // src/forms/form-model.ts
   function walkFields(schema, nodes, context, inherited, fields, choices) {
     for (const node of nodes) {
@@ -8767,91 +8854,6 @@ var YangEngine = (() => {
     });
     const moduleSet = { roots: [module], modules, submodules: [], diagnostics: [] };
     return compileYangModules(moduleSet, {});
-  }
-  function validateCrossReference(field, value, errors, crossReference) {
-    if (field.yangType !== "leafref" && field.yangType !== "identityref") return false;
-    if (!crossReference) return true;
-    if (field.multiple) {
-      if (!Array.isArray(value)) {
-        errors.push({ code: "type.array", message: `${field.label} must be a list of values.` });
-        return false;
-      }
-      let pending = false;
-      value.forEach((item, index) => {
-        const before = errors.length;
-        const verdict = validateCrossReference({ ...field, multiple: false }, item, errors, crossReference);
-        if (verdict) pending = true;
-        else for (const failure of errors.slice(before)) failure.message = `${failure.message} (entry ${index + 1})`;
-      });
-      return pending;
-    }
-    return validateSingleCrossReference(field, value, errors, crossReference);
-  }
-  function validateSingleCrossReference(field, value, errors, crossReference) {
-    if (field.yangType !== "leafref" && field.yangType !== "identityref") return false;
-    if (field.yangType === "leafref") {
-      if (!crossReference.anchor) return true;
-      const schemaNode = findSchemaNodeByPath(crossReference.schema, field.path);
-      if (schemaNode?.resolvedType !== "leafref") return true;
-      const text2 = typeof value === "string" || typeof value === "number" ? String(value) : void 0;
-      if (text2 === void 0 || text2 === "") {
-        errors.push({ code: "type.leafref", message: `${field.label} must be a node reference.` });
-        return false;
-      }
-      const pathArgument = leafrefPathStatementOf(schemaNode)?.argument;
-      if (!pathArgument) return true;
-      const compiled = compileModuleExpression(crossReference.schema, schemaNode.module, pathArgument, schemaNode.declaredIn ?? schemaNode.module);
-      if (!compiled) return true;
-      let reached;
-      try {
-        reached = compiled.select({ node: crossReference.anchor }).filter((child) => child.nodeType === 1 && child.textContent === text2);
-      } catch {
-        return true;
-      }
-      if (!reached.length) {
-        errors.push({ code: "constraint.leafref", message: `${field.label} does not reference an existing node.` });
-        return false;
-      }
-      return false;
-    }
-    const bases = field.restrictions.bases.map((base) => resolveBaseRef(base, field.module, crossReference.schema)).filter((base) => Boolean(base));
-    if (!bases.length) return true;
-    const text = typeof value === "string" ? value.trim() : "";
-    if (!text) {
-      errors.push({ code: "type.identityref", message: `${field.label} must name an identity.` });
-      return false;
-    }
-    const derived = bases.some((base) => matchesIdentityBase(crossReference.schema, text, base, crossReference.anchor));
-    if (!derived) {
-      errors.push({ code: "type.identityref", message: `${field.label} must be an identity derived from ${bases.join(", ")}.` });
-    }
-    return false;
-  }
-  function resolveBaseRef(base, moduleName, schema) {
-    if (!base) return void 0;
-    const separator = base.indexOf(":");
-    if (separator < 0) return `${moduleName}:${base}`;
-    const qualifier = base.slice(0, separator);
-    if (schema.modules.some((module) => module.argument === qualifier)) return base;
-    const owner = schema.modules.find((module) => module.argument === moduleName);
-    const importedName = owner && childrenOf(owner, "import").find((importNode) => childOf(importNode, "prefix")?.argument === qualifier)?.argument;
-    return importedName ? `${importedName}:${base.slice(separator + 1)}` : void 0;
-  }
-  function matchesIdentityBase(schema, value, base, anchor) {
-    if (value.includes(":")) {
-      const qualified = xmlQualifiedIdentity(schema, value, anchor);
-      if (qualified) return qualified === base || isIdentityDerivedFrom(schema, qualified, base);
-      return value === base || isIdentityDerivedFrom(schema, value, base);
-    }
-    return schema.identities.some((identity) => identity.name === value && (identity.module === base.slice(0, base.indexOf(":")) || isIdentityDerivedFrom(schema, `${identity.module}:${identity.name}`, base)));
-  }
-  function xmlQualifiedIdentity(schema, value, anchor) {
-    if (!anchor || !value.includes(":")) return void 0;
-    const separator = value.indexOf(":");
-    const namespace = xmlNamespaceForPrefix(anchor, value.slice(0, separator));
-    if (!namespace) return void 0;
-    const owner = schema.modules.find((module) => childOf(module, "namespace")?.argument === namespace);
-    return owner ? `${owner.argument}:${value.slice(separator + 1)}` : void 0;
   }
   function validateFormValue(field, value, crossReference) {
     return valueValidator(field, value, crossReference);
