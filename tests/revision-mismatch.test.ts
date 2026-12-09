@@ -96,3 +96,64 @@ describe("precompiled schema ↔ device YANG Library revision check", () => {
     ]);
   });
 });
+
+describe("compiled submodules and revision-less modules (gap arms)", () => {
+  it("sorts multiple mismatches by name", async () => {
+    const schema = await compile([
+      `module alpha { yang-version 1.1; namespace "urn:alpha"; prefix a; revision 2026-01-01; container c { leaf id { type string; } } }`,
+      `module beta { yang-version 1.1; namespace "urn:beta"; prefix b; revision 2026-02-01; container c { leaf id { type string; } } }`,
+    ]);
+    const inventory = yangLibraryInventory(LIB_PAYLOAD([]));
+    const mismatches = findSchemaLibraryMismatches(schema, inventory);
+    expect(mismatches.map(entry => entry.name)).toEqual(["alpha", "beta"]);
+    expect(mismatches.every(entry => entry.kind === "only-in-schema")).toBe(true);
+  });
+
+  it("reports a compiled module the bundle carries without a revision, present in the library with one", async () => {
+    const schema = await compile([`module bare { yang-version 1.1; namespace "urn:bare"; prefix b; container offered { leaf id { type string; } } }`]);
+    const inventory = yangLibraryInventory(LIB_PAYLOAD([
+      { name: "bare", revision: "2026-01-15", namespace: "urn:bare", "conformance-type": "implement" },
+    ]));
+    // `bare` is compiled (so the inventory loop skips it) but carries no
+    // revision of its own: the compare arm reports it as only-in-library.
+    expect(findSchemaLibraryMismatches(schema, inventory)).toEqual([
+      { name: "bare", kind: "only-in-library", schemaRevision: undefined, libraryRevision: "2026-01-15" },
+    ]);
+  });
+
+  it("compares compiled submodules against the library too", async () => {
+    const root = parseYang(`module owner { yang-version 1.1; namespace "urn:owner"; prefix o; include parts; container offered { leaf id { type string; } } }`);
+    const set = await resolveModuleSet([root], {
+      async loadModule() { return undefined; },
+      async loadSubmodule() { return `submodule parts { yang-version 1.1; belongs-to owner { prefix o; } revision 2026-05-01; leaf helper { type string; } }`; },
+    });
+    const schema = compileYangModules(set);
+    expect(schema.diagnostics).toEqual([]);
+    expect(schema.submodules.map(submodule => submodule.argument)).toEqual(["parts"]);
+
+    const matching = {
+      modules: [{ name: "owner", namespace: "urn:owner", conformance: "implement" as const }],
+      submodules: [{ name: "parts", revision: "2026-05-01", namespace: "urn:owner", conformance: "implement" as const }],
+    };
+    // Owner carries no revision on either side (silent); parts matches (silent).
+    expect(findSchemaLibraryMismatches(schema, matching)).toEqual([]);
+
+    const drifted = {
+      ...matching,
+      submodules: [{ name: "parts", revision: "2026-09-01", namespace: "urn:owner", conformance: "implement" as const }],
+    };
+    expect(findSchemaLibraryMismatches(schema, drifted)).toEqual([
+      { name: "parts", kind: "different-revision", schemaRevision: "2026-05-01", libraryRevision: "2026-09-01" },
+    ]);
+
+    // An import-only submodule the bundle does not carry is not actionable.
+    const withImport = {
+      ...matching,
+      submodules: [
+        { name: "parts", revision: "2026-05-01", namespace: "urn:owner", conformance: "implement" as const },
+        { name: "borrowed", revision: "2026-02-01", namespace: "urn:borrowed", conformance: "import" as const },
+      ],
+    };
+    expect(findSchemaLibraryMismatches(schema, withImport)).toEqual([]);
+  });
+});
