@@ -1,0 +1,17 @@
+{
+    "car" : {},
+    "fc-restconf" : {
+        "web" : {
+            "port": ":8443",
+            "tls": {
+                "cert": {
+                    "certFile": "/certs/server.pem",
+                    "keyFile": "/certs/server.key"
+                },
+                "ca": {
+                    "certFile": "/certs/ca.pem"
+                }
+            }
+        }
+    }
+}

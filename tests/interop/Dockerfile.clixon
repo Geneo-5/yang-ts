@@ -1,0 +1,15 @@
+FROM debian:bookworm-slim
+
+# Clixon 7.9.0-1 (clicon/clixon release 7.9.0, 2026-09-25) + matching libcligen
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libnghttp2-14 libssl3 curl ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+RUN curl -fsSL -o /tmp/libcligen.deb https://github.com/clicon/cligen/releases/download/7.9.0/libcligen_7.9.0-1_amd64.deb \
+    && curl -fsSL -o /tmp/clixon.deb https://github.com/clicon/clixon/releases/download/7.9.0/clixon_7.9.0-1_amd64.deb \
+    && dpkg -i /tmp/libcligen.deb /tmp/clixon.deb \
+    && rm /tmp/libcligen.deb /tmp/clixon.deb \
+    && groupadd -r clicon
+
+COPY clixon.xml /config/clixon.xml
+EXPOSE 8443
+CMD ["sh", "-c", "(clixon_backend -f /config/clixon.xml -F -l e -P /tmp/backend.pid -u /tmp/backend.sock -s init >/tmp/backend.log 2>&1 &); (clixon_restconf -f /config/clixon.xml -l e -u /tmp/backend.sock -r >/tmp/restconf.log 2>&1 &); sleep infinity"]

@@ -1,0 +1,17 @@
+<clixon-config xmlns="http://clicon.org/config">
+  <CLICON_XMLDB_DIR>/datastore</CLICON_XMLDB_DIR>
+  <CLICON_YANG_DIR>/usr/local/share/clixon</CLICON_YANG_DIR>
+  <restconf>
+    <enable>true</enable>
+    <auth-type>client-certificate</auth-type>
+    <server-cert-path>/certs/server.pem</server-cert-path>
+    <server-key-path>/certs/server.key</server-key-path>
+    <server-ca-cert-path>/certs/ca.pem</server-ca-cert-path>
+    <socket>
+      <namespace>default</namespace>
+      <address>0.0.0.0</address>
+      <port>8443</port>
+      <ssl>true</ssl>
+    </socket>
+  </restconf>
+</clixon-config>
