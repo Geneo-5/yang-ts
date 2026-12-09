@@ -289,3 +289,48 @@ describe("worker task handler — option and error branches", () => {
     expect(typeof model).toBe("object");
   });
 });
+
+describe("createYangRunner gap arms", () => {
+  it("rides compile options through the request", async () => {
+    const runner = createYangRunner({ parseXml: parser });
+    const compiled = await runner.compile([SCHEMA_SOURCE], { enabledFeatures: ["some-feature"], maxSchemaNodes: 100 });
+    expect((compiled.schema as CompiledYangSchema).diagnostics).toEqual([]);
+  });
+
+  it("rides validate options through the request", async () => {
+    const runner = createYangRunner({ parseXml: parser });
+    const compiled = await runner.compile([SCHEMA_SOURCE]);
+    const validation = await runner.validate(compiled.schema as CompiledYangSchema, INSTANCE, { includeState: true, deadlineMs: 5000 });
+    expect(validation.status).toBe("valid");
+  });
+
+  it("rides validateJson options through the request", async () => {
+    const runner = createYangRunner({ parseXml: parser });
+    const schema = await jsonSchema();
+    const verdict = await runner.validateJson(schema, JSON_BODY, { includeState: true, deadlineMs: 5000 });
+    expect(verdict.status).toBe("valid");
+  });
+
+  it("rejects a cancelled task even when the worker answers with a result", async () => {
+    const schema = await runnerLater();
+    const replies: Array<(reply: YangWorkerReply) => void> = [];
+    const transport = {
+      sent: [] as YangWorkerRequest[],
+      onmessage: null as ((event: { data: YangWorkerReply }) => void) | null,
+      postMessage(message: YangWorkerRequest) {
+        this.sent.push(message);
+        if (message.kind === "cancel") return;
+        replies.push(reply => this.onmessage?.({ data: reply }));
+      },
+      terminate() { /* no-op */ },
+    };
+    const runner = createYangRunner({
+      worker: transport as unknown as Parameters<typeof createYangRunner>[0]["worker"],
+      parseXml: parser,
+    });
+    const task = runner.validate(schema, INSTANCE);
+    task.cancel();
+    replies[0]!({ id: 1, type: "result", value: { status: "valid" } });
+    await expect(task).rejects.toBeInstanceOf(YangTaskCancelledError);
+  });
+});
