@@ -202,3 +202,63 @@ describe("createYangRunner validateJson (10.4.8)", () => {
     expect(invalid.status).toBe("invalid");
   });
 });
+
+describe("worker task handler — option and error branches", () => {
+  it("compile forwards enabledFeatures and maxSchemaNodes", async () => {
+    const result = await handleYangTask(
+      { kind: "compile", id: 0, sources: [SCHEMA_SOURCE], enabledFeatures: ["some-feature"], maxSchemaNodes: 100 },
+      { parseXml: parser },
+    ) as YangCompileResult;
+    expect(result.diagnostics).toEqual([]);
+    expect((result.schema as CompiledYangSchema).roots.length).toBeGreaterThan(0);
+  });
+
+  it("validate-json forwards includeState, deadlineMs and the abort signal", async () => {
+    const schema = await jsonSchema();
+    const verdict = await handleYangTask(
+      { kind: "validate-json", id: 0, schema, json: JSON_BODY, includeState: true, deadlineMs: 5000 } as YangWorkerRequest,
+      { parseXml: parser, signal: new AbortController().signal },
+    ) as InstanceValidationResult;
+    expect(verdict.status).toBe("valid");
+  });
+
+  it("validate and candidates throw loudly without an instance", async () => {
+    const schema = await runnerLater();
+    await expect(handleYangTask(
+      { kind: "validate", id: 0, schema } as YangWorkerRequest,
+      { parseXml: parser },
+    )).rejects.toThrow(/requires an `instance`/);
+    await expect(handleYangTask(
+      { kind: "candidates", id: 0, schema } as YangWorkerRequest,
+      { parseXml: parser },
+    )).rejects.toThrow(/requires an `instance`/);
+  });
+
+  it("validate forwards includeState, deadlineMs and the abort signal", async () => {
+    const schema = await runnerLater();
+    const verdict = await handleYangTask(
+      { kind: "validate", id: 0, schema, instance: INSTANCE, includeState: true, deadlineMs: 5000 },
+      { parseXml: parser, signal: new AbortController().signal },
+    ) as InstanceValidationResult;
+    expect(verdict.status).toBe("valid");
+  });
+
+  it("candidates defaults the path to the root and forwards the abort signal", async () => {
+    const schema = await runnerLater();
+    const candidates = await handleYangTask(
+      { kind: "candidates", id: 0, schema, instance: INSTANCE },
+      { parseXml: parser, signal: new AbortController().signal },
+    );
+    expect(candidates).toBeDefined();
+  });
+
+  it("form-model kind returns a FormModel", async () => {
+    const schema = await runnerLater();
+    const model = await handleYangTask(
+      { kind: "form-model", id: 0, schema },
+      { parseXml: parser },
+    );
+    expect(model).toBeDefined();
+    expect(typeof model).toBe("object");
+  });
+});
