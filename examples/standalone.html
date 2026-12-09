@@ -8473,7 +8473,7 @@ var YangEngine = (() => {
     return validateFormValue2;
   }
 
-  // src/forms/form-model.ts
+  // src/forms/type-resolution.ts
   var BUILTIN = BUILTIN_TYPES;
   var CONTROL_BY_TYPE = {
     boolean: "boolean",
@@ -8617,6 +8617,8 @@ var YangEngine = (() => {
     }
     return out;
   }
+
+  // src/forms/form-model.ts
   function walkFields(schema, nodes, context, inherited, fields, choices) {
     for (const node of nodes) {
       const path = `${context.parentPath}/${node.name}${node.kind === "list" ? "[*]" : ""}`;
