@@ -270,3 +270,68 @@ describe("<YangField> — honesty and composition", () => {
     view.unmount();
   });
 });
+
+describe("<YangField> — select widgets and defensive branches", () => {
+  const SELECT_SOURCE = `module sel { yang-version 1.1;
+    namespace "urn:sel"; prefix s;
+    leaf many { type enumeration {
+      enum one; enum two; enum three; enum four; enum five; enum six;
+    } }
+    choice big {
+      case c1 { leaf l1 { type string; } }
+      case c2 { leaf l2 { type string; } }
+      case c3 { leaf l3 { type string; } }
+      case c4 { leaf l4 { type string; } }
+      case c5 { leaf l5 { type string; } }
+    }
+  }`;
+
+  async function selectModel(): Promise<FormModel> {
+    return createFormModel(await compile(SELECT_SOURCE), { module: "sel" });
+  }
+
+  it("renders a large enumeration as a select and emits the chosen string", async () => {
+    const model = await selectModel();
+    const onChange = vi.fn();
+    const view = mount(createElement(YangField, { model, path: "/many", value: "two", onChange }));
+    const select = view.container.querySelector("select") as HTMLSelectElement;
+    expect(select).not.toBeNull();
+    expect(select.value).toBe("two");
+    emit(select, "five");
+    expect(onChange).toHaveBeenLastCalledWith("five");
+    view.unmount();
+  });
+
+  it("renders a large choice as a select with a none option and emits undefined on none", async () => {
+    const model = await selectModel();
+    const onChange = vi.fn();
+    const view = mount(createElement(YangField, { model, path: "/big", value: undefined, onChange }));
+    const select = view.container.querySelector("select") as HTMLSelectElement;
+    expect(select).not.toBeNull();
+    const options = Array.from(select.querySelectorAll("option")).map(option => option.value);
+    expect(options).toEqual(["", "c1", "c2", "c3", "c4", "c5"]);
+    emit(select, "c3");
+    expect(onChange).toHaveBeenLastCalledWith("c3");
+    emit(select, "");
+    expect(onChange).toHaveBeenLastCalledWith(undefined);
+    view.unmount();
+  });
+
+  it("renders an empty checkbox-group when the value is not an array", async () => {
+    const model = await fieldModel();
+    const view = mount(createElement(YangField, { model, path: "/positioned", value: "b" as never, onChange: () => {} }));
+    const boxes = Array.from(view.container.querySelectorAll('input[type="checkbox"]')) as HTMLInputElement[];
+    expect(boxes.every(box => !box.checked)).toBe(true);
+    view.unmount();
+  });
+
+  it("renders an empty number input for a non-finite value", async () => {
+    // jsdom sanitizes overflow text to "", so the non-finite onChange branch is
+    // unreachable through a real number input — only the render side is honest.
+    const model = await fieldModel();
+    const view = mount(createElement(YangField, { model, path: "/count", value: Number.POSITIVE_INFINITY, onChange: () => {} }));
+    const input = view.container.querySelector('input[type="number"]') as HTMLInputElement;
+    expect(input.value).toBe("");
+    view.unmount();
+  });
+});
