@@ -4505,6 +4505,89 @@ var YangEngine = (() => {
     bit: /* @__PURE__ */ new Set(["bits"])
   };
 
+  // src/yang/feature-eval.ts
+  function createFeatureEvaluator(deps) {
+    const { modules, submodules, enabledFeatures, report, resolveQName: resolveQName2, relatedSources, canonicalModule } = deps;
+    const featureCache = /* @__PURE__ */ new Map();
+    const evaluatingFeatures = /* @__PURE__ */ new Set();
+    const evaluateFeature = (moduleName, expression, source) => {
+      const cacheKey2 = `${moduleName}:${expression}`;
+      if (featureCache.has(cacheKey2)) return featureCache.get(cacheKey2);
+      const context = [...modules, ...submodules].find((module) => module.argument === moduleName);
+      if (!context) return false;
+      const tokens = expression.match(/[A-Za-z_][A-Za-z0-9_.-]*(?::[A-Za-z_][A-Za-z0-9_.-]*)?|[()]/g) ?? [];
+      if (tokens.join("") !== expression.replace(/\s+/g, "")) {
+        report("invalid-feature-expression", `Invalid if-feature expression '${expression}'`, context, source);
+        featureCache.set(cacheKey2, false);
+        return false;
+      }
+      let index = 0;
+      const peek = () => tokens[index];
+      const primary = () => {
+        if (peek() === "not") {
+          index++;
+          return !primary();
+        }
+        if (peek() === "(") {
+          index++;
+          const value = disjunction();
+          if (peek() !== ")") throw new Error("Missing closing parenthesis");
+          index++;
+          return value;
+        }
+        const token = tokens[index++];
+        if (!token || token === "and" || token === "or" || token === ")") throw new Error("Expected feature identifier");
+        const resolved = resolveQName2(context, token, modules);
+        const feature = resolved ? relatedSources(resolved.module).flatMap((declared) => childrenOf(declared, "feature")).find((declared) => declared.argument === resolved.name) : void 0;
+        if (!resolved || !feature) {
+          report("unresolved-feature", `Feature '${token}' could not be resolved`, context, source);
+          return false;
+        }
+        if (enabledFeatures && !enabledFeatures.has(`${canonicalModule(resolved.module).argument}:${resolved.name}`)) return false;
+        const requirements = childrenOf(feature, "if-feature").map((item) => ({ module: resolved.module.argument, expression: item.argument ?? "", source: item }));
+        if (!requirements.length) return true;
+        const stackKey = `${resolved.module.argument}:${resolved.name}`;
+        if (evaluatingFeatures.has(stackKey)) return false;
+        evaluatingFeatures.add(stackKey);
+        try {
+          return requirements.every((requirement) => evaluateFeature(requirement.module, requirement.expression, requirement.source));
+        } finally {
+          evaluatingFeatures.delete(stackKey);
+        }
+      };
+      const conjunction = () => {
+        let value = primary();
+        while (peek() === "and") {
+          index++;
+          const right = primary();
+          value = value && right;
+        }
+        return value;
+      };
+      const disjunction = () => {
+        let value = conjunction();
+        while (peek() === "or") {
+          index++;
+          const right = conjunction();
+          value = value || right;
+        }
+        return value;
+      };
+      try {
+        const value = disjunction();
+        if (index !== tokens.length) throw new Error("Unexpected token");
+        featureCache.set(cacheKey2, value);
+        return value;
+      } catch {
+        report("invalid-feature-expression", `Invalid if-feature expression '${expression}'`, context, source);
+        featureCache.set(cacheKey2, false);
+        return false;
+      }
+    };
+    const featureRequirementsEnabled = (requirements) => requirements.every((requirement) => evaluateFeature(requirement.module, requirement.expression, requirement.source));
+    return { evaluateFeature, featureRequirementsEnabled };
+  }
+
   // src/types/xsd-pattern.ts
   var xsdPatternCache = /* @__PURE__ */ new Map();
   var MAX_PATTERN_LENGTH = 256;
@@ -4988,87 +5071,167 @@ var YangEngine = (() => {
     return !/^\d+\s*$/.test(body) && !/^\d+\s*,\s*\d+\s*$/.test(body);
   }
 
-  // src/yang/feature-eval.ts
-  function createFeatureEvaluator(deps) {
-    const { modules, submodules, enabledFeatures, report, resolveQName: resolveQName2, relatedSources, canonicalModule } = deps;
-    const featureCache = /* @__PURE__ */ new Map();
-    const evaluatingFeatures = /* @__PURE__ */ new Set();
-    const evaluateFeature = (moduleName, expression, source) => {
-      const cacheKey2 = `${moduleName}:${expression}`;
-      if (featureCache.has(cacheKey2)) return featureCache.get(cacheKey2);
-      const context = [...modules, ...submodules].find((module) => module.argument === moduleName);
-      if (!context) return false;
-      const tokens = expression.match(/[A-Za-z_][A-Za-z0-9_.-]*(?::[A-Za-z_][A-Za-z0-9_.-]*)?|[()]/g) ?? [];
-      if (tokens.join("") !== expression.replace(/\s+/g, "")) {
-        report("invalid-feature-expression", `Invalid if-feature expression '${expression}'`, context, source);
-        featureCache.set(cacheKey2, false);
-        return false;
+  // src/yang/shape-validation.ts
+  function containsMountPoint(statement) {
+    if (childrenOf(statement, "mount-point").length > 0) return true;
+    for (const child of statement.children) {
+      if (containsMountPoint(child)) return true;
+    }
+    return false;
+  }
+  function validateStatementShape(root, deps) {
+    const { report, resolveBuiltinQuietly } = deps;
+    const singletonChildren = {
+      module: ["yang-version", "namespace", "prefix", "organization", "contact", "description", "reference"],
+      submodule: ["yang-version", "belongs-to", "organization", "contact", "description", "reference"],
+      "belongs-to": ["prefix"],
+      "leaf": ["type", "units", "default", "config", "mandatory", "status", "description", "reference", "when"],
+      "leaf-list": ["type", "units", "config", "min-elements", "max-elements", "ordered-by", "status", "description", "reference", "when"],
+      typedef: ["type", "units", "default", "status", "description", "reference"],
+      type: ["range", "length", "path", "require-instance", "fraction-digits"],
+      container: ["presence", "config", "status", "description", "reference", "when"],
+      list: ["key", "config", "min-elements", "max-elements", "ordered-by", "status", "description", "reference", "when"],
+      choice: ["default", "config", "mandatory", "status", "description", "reference", "when"],
+      case: ["status", "description", "reference", "when"],
+      rpc: ["input", "output", "status", "description", "reference"],
+      action: ["input", "output", "status", "description", "reference"],
+      notification: ["status", "description", "reference"],
+      enum: ["value", "status", "description", "reference"],
+      bit: ["position", "status", "description", "reference"],
+      augment: ["when", "status", "description", "reference"],
+      anydata: ["when", "config", "mandatory", "status", "description", "reference"],
+      anyxml: ["when", "config", "mandatory", "status", "description", "reference"],
+      grouping: ["status", "description", "reference"],
+      feature: ["status", "description", "reference"],
+      identity: ["status", "description", "reference"],
+      extension: ["argument", "status", "description", "reference"],
+      deviation: ["description", "reference"],
+      uses: ["when", "status", "description", "reference"],
+      refine: ["presence", "config", "mandatory", "min-elements", "max-elements", "description", "reference"],
+      when: ["description", "reference"]
+    };
+    const intervalEndpointValid = (endpoint, builtinType, fractionDigits) => {
+      if (endpoint === "min" || endpoint === "max") return true;
+      if (builtinType === "decimal64") {
+        if (!/^[+-]?\d+(\.\d+)?$/.test(endpoint) || fractionDigits === void 0) return false;
+        return (/\.(\d+)$/.exec(endpoint)?.[1]?.length ?? 0) <= Number(fractionDigits);
       }
-      let index = 0;
-      const peek = () => tokens[index];
-      const primary = () => {
-        if (peek() === "not") {
-          index++;
-          return !primary();
+      if (builtinType === "string") return /^\d+$/.test(endpoint);
+      return /^[+-]?\d+$/.test(endpoint);
+    };
+    const requiredChildren = {
+      module: ["yang-version", "namespace", "prefix"],
+      submodule: ["yang-version", "belongs-to"],
+      typedef: ["type"],
+      leaf: ["type"],
+      "leaf-list": ["type"],
+      "belongs-to": ["prefix"]
+    };
+    const METADATA_PARENTS = /* @__PURE__ */ new Set(["leaf", "leaf-list", "container", "list", "choice", "case", "anydata", "anyxml", "rpc", "action", "notification"]);
+    const METADATA_SUBSTATEMENTS = /* @__PURE__ */ new Set(["when", "must", "if-feature", "revision", "description", "reference", "must-supported", "must-not-supported"]);
+    const validateMetadata = (statement, root2) => {
+      for (const child of statement.children) {
+        if (!METADATA_SUBSTATEMENTS.has(child.keyword)) {
+          report("invalid-metadata", `Statement '${child.keyword}' is not a valid metadata substatement`, root2, child);
+          continue;
         }
-        if (peek() === "(") {
-          index++;
-          const value = disjunction();
-          if (peek() !== ")") throw new Error("Missing closing parenthesis");
-          index++;
-          return value;
+        if (child.children.length > 0) {
+          report("invalid-metadata", `Metadata substatement '${child.keyword}' takes no children`, root2, child);
         }
-        const token = tokens[index++];
-        if (!token || token === "and" || token === "or" || token === ")") throw new Error("Expected feature identifier");
-        const resolved = resolveQName2(context, token, modules);
-        const feature = resolved ? relatedSources(resolved.module).flatMap((declared) => childrenOf(declared, "feature")).find((declared) => declared.argument === resolved.name) : void 0;
-        if (!resolved || !feature) {
-          report("unresolved-feature", `Feature '${token}' could not be resolved`, context, source);
-          return false;
+        if (child.argument === void 0 || child.argument.trim() === "") {
+          report("invalid-metadata", `Metadata substatement '${child.keyword}' requires a string argument`, root2, child);
+          continue;
         }
-        if (enabledFeatures && !enabledFeatures.has(`${canonicalModule(resolved.module).argument}:${resolved.name}`)) return false;
-        const requirements = childrenOf(feature, "if-feature").map((item) => ({ module: resolved.module.argument, expression: item.argument ?? "", source: item }));
-        if (!requirements.length) return true;
-        const stackKey = `${resolved.module.argument}:${resolved.name}`;
-        if (evaluatingFeatures.has(stackKey)) return false;
-        evaluatingFeatures.add(stackKey);
-        try {
-          return requirements.every((requirement) => evaluateFeature(requirement.module, requirement.expression, requirement.source));
-        } finally {
-          evaluatingFeatures.delete(stackKey);
+        if (child.keyword === "revision" && !/^\d{4}-\d{2}-\d{2}$/.test(child.argument)) {
+          report("invalid-metadata", `Metadata revision '${child.argument}' is not a YYYY-MM-DD date`, root2, child);
         }
-      };
-      const conjunction = () => {
-        let value = primary();
-        while (peek() === "and") {
-          index++;
-          const right = primary();
-          value = value && right;
-        }
-        return value;
-      };
-      const disjunction = () => {
-        let value = conjunction();
-        while (peek() === "or") {
-          index++;
-          const right = conjunction();
-          value = value || right;
-        }
-        return value;
-      };
-      try {
-        const value = disjunction();
-        if (index !== tokens.length) throw new Error("Unexpected token");
-        featureCache.set(cacheKey2, value);
-        return value;
-      } catch {
-        report("invalid-feature-expression", `Invalid if-feature expression '${expression}'`, context, source);
-        featureCache.set(cacheKey2, false);
-        return false;
       }
     };
-    const featureRequirementsEnabled = (requirements) => requirements.every((requirement) => evaluateFeature(requirement.module, requirement.expression, requirement.source));
-    return { evaluateFeature, featureRequirementsEnabled };
+    const MOUNT_POINT_PARENTS = /* @__PURE__ */ new Set(["container", "list"]);
+    const YANG_IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_.-]*$/;
+    const validateSchemaMount = (statement, root2) => {
+      const mountPoints = childrenOf(statement, "mount-point");
+      if (mountPoints.length === 0) return;
+      const yangVersion = childOf(root2, "yang-version")?.argument;
+      const isYangVersion1 = yangVersion === void 0 || yangVersion === "1";
+      if (!MOUNT_POINT_PARENTS.has(statement.keyword)) {
+        for (const mountPoint of mountPoints) {
+          report("invalid-schema-mount", `Statement 'mount-point' is not allowed under '${statement.keyword}'`, root2, mountPoint);
+        }
+        return;
+      }
+      if (mountPoints.length > 1) {
+        for (const duplicate of mountPoints.slice(1)) {
+          report("invalid-schema-mount", `Statement 'mount-point' may appear at most once under '${statement.keyword}'`, root2, duplicate);
+        }
+      }
+      for (const mountPoint of mountPoints) {
+        if (isYangVersion1) {
+          report("invalid-schema-mount", `Statement 'mount-point' is not allowed in a YANG version 1 module`, root2, mountPoint);
+          continue;
+        }
+        const label = mountPoint.argument?.trim();
+        if (!label) {
+          report("invalid-schema-mount", `Statement 'mount-point' requires a label argument`, root2, mountPoint);
+          continue;
+        }
+        if (!YANG_IDENTIFIER.test(label)) {
+          report("invalid-schema-mount", `Statement 'mount-point' label '${label}' is not a valid YANG identifier`, root2, mountPoint);
+        }
+      }
+    };
+    const validateCardinality = (root2) => {
+      const visit = (statement, owner) => {
+        for (const keyword of singletonChildren[statement.keyword] ?? []) {
+          const occurrences = childrenOf(statement, keyword);
+          if (occurrences.length > 1) for (const duplicate of occurrences.slice(1)) {
+            report("invalid-statement-cardinality", `Statement '${keyword}' may appear at most once under '${statement.keyword}'`, root2, duplicate);
+          }
+        }
+        for (const keyword of requiredChildren[statement.keyword] ?? []) if (childrenOf(statement, keyword).length === 0) {
+          report("invalid-statement-cardinality", `Statement '${keyword}' is required under '${statement.keyword}'`, root2, statement);
+        }
+        if (statement.keyword === "type") {
+          const typeName = statement.argument ?? "";
+          const required = typeName === "decimal64" ? "fraction-digits" : typeName === "leafref" ? "path" : typeName === "enumeration" ? "enum" : typeName === "bits" ? "bit" : typeName === "union" ? "type" : typeName === "identityref" ? "base" : void 0;
+          if (required && childrenOf(statement, required).length === 0) {
+            report("invalid-statement-cardinality", `Statement '${required}' is required for type '${typeName}'`, root2, statement);
+          }
+          const builtinType = resolveBuiltinQuietly(owner, statement);
+          for (const child of statement.children) {
+            const allowed = RESTRICTION_BUILTINS[child.keyword];
+            if (!allowed || !builtinType) continue;
+            if (!allowed.has(builtinType)) {
+              report("invalid-type-restriction", `Restriction '${child.keyword}' is not valid for type '${typeName}' of kind '${builtinType}'`, root2, child);
+            } else if (child.keyword === "pattern") {
+              if (!compileXsdPattern(child.argument ?? "")) {
+                report("pending-pattern", `Pattern '${child.argument ?? ""}' uses a construct that cannot be proven equivalent to XML Schema and stays pending`, root2, child);
+              }
+            } else if (child.keyword === "range" || child.keyword === "length") {
+              for (const interval of (child.argument ?? "").split("|")) {
+                const [lowText = "", highText] = interval.trim().split("..");
+                const high = (highText ?? lowText).trim();
+                for (const endpoint of [lowText.trim(), high]) {
+                  if (!intervalEndpointValid(endpoint, builtinType, childOf(statement, "fraction-digits")?.argument)) {
+                    report("invalid-type-restriction", `Endpoint '${endpoint ?? ""}' of '${child.keyword} ${statement.argument ?? ""}' is not a valid bound for '${builtinType}'`, root2, child);
+                  }
+                }
+              }
+            }
+          }
+        }
+        if (statement.keyword === "metadata") validateMetadata(statement, root2);
+        validateSchemaMount(statement, root2);
+        statement.children.forEach((child) => {
+          if (child.keyword === "metadata" && !METADATA_PARENTS.has(statement.keyword)) {
+            report("invalid-metadata", `Statement 'metadata' is not allowed under '${statement.keyword}'`, root2, child);
+          }
+          visit(child, owner);
+        });
+      };
+      visit(root2, root2);
+    };
+    validateCardinality(root);
   }
 
   // src/yang/compiler.ts
@@ -5174,163 +5337,6 @@ var YangEngine = (() => {
     let expandedNodes = 0;
     let nodeBudgetExceeded = false;
     const report = (code, message, module, source) => diagnostics.push({ code, message, module: module.argument, source });
-    const singletonChildren = {
-      module: ["yang-version", "namespace", "prefix", "organization", "contact", "description", "reference"],
-      submodule: ["yang-version", "belongs-to", "organization", "contact", "description", "reference"],
-      "belongs-to": ["prefix"],
-      "leaf": ["type", "units", "default", "config", "mandatory", "status", "description", "reference", "when"],
-      "leaf-list": ["type", "units", "config", "min-elements", "max-elements", "ordered-by", "status", "description", "reference", "when"],
-      typedef: ["type", "units", "default", "status", "description", "reference"],
-      type: ["range", "length", "path", "require-instance", "fraction-digits"],
-      container: ["presence", "config", "status", "description", "reference", "when"],
-      list: ["key", "config", "min-elements", "max-elements", "ordered-by", "status", "description", "reference", "when"],
-      choice: ["default", "config", "mandatory", "status", "description", "reference", "when"],
-      case: ["status", "description", "reference", "when"],
-      rpc: ["input", "output", "status", "description", "reference"],
-      action: ["input", "output", "status", "description", "reference"],
-      notification: ["status", "description", "reference"],
-      enum: ["value", "status", "description", "reference"],
-      bit: ["position", "status", "description", "reference"],
-      augment: ["when", "status", "description", "reference"],
-      anydata: ["when", "config", "mandatory", "status", "description", "reference"],
-      anyxml: ["when", "config", "mandatory", "status", "description", "reference"],
-      grouping: ["status", "description", "reference"],
-      feature: ["status", "description", "reference"],
-      identity: ["status", "description", "reference"],
-      extension: ["argument", "status", "description", "reference"],
-      deviation: ["description", "reference"],
-      uses: ["when", "status", "description", "reference"],
-      refine: ["presence", "config", "mandatory", "min-elements", "max-elements", "description", "reference"],
-      when: ["description", "reference"]
-    };
-    const intervalEndpointValid = (endpoint, builtinType, fractionDigits) => {
-      if (endpoint === "min" || endpoint === "max") return true;
-      if (builtinType === "decimal64") {
-        if (!/^[+-]?\d+(\.\d+)?$/.test(endpoint) || fractionDigits === void 0) return false;
-        return (/\.(\d+)$/.exec(endpoint)?.[1]?.length ?? 0) <= Number(fractionDigits);
-      }
-      if (builtinType === "string") return /^\d+$/.test(endpoint);
-      return /^[+-]?\d+$/.test(endpoint);
-    };
-    const requiredChildren = {
-      module: ["yang-version", "namespace", "prefix"],
-      submodule: ["yang-version", "belongs-to"],
-      typedef: ["type"],
-      leaf: ["type"],
-      "leaf-list": ["type"],
-      "belongs-to": ["prefix"]
-    };
-    const METADATA_PARENTS = /* @__PURE__ */ new Set(["leaf", "leaf-list", "container", "list", "choice", "case", "anydata", "anyxml", "rpc", "action", "notification"]);
-    const METADATA_SUBSTATEMENTS = /* @__PURE__ */ new Set(["when", "must", "if-feature", "revision", "description", "reference", "must-supported", "must-not-supported"]);
-    const validateMetadata = (statement, root) => {
-      for (const child of statement.children) {
-        if (!METADATA_SUBSTATEMENTS.has(child.keyword)) {
-          report("invalid-metadata", `Statement '${child.keyword}' is not a valid metadata substatement`, root, child);
-          continue;
-        }
-        if (child.children.length > 0) {
-          report("invalid-metadata", `Metadata substatement '${child.keyword}' takes no children`, root, child);
-        }
-        if (child.argument === void 0 || child.argument.trim() === "") {
-          report("invalid-metadata", `Metadata substatement '${child.keyword}' requires a string argument`, root, child);
-          continue;
-        }
-        if (child.keyword === "revision" && !/^\d{4}-\d{2}-\d{2}$/.test(child.argument)) {
-          report("invalid-metadata", `Metadata revision '${child.argument}' is not a YYYY-MM-DD date`, root, child);
-        }
-      }
-    };
-    const MOUNT_POINT_PARENTS = /* @__PURE__ */ new Set(["container", "list"]);
-    const YANG_IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_.-]*$/;
-    const containsMountPoint = (statement) => {
-      if (childrenOf(statement, "mount-point").length > 0) return true;
-      for (const child of statement.children) {
-        if (containsMountPoint(child)) return true;
-      }
-      return false;
-    };
-    const validateSchemaMount = (statement, root) => {
-      const mountPoints2 = childrenOf(statement, "mount-point");
-      if (mountPoints2.length === 0) return;
-      const yangVersion = childOf(root, "yang-version")?.argument;
-      const isYangVersion1 = yangVersion === void 0 || yangVersion === "1";
-      if (!MOUNT_POINT_PARENTS.has(statement.keyword)) {
-        for (const mountPoint of mountPoints2) {
-          report("invalid-schema-mount", `Statement 'mount-point' is not allowed under '${statement.keyword}'`, root, mountPoint);
-        }
-        return;
-      }
-      if (mountPoints2.length > 1) {
-        for (const duplicate of mountPoints2.slice(1)) {
-          report("invalid-schema-mount", `Statement 'mount-point' may appear at most once under '${statement.keyword}'`, root, duplicate);
-        }
-      }
-      for (const mountPoint of mountPoints2) {
-        if (isYangVersion1) {
-          report("invalid-schema-mount", `Statement 'mount-point' is not allowed in a YANG version 1 module`, root, mountPoint);
-          continue;
-        }
-        const label = mountPoint.argument?.trim();
-        if (!label) {
-          report("invalid-schema-mount", `Statement 'mount-point' requires a label argument`, root, mountPoint);
-          continue;
-        }
-        if (!YANG_IDENTIFIER.test(label)) {
-          report("invalid-schema-mount", `Statement 'mount-point' label '${label}' is not a valid YANG identifier`, root, mountPoint);
-        }
-      }
-    };
-    const validateCardinality = (root) => {
-      const visit = (statement, owner) => {
-        for (const keyword of singletonChildren[statement.keyword] ?? []) {
-          const occurrences = childrenOf(statement, keyword);
-          if (occurrences.length > 1) for (const duplicate of occurrences.slice(1)) {
-            report("invalid-statement-cardinality", `Statement '${keyword}' may appear at most once under '${statement.keyword}'`, root, duplicate);
-          }
-        }
-        for (const keyword of requiredChildren[statement.keyword] ?? []) if (childrenOf(statement, keyword).length === 0) {
-          report("invalid-statement-cardinality", `Statement '${keyword}' is required under '${statement.keyword}'`, root, statement);
-        }
-        if (statement.keyword === "type") {
-          const typeName = statement.argument ?? "";
-          const required = typeName === "decimal64" ? "fraction-digits" : typeName === "leafref" ? "path" : typeName === "enumeration" ? "enum" : typeName === "bits" ? "bit" : typeName === "union" ? "type" : typeName === "identityref" ? "base" : void 0;
-          if (required && childrenOf(statement, required).length === 0) {
-            report("invalid-statement-cardinality", `Statement '${required}' is required for type '${typeName}'`, root, statement);
-          }
-          const builtinType = resolveBuiltinQuietly(owner, statement);
-          for (const child of statement.children) {
-            const allowed = RESTRICTION_BUILTINS[child.keyword];
-            if (!allowed || !builtinType) continue;
-            if (!allowed.has(builtinType)) {
-              report("invalid-type-restriction", `Restriction '${child.keyword}' is not valid for type '${typeName}' of kind '${builtinType}'`, root, child);
-            } else if (child.keyword === "pattern") {
-              if (!compileXsdPattern(child.argument ?? "")) {
-                report("pending-pattern", `Pattern '${child.argument ?? ""}' uses a construct that cannot be proven equivalent to XML Schema and stays pending`, root, child);
-              }
-            } else if (child.keyword === "range" || child.keyword === "length") {
-              for (const interval of (child.argument ?? "").split("|")) {
-                const [lowText = "", highText] = interval.trim().split("..");
-                const high = (highText ?? lowText).trim();
-                for (const endpoint of [lowText.trim(), high]) {
-                  if (!intervalEndpointValid(endpoint, builtinType, childOf(statement, "fraction-digits")?.argument)) {
-                    report("invalid-type-restriction", `Endpoint '${endpoint ?? ""}' of '${child.keyword} ${statement.argument ?? ""}' is not a valid bound for '${builtinType}'`, root, child);
-                  }
-                }
-              }
-            }
-          }
-        }
-        if (statement.keyword === "metadata") validateMetadata(statement, root);
-        validateSchemaMount(statement, root);
-        statement.children.forEach((child) => {
-          if (child.keyword === "metadata" && !METADATA_PARENTS.has(statement.keyword)) {
-            report("invalid-metadata", `Statement 'metadata' is not allowed under '${statement.keyword}'`, root, child);
-          }
-          visit(child, owner);
-        });
-      };
-      visit(root, root);
-    };
     const resolveBuiltinQuietly = (owner, type, seen = /* @__PURE__ */ new Set(), scope = []) => {
       const name2 = type.argument ?? "";
       if (builtinTypes.has(name2)) return name2;
@@ -5421,7 +5427,7 @@ var YangEngine = (() => {
         chainModules: [entry.document.argument ?? "", ...base.chainModules]
       };
     };
-    for (const module of modules) for (const source of [module, ...submodulesFor(module)]) validateCardinality(source);
+    for (const module of modules) for (const source of [module, ...submodulesFor(module)]) validateStatementShape(source, { report, resolveBuiltinQuietly: (owner, type) => resolveBuiltinQuietly(owner, type) });
     const featureDisabledValuesOf = (declaring, typeStatement, resolvedType) => {
       const documentOfName = (name2) => modules.find((module) => module.argument === name2) ?? submodules.find((submodule) => submodule.argument === name2) ?? declaring;
       const layers = [
