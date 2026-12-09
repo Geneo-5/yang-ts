@@ -7679,56 +7679,28 @@ var YangEngine = (() => {
     return true;
   }
 
-  // src/validation/validate-instance.ts
-  function validateDataTree(schema, instance, options = {}) {
-    const includeState = options.includeState ?? true;
-    const evaluatorOptions = {};
-    const evaluator = createConstraintEvaluator(schema, evaluatorOptions);
-    const resolveLeafref = createLeafrefResolver(schema, evaluatorOptions);
-    const deadlineAt = options.deadlineAt ?? (options.deadlineMs !== void 0 ? Date.now() + options.deadlineMs : void 0);
-    const cancelledNow = () => Boolean(options.signal?.aborted) || deadlineAt !== void 0 && Date.now() >= deadlineAt;
-    const issues = [];
-    const pendingIssues = [];
-    let indeterminate = false;
-    let cancelled = false;
-    const pushIssue = (issue2) => {
-      issues.push(issue2);
-    };
-    const pushPending = (issue2) => {
-      pendingIssues.push(issue2);
-    };
-    const issue = (code, schemaNode, message) => {
-      pushIssue({ code, path: schemaNode.path, message });
-    };
-    const pendingIssue = (code, schemaNode, message) => {
-      pushPending({ code, path: schemaNode.path, message });
-    };
-    const { unmatchedMountPointChildren, reportUnmatchedMountPointData } = createSchemaMountJail({
-      instance,
-      schema,
-      options,
-      deadlineAt,
-      channels: { pushIssue, pushPending, markIndeterminate: () => {
-        indeterminate = true;
-      } },
-      validate: validateDataTree
-    });
-    const elementsOf = (element, schemaNode) => Array.from(element.childNodes).filter((child) => isElement2(child) && child.localName === schemaNode.name && child.namespaceURI === schemaNode.namespace);
+  // src/validation/tree-walk.ts
+  function elementsOf(element, schemaNode) {
+    return Array.from(element.childNodes).filter((child) => isElement2(child) && child.localName === schemaNode.name && child.namespaceURI === schemaNode.namespace);
+  }
+  function createTreeWalker(deps) {
+    const { schema, instance, includeState, evaluator, cancelledNow, channels } = deps;
+    const { issue, pendingIssue, markIndeterminate, markCancelled } = channels;
     const choiceMemberElements = (element, member) => member.kind === "choice" ? choiceEntries(element, member) : elementsOf(element, member);
     const choiceEntries = (element, choice) => choice.children.flatMap((caseNode) => caseNode.kind === "case" ? caseNode.children : [caseNode]).filter((child) => child.kind !== "case").flatMap((child) => choiceMemberElements(element, child));
     function visitElement(element, schemaNode) {
       if (cancelledNow()) {
-        cancelled = true;
+        markCancelled();
         return;
       }
       for (const evaluation of evaluator.evaluateNode(element)) {
         if (evaluation.pending) {
           pendingIssue(evaluation.pending.code, schemaNode, evaluation.pending.message);
-          indeterminate = true;
+          markIndeterminate();
           continue;
         }
         if (evaluation.status === "indeterminate") {
-          indeterminate = true;
+          markIndeterminate();
           continue;
         }
         if (evaluation.kind === "must" && evaluation.status === "unmet") {
@@ -7749,7 +7721,7 @@ var YangEngine = (() => {
     }
     function visitChoiceNodes(element, choice, enforced) {
       if (cancelledNow()) {
-        cancelled = true;
+        markCancelled();
         return;
       }
       for (const caseNode of choice.children) {
@@ -7761,15 +7733,15 @@ var YangEngine = (() => {
       }
       if (enforced && !choiceEntries(element, choice).length && choice.properties.mandatory?.[0]?.argument === "true") {
         if (choice.whenConstraints.length) {
-          indeterminate = true;
+          markIndeterminate();
           return;
         }
         issue("missing-choice", choice, `choice '${choice.name}' requires one case`);
       }
     }
-    function visitChildNode(element, child, options2) {
+    function visitChildNode(element, child, options) {
       if (child.kind === "choice") {
-        visitChoiceNodes(element, child, options2.enforceAbsentRequirements);
+        visitChoiceNodes(element, child, options.enforceAbsentRequirements);
         return;
       }
       const entries = elementsOf(element, child);
@@ -7785,14 +7757,14 @@ var YangEngine = (() => {
             const statuses = evaluator.evaluateNode(probe).filter((e) => e.kind === "when").map((e) => e.status);
             if (statuses.every((status) => status === "unmet")) return;
             if (statuses.some((status) => status === "indeterminate")) {
-              indeterminate = true;
+              markIndeterminate();
               return;
             }
           } finally {
             element.removeChild(probe);
           }
         }
-        if (options2.enforceAbsentRequirements) checkAbsentRequirements(child);
+        if (options.enforceAbsentRequirements) checkAbsentRequirements(child);
         return;
       }
       if (child.kind === "list") checkList(child, entries);
@@ -7818,7 +7790,7 @@ var YangEngine = (() => {
           if (!includeState && !descendant.config) continue;
           if (descendant.kind === "choice") {
             if (descendant.properties.mandatory?.[0]?.argument === "true") {
-              if (descendant.whenConstraints.length) indeterminate = true;
+              if (descendant.whenConstraints.length) markIndeterminate();
               else issue("missing-choice", descendant, `choice '${descendant.name}' requires one case`);
             }
             continue;
@@ -7893,6 +7865,60 @@ var YangEngine = (() => {
         }
       }
     }
+    return { visitElement };
+  }
+
+  // src/validation/validate-instance.ts
+  function validateDataTree(schema, instance, options = {}) {
+    const includeState = options.includeState ?? true;
+    const evaluatorOptions = {};
+    const evaluator = createConstraintEvaluator(schema, evaluatorOptions);
+    const resolveLeafref = createLeafrefResolver(schema, evaluatorOptions);
+    const deadlineAt = options.deadlineAt ?? (options.deadlineMs !== void 0 ? Date.now() + options.deadlineMs : void 0);
+    const cancelledNow = () => Boolean(options.signal?.aborted) || deadlineAt !== void 0 && Date.now() >= deadlineAt;
+    const issues = [];
+    const pendingIssues = [];
+    let indeterminate = false;
+    let cancelled = false;
+    const pushIssue = (issue2) => {
+      issues.push(issue2);
+    };
+    const pushPending = (issue2) => {
+      pendingIssues.push(issue2);
+    };
+    const issue = (code, schemaNode, message) => {
+      pushIssue({ code, path: schemaNode.path, message });
+    };
+    const pendingIssue = (code, schemaNode, message) => {
+      pushPending({ code, path: schemaNode.path, message });
+    };
+    const { unmatchedMountPointChildren, reportUnmatchedMountPointData } = createSchemaMountJail({
+      instance,
+      schema,
+      options,
+      deadlineAt,
+      channels: { pushIssue, pushPending, markIndeterminate: () => {
+        indeterminate = true;
+      } },
+      validate: validateDataTree
+    });
+    const treeWalker = createTreeWalker({
+      schema,
+      instance,
+      includeState,
+      evaluator,
+      cancelledNow,
+      channels: {
+        issue,
+        pendingIssue,
+        markIndeterminate: () => {
+          indeterminate = true;
+        },
+        markCancelled: () => {
+          cancelled = true;
+        }
+      }
+    });
     const requireInstanceDisabled = (node) => (node.type ? childOf(node.type, "require-instance")?.argument : void 0) === "false" || node.properties["require-instance"]?.[0]?.argument === "false";
     function checkLeafrefs(element, schemaNode) {
       if (schemaNode.resolvedType === "leafref" && !requireInstanceDisabled(schemaNode)) {
@@ -7966,7 +7992,7 @@ var YangEngine = (() => {
           if (cancelled) break;
           checkLeafrefs(entry, root);
           checkInstanceIdentifiers(entry, root, instanceIdentifierStore ?? accessible.document);
-          visitElement(entry, root);
+          treeWalker.visitElement(entry, root);
         }
       }
     }
