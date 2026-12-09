@@ -1,0 +1,220 @@
+"use client";
+
+/**
+ * 10.4.9.7/.8 — useRestconfTree: list level (one listing read per semantic
+ * option set, AbortController per run, StrictMode and unmount safe, host
+ * signal honored) and entry level (expand/collapse/refresh over a per-entry
+ * cache that survives collapse, is replaced by refresh, and is reconciled by
+ * refreshList).
+ */
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  createRestconfGetRequest,
+  createRestconfListingRequest,
+  findSchemaListNode,
+  nodeToRestconfDataPath,
+  readRestconfListEntries,
+} from "../restconf/paths.js";
+import type { RestconfScalar, RestconfQueryParameters, YangPathSegment } from "../restconf/paths.js";
+import { RestconfRequestError, type RestconfClient } from "../restconf/client.js";
+import type { CompiledYangSchema } from "../yang/compiler.js";
+
+export interface RestconfTreeExpansion {
+  /** "collapsed" keeps the cached data; "loading" is an in-flight read; "expanded" carries it; "error"/"gone" retain the failure. */
+  status: "collapsed" | "loading" | "expanded" | "error" | "gone";
+  /** Parsed expansion body; present while the entry is expanded (or was, while collapsed). */
+  data?: unknown;
+  /** Cached conditional-request headers; cleared by refreshList, replaced by refresh. */
+  etag?: string;
+  lastModified?: string;
+  /** The failure that ended the read; retained for "error" and "gone". */
+  error?: unknown;
+}
+
+export interface RestconfTreeEntry {
+  /** Key values aligned with the list's key-statement order. */
+  keys: readonly unknown[];
+  /** "incomplete" when one or more key leaves are absent — never repaired. */
+  status: "complete" | "incomplete";
+  /** Canonical entry URI (`<parent>/<list>=<key1>,<key2>`); undefined for an incomplete entry. */
+  id: string | undefined;
+  /** Per-entry expansion state; defaults to `{ status: "collapsed" }`. */
+  expansion: RestconfTreeExpansion;
+}
+
+export interface UseRestconfTreeOptions {
+  client: RestconfClient;
+  schema: CompiledYangSchema;
+  /** The container or list entry that holds the list; `[]` for a top-level list (the datastore resource). */
+  parentPath: readonly YangPathSegment[];
+  /** Local name of the list to enumerate. */
+  list: string;
+  content?: "config" | "nonconfig" | "all";
+  /** Host query parameters (depth rides here — the hook does not rely on it). `fields` is refused: the listing read owns it. */
+  query?: RestconfQueryParameters;
+  restconfRoot?: string;
+  /** Host cancellation signal; honored by cancelling the in-flight reads. */
+  signal?: AbortSignal;
+}
+
+export interface UseRestconfTreeResult {
+  status: "idle" | "loading" | "ready" | "error";
+  error?: unknown;
+  entries: readonly RestconfTreeEntry[];
+  refreshList: () => void;
+  /** Read the entry fresh and cache it; unknown or incomplete ids are a no-op. */
+  expand: (id: string) => void;
+  /** Mark the entry collapsed while keeping the cached data; nothing to collapse is a no-op. */
+  collapse: (id: string) => void;
+  /** Re-read the entry and replace the cache (same read as expand). */
+  refresh: (id: string) => void;
+}
+
+interface TreeState {
+  status: "idle" | "loading" | "ready" | "error";
+  error?: unknown;
+  entries: readonly RestconfTreeEntry[];
+}
+
+const COLLAPSED: RestconfTreeExpansion = { status: "collapsed" };
+
+/** Keep expansions whose entry survives; clear conditional-request headers; drop the rest. */
+function reconcileExpansions(
+  previous: Readonly<Record<string, RestconfTreeExpansion>>,
+  entries: readonly RestconfTreeEntry[],
+): Record<string, RestconfTreeExpansion> {
+  const next: Record<string, RestconfTreeExpansion> = {};
+  for (const entry of entries) {
+    if (!entry.id) continue;
+    const existing = previous[entry.id];
+    if (!existing) continue;
+    const kept: RestconfTreeExpansion = { ...existing };
+    delete kept.etag;
+    delete kept.lastModified;
+    next[entry.id] = kept;
+  }
+  return next;
+}
+
+export function useRestconfTree(options: UseRestconfTreeOptions): UseRestconfTreeResult {
+  const { client, schema, list, content, restconfRoot, signal } = options;
+  const parentKey = JSON.stringify(options.parentPath);
+  const queryKey = JSON.stringify(options.query ?? null);
+  const parentPath = useMemo(() => JSON.parse(parentKey) as readonly YangPathSegment[], [parentKey]);
+  const [nonce, setNonce] = useState(0);
+  const refreshList = useCallback(() => setNonce(value => value + 1), []);
+  const [state, setState] = useState<TreeState>({ status: "idle", entries: [] });
+  const [expansions, setExpansions] = useState<Record<string, RestconfTreeExpansion>>({});
+  const mountedRef = useRef(true);
+  const ctxRef = useRef({ client, schema, parentPath, list, restconfRoot, signal, entries: state.entries });
+  ctxRef.current = { client, schema, parentPath, list, restconfRoot, signal, entries: state.entries };
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
+
+  const readExpansion = useCallback(async (id: string) => {
+    const ctx = ctxRef.current;
+    const entry = ctx.entries.find(candidate => candidate.id === id);
+    if (!entry || !entry.id) return; // unknown or incomplete id — no-op, never a send
+    if (ctx.signal?.aborted) return;
+    setExpansions(prev => ({ ...prev, [id]: { status: "loading" } }));
+    try {
+      const listNode = findSchemaListNode(ctx.schema, ctx.list);
+      const segment: YangPathSegment = {
+        name: listNode.name,
+        module: listNode.module,
+        keys: entry.keys.map((value, index) => ({ name: listNode.keys[index]!, value: value as RestconfScalar })),
+      };
+      const request = createRestconfGetRequest([...ctx.parentPath, segment], ctx.restconfRoot ?? "/restconf");
+      const response = await ctx.client.send(request, ctx.signal ? { signal: ctx.signal } : undefined);
+      const body = await response.json();
+      if (!mountedRef.current || ctx.signal?.aborted) return;
+      const expansion: RestconfTreeExpansion = { status: "expanded", data: body };
+      const etag = response.headers.get("etag");
+      const lastModified = response.headers.get("last-modified");
+      if (etag) expansion.etag = etag;
+      if (lastModified) expansion.lastModified = lastModified;
+      setExpansions(prev => ({ ...prev, [id]: expansion }));
+    } catch (error) {
+      if (!mountedRef.current || ctx.signal?.aborted) return;
+      const gone = error instanceof RestconfRequestError && error.status === 404;
+      setExpansions(prev => ({ ...prev, [id]: { status: gone ? "gone" : "error", error } }));
+    }
+  }, []);
+
+  const expand = useCallback((id: string) => { void readExpansion(id); }, [readExpansion]);
+  const refresh = useCallback((id: string) => { void readExpansion(id); }, [readExpansion]);
+  const collapse = useCallback((id: string) => {
+    setExpansions(prev => {
+      const existing = prev[id];
+      if (!existing) return prev; // nothing to collapse
+      return { ...prev, [id]: { ...existing, status: "collapsed" } };
+    });
+  }, []);
+
+  useEffect(() => {
+    const query = queryKey === "null" ? undefined : JSON.parse(queryKey) as RestconfQueryParameters | undefined;
+    const request = createRestconfListingRequest(parentPath, list, schema, {
+      ...(content ? { content } : {}),
+      ...(query ? { query } : {}),
+      ...(restconfRoot ? { restconfRoot } : {}),
+    });
+    const controller = new AbortController();
+    const forwardHostAbort = () => controller.abort(signal?.reason);
+    if (signal) {
+      if (signal.aborted) controller.abort(signal.reason);
+      else signal.addEventListener("abort", forwardHostAbort, { once: true });
+    }
+    setState({ status: "loading", entries: [] });
+    client.send(request, { signal: controller.signal })
+      .then(async response => {
+        const body = await response.json();
+        if (controller.signal.aborted) return;
+        const decoded = readRestconfListEntries(body, list, schema);
+        const listNode = findSchemaListNode(schema, list);
+        const entries: RestconfTreeEntry[] = decoded.map(entry => {
+          if (entry.status === "incomplete") {
+            return { keys: entry.keys, status: entry.status, id: undefined, expansion: COLLAPSED };
+          }
+          const segment: YangPathSegment = {
+            name: listNode.name,
+            module: listNode.module,
+            keys: entry.keys.map((value, index) => ({ name: listNode.keys[index]!, value: value as RestconfScalar })),
+          };
+          return {
+            keys: entry.keys,
+            status: "complete" as const,
+            id: nodeToRestconfDataPath([...parentPath, segment], restconfRoot ?? "/restconf"),
+            expansion: COLLAPSED,
+          };
+        });
+        setExpansions(prev => reconcileExpansions(prev, entries));
+        setState({ status: "ready", entries });
+      })
+      .catch(error => {
+        if (controller.signal.aborted) return;
+        setState({ status: "error", error, entries: [] });
+      });
+    return () => {
+      if (signal) signal.removeEventListener("abort", forwardHostAbort);
+      controller.abort();
+    };
+  }, [client, schema, parentPath, queryKey, list, content, restconfRoot, nonce, signal]);
+
+  const mapped = state.entries.map(entry => ({
+    ...entry,
+    expansion: (entry.id ? expansions[entry.id] : undefined) ?? COLLAPSED,
+  }));
+
+  return {
+    status: state.status,
+    ...(state.error !== undefined ? { error: state.error } : {}),
+    entries: mapped,
+    refreshList,
+    expand,
+    collapse,
+    refresh,
+  };
+}

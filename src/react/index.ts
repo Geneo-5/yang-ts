@@ -57,3 +57,8 @@ export {
   type YangWorkerRequest, type YangWorkerReply,
   type YangCompileRequest, type YangCompileResult, type YangWorkerSchemaPayload,
 } from "./worker-protocol.js";
+export {
+  useRestconfTree,
+  type RestconfTreeEntry, type RestconfTreeExpansion,
+  type UseRestconfTreeOptions, type UseRestconfTreeResult,
+} from "./tree.js";

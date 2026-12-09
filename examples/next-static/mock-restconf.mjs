@@ -21,6 +21,9 @@ export function createMockRestconfServer({
   // Opt-in YANG action invocations: POST {+restconf}/data/<parentKey>/<name>
   // responds 200 with the <module>:output wrapper (or 204 when no output).
   actions = [],
+  // Opt-in: answer 400 invalid-value to any GET carrying a `fields` parameter
+  // (a server without the optional fields capability, RFC 8040 §4.8/§5.1).
+  rejectFields = false,
 } = {}) {
   const resources = new Map(Object.entries(data).map(([path, value]) => [path, structuredClone(value)]));
   let revision = 1;
@@ -44,6 +47,9 @@ export function createMockRestconfServer({
     const url = new URL(request.url ?? "/", "http://localhost");
     if (request.headers["x-mock-error"] === "true") {
       return send(409, restconfError("in-use", "Requested mock conflict"));
+    }
+    if (rejectFields && request.method === "GET" && new URL(request.url ?? "/", "http://localhost").searchParams.has("fields")) {
+      return send(400, restconfError("invalid-value", "Unsupported query parameter: fields"));
     }
     if (url.pathname === "/restconf/data/ietf-yang-library:yang-library" && request.method === "GET") {
       const moduleRows = Object.entries(modules).map(([name]) => ({

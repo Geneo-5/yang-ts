@@ -624,6 +624,25 @@ Correspondance (RFC 7950) : `boolean` → interrupteur (`role="switch"`) ; `enum
 
 Un chemin nommant une entrée de `model.choices` rend un **sélecteur de cas** (radio-group ou select sur les cas) dont la sélection voyage via le `ActiveCases` du hôte, jamais via les `FormValues` ; une case non obligatoire propose un « none » explicite (désélection), une obligatoire n'en propose pas. Les leaf-lists restent une valeur par instance : le hôte monte une balise par instance (via `listEntryValues` / `withListEntry`) — pas de chrome d'ajout/suppression. Un chemin inconnu rend `null` — jamais un verdict deviné.
 
+## 6.10 Liste paresseuse (`useRestconfTree`, roadmap Stage 10.4.9)
+
+`useRestconfTree` lit une liste **paresseusement** : une lecture de liste (`fields=<liste>(<clés…>)` sur la ressource parente — jamais sur la liste elle-même, et jamais `depth=1` qui n'énumère pas les entrées, RFC 8040 §4.8.2/§B.3.2) puis, à la demande, une lecture par entrée. Les options littérales voyagent par clés sérialisées, `client` et `schema` par identité ; chaque lecture porte son propre `AbortController` ; le signal hôte est honoré ; le mode strict et le démontage sont sûrs.
+
+```ts
+import { useRestconfTree } from "yang-browser-engine/react";
+
+const { status, entries, refreshList, expand, collapse, refresh } = useRestconfTree({
+  client,
+  schema,
+  parentPath: [{ module: "probe", name: "top" }],
+  list: "items",
+});
+```
+
+Chaque entrée porte ses clés alignées sur l'ordre des instructions `key`, un statut (`complete` ou `incomplete` — une entrée dont une clé manque n'est jamais réparée, son `id` est `undefined`) et un `expansion` (`collapsed` par défaut ; `loading` pendant la lecture ; `expanded` avec le corps et les en-têtes `ETag`/`Last-Modified` mis en cache ; `error` ou `gone` en cas d'échec, le 404 étant typé `gone`). `expand` lit toujours frais ; `collapse` ramène l'état à `collapsed` **en gardant** le cache ; `refresh` ré-lit et remplace le cache ; `refreshList` ré-lit la liste, conserve les expansions des entrées survivantes (en effaçant leurs en-têtes conditionnels) et oublie celles des entrées disparues. Une expansion sur un identifiant inconnu est un no-op — jamais d'envoi. Une lecture de liste refusée par le serveur (400 `invalid-value` sur `fields`, capacité optionnelle §5.1) remonte comme `RestconfListingUnsupportedError` nommant le paramètre rejeté. Les listes sans `key` ne sont pas énumérables : le hook les refuse à la construction de la requête.
+
+Au cœur, `createRestconfListingRequest` construit cette lecture (cible la ressource parente, `fields=<liste>(<clés…>)`, identifiants qualifiés quand §3.5.3.1 le requiert) et `readRestconfListEntries` décode la réponse en entrées (clés alignées sur l'ordre des instructions `key`, statut `complete`/`incomplete` — jamais réparé) ; le hook les assemble, le cœur les expose séparément pour les hôtes non-React.
+
 ## 7. Arbre accessible et contraintes XPath
 
 Les expressions `must`/`when` compilent et s'évaluent contre un **arbre

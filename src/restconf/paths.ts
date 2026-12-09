@@ -219,7 +219,7 @@ export interface RestconfQueryParameters {
   [vendor: `x-${string}`]: string | number | boolean;
 }
 
-const API_ID = /^[A-Za-z_][A-Za-z0-9_-]*/;
+const API_ID = /^[A-Za-z_][A-Za-z0-9_.-]*(:[A-Za-z_][A-Za-z0-9_.-]*)?/;
 
 /** End index of a fields expression at `pos`, or -1 (RFC 8040 §4.8.3 grammar, depth-capped). */
 function fieldsExprEnd(expr: string, pos: number, depth: number): number {
@@ -353,6 +353,8 @@ export interface RestconfDataRequest {
   path: string;
   headers: { Accept: "application/yang-data+json"; "Content-Type"?: "application/yang-data+json" };
   body?: Record<string, unknown>;
+  /** Present on listing reads (10.4.9.4): marks the request as a listing read and names the query parameter it owns. */
+  listing?: { parameter: string };
 }
 
 /** Prepare RFC 8527 datastore operations. HEAD is useful for NMDA capability probing. */
@@ -420,6 +422,143 @@ function dataEnvelope(module: string, name: string, data: RestconfResourceData):
 /** Prepare a GET request for a data resource or collection. */
 export function createRestconfGetRequest(path: readonly YangPathSegment[] = [], restconfRoot = "/restconf", query?: RestconfQueryParameters): RestconfDataRequest {
   return dataRequest("GET", withQuery(nodeToRestconfDataPath(path, restconfRoot), query, { method: "GET", kind: "data" }));
+}
+
+
+export interface RestconfListingRequestOptions {
+  restconfRoot?: string;
+  content?: "config" | "nonconfig" | "all";
+  /** Host query parameters (depth rides here — the hook does not rely on it). `fields` is refused: the listing read owns it. */
+  query?: RestconfQueryParameters;
+}
+
+/** Walk the compiled schema along a parent path; undefined for the empty (datastore) path. */
+function schemaNodeAt(schema: CompiledYangSchema, path: readonly YangPathSegment[]): CompiledSchemaNode | undefined {
+  if (path.length === 0) return undefined;
+  let level = schema.roots;
+  let node: CompiledSchemaNode | undefined;
+  for (const segment of path) {
+    node = level.find(candidate => candidate.name === segment.name && candidate.module === segment.module);
+    if (!node) throw new Error(`No schema node '${segment.name}' (module '${segment.module}') in the parent path`);
+    level = node.children;
+  }
+  return node;
+}
+
+/**
+ * 10.4.9.4 — the listing read: `GET <parent>?fields=<list>(<key1>;<key2>…)`.
+ * Targets the PARENT data resource (the container or list entry that holds
+ * the list; the datastore resource `{+restconf}/data` for a top-level list),
+ * never the list itself — `depth=1` does not enumerate entries (RFC 8040
+ * §4.8.2, §B.3.2/erratum 6473), so `fields` (§4.8.3) is what forces the keys
+ * in. Identifiers are module-qualified where §3.5.3.1 requires it (a list
+ * defined in a module other than its parent, or under the datastore).
+ */
+export function createRestconfListingRequest(
+  parentPath: readonly YangPathSegment[],
+  list: string,
+  schema: CompiledYangSchema,
+  options: RestconfListingRequestOptions = {},
+): RestconfDataRequest {
+  if (options.query?.fields !== undefined) {
+    throw new Error("The listing request owns the fields parameter — pass depth and content via query/options instead");
+  }
+  const parent = schemaNodeAt(schema, parentPath);
+  const level = parent ? parent.children : schema.roots;
+  const listNode = level.find(candidate => candidate.name === list);
+  if (!listNode) throw new Error(`List '${list}' is not a child of '${parent ? parent.name : "{+restconf}/data"}' in the supplied modules`);
+  if (listNode.kind !== "list") throw new Error(`Node '${list}' is a ${listNode.kind}, not a list`);
+  if (listNode.keys.length === 0) {
+    throw new Error(`List '${list}' declares no keys — a keyless (config false) list has no addressable entry and cannot be listed`);
+  }
+  const qualified = !parent || listNode.module !== parent.module;
+  const listRef = qualified ? `${listNode.module}:${listNode.name}` : listNode.name;
+  const keyRefs = listNode.keys.map(keyName => {
+    const keyNode = listNode.children.find(child => child.name === keyName);
+    return keyNode && keyNode.module !== listNode.module ? `${keyNode.module}:${keyNode.name}` : keyName;
+  });
+  const fields = buildRestconfFields([`${listRef}(${keyRefs.join(";")})`]);
+  const query: RestconfQueryParameters = { ...(options.content ? { content: options.content } : {}), ...options.query, fields };
+  const request = createRestconfGetRequest(parentPath, options.restconfRoot ?? "/restconf", query);
+  request.listing = { parameter: "fields" };
+  return request;
+}
+
+/**
+ * 10.4.9.5 — decode the listing read's response into per-entry key values.
+ * The body is the parent resource encoded per RFC 7951 (§5.4: a list instance
+ * is a name/array pair; member order inside an entry is arbitrary). An empty
+ * array and an absent member both mean no entries; the §B.3.2 depth shape
+ * (member present but not an array) means the server returned no entries —
+ * the decoder never invents keys. An entry missing a key leaf is returned as
+ * `incomplete` with `undefined` in its place, never repaired.
+ */
+export interface RestconfListEntry {
+  /** Key values aligned with the list's key-statement order; `undefined` for a key leaf the entry omits. */
+  keys: readonly unknown[];
+  /** "incomplete" when one or more key leaves are absent — never repaired. */
+  status: "complete" | "incomplete";
+}
+
+const localMemberName = (member: string): string => {
+  const colon = member.indexOf(":");
+  return colon <= 0 ? member : member.slice(colon + 1);
+};
+
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+export function findSchemaListNode(schema: CompiledYangSchema, list: string): CompiledSchemaNode {
+  const found: CompiledSchemaNode[] = [];
+  const walk = (nodes: readonly CompiledSchemaNode[]): void => {
+    for (const node of nodes) {
+      if (node.name === list) found.push(node);
+      walk(node.children);
+    }
+  };
+  walk(schema.roots);
+  if (found.length === 0) throw new Error(`List '${list}' is not in the supplied modules`);
+  if (found.length > 1) {
+    throw new Error(`List '${list}' is ambiguous in the supplied modules (${found.map(node => node.path).join(", ")})`);
+  }
+  const node = found[0]!;
+  if (node.kind !== "list") throw new Error(`Node '${list}' is a ${node.kind}, not a list`);
+  return node;
+}
+
+/** Locate the list member: at the root (datastore shape) or one level down (parent shape). Throws on ambiguity. */
+function locateListMember(body: Record<string, unknown>, list: string): unknown {
+  for (const [member, value] of Object.entries(body)) {
+    if (localMemberName(member) === list) return value;
+  }
+  const matches: unknown[] = [];
+  for (const value of Object.values(body)) {
+    if (!isPlainObject(value)) continue;
+    for (const [member, nested] of Object.entries(value)) {
+      if (localMemberName(member) === list) matches.push(nested);
+    }
+  }
+  if (matches.length === 0) return undefined;
+  if (matches.length > 1) {
+    throw new Error(`Body carries more than one '${list}' member — pass a narrower body rather than guess`);
+  }
+  return matches[0];
+}
+
+export function readRestconfListEntries(body: unknown, list: string, schema: CompiledYangSchema): readonly RestconfListEntry[] {
+  const listNode = findSchemaListNode(schema, list);
+  if (!isPlainObject(body)) throw new Error(`Listing body for '${list}' is not an object`);
+  const member = locateListMember(body, list);
+  if (member === undefined) return [];
+  if (isPlainObject(member)) return [];
+  if (!Array.isArray(member)) throw new Error(`Listing member '${list}' is not an array`);
+  return member.map((element, index) => {
+    if (!isPlainObject(element)) throw new Error(`Listing entry ${index} for '${list}' is not an object`);
+    const byLocalName = new Map(Object.entries(element).map(([member, value]) => [localMemberName(member), value === null ? undefined : value]));
+    const keys = listNode.keys.map(keyName => byLocalName.get(keyName));
+    const status = keys.every(value => value !== undefined) ? "complete" : "incomplete";
+    return { keys, status };
+  });
 }
 
 /** Create a child resource by POSTing it to its parent resource (RFC 8040 §4.4.1). */

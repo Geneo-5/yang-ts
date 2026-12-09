@@ -3894,6 +3894,7 @@ var YangEngine = (() => {
   var index_exports = {};
   __export(index_exports, {
     CompiledSchemaFormatError: () => CompiledSchemaFormatError,
+    RestconfListingUnsupportedError: () => RestconfListingUnsupportedError,
     RestconfNetworkError: () => RestconfNetworkError,
     RestconfNotificationError: () => RestconfNotificationError,
     RestconfRequestError: () => RestconfRequestError,
@@ -3921,6 +3922,7 @@ var YangEngine = (() => {
     createRestconfDatastoreRequest: () => createRestconfDatastoreRequest,
     createRestconfDeleteRequest: () => createRestconfDeleteRequest,
     createRestconfGetRequest: () => createRestconfGetRequest,
+    createRestconfListingRequest: () => createRestconfListingRequest,
     createRestconfModuleLoader: () => createRestconfModuleLoader,
     createRestconfNmdaProbeRequest: () => createRestconfNmdaProbeRequest,
     createRestconfNotificationStream: () => createRestconfNotificationStream,
@@ -3954,6 +3956,7 @@ var YangEngine = (() => {
     prepareSchemaMounts: () => prepareSchemaMounts,
     readMountedYangLibrary: () => readMountedYangLibrary,
     readRestconfData: () => readRestconfData,
+    readRestconfListEntries: () => readRestconfListEntries,
     readRestconfRpcOutput: () => readRestconfRpcOutput,
     readSchemaMounts: () => readSchemaMounts,
     readYangLibraryId: () => readYangLibraryId,
@@ -9517,6 +9520,14 @@ var YangEngine = (() => {
       this.errorMessages = details.errorMessages ?? [];
     }
   };
+  var RestconfListingUnsupportedError = class extends RestconfRequestError {
+    constructor(status, parameter, details = {}) {
+      super(status, `RESTCONF listing read rejected '${parameter}' \u2014 an optional capability (RFC 8040 \xA75.1)`, details);
+      __publicField(this, "parameter");
+      this.name = "RestconfListingUnsupportedError";
+      this.parameter = parameter;
+    }
+  };
   var textOf = (value) => {
     if (typeof value === "string") return value;
     if (value && typeof value === "object" && typeof value["#text"] === "string") {
@@ -9541,6 +9552,17 @@ var YangEngine = (() => {
       errorPath: textOf(first["error-path"]),
       errorAppTag: textOf(first["error-app-tag"]),
       ...messages.length > 0 ? { errorMessages: messages } : { errorMessages: errorPlaceholders }
+    });
+  }
+  function listingUnsupportedError(request, status, error) {
+    const listing = "listing" in request ? request.listing : void 0;
+    if (!listing || status !== 400 || error.errorTag !== "invalid-value") return void 0;
+    return new RestconfListingUnsupportedError(status, listing.parameter, {
+      errorType: error.errorType,
+      errorTag: error.errorTag,
+      errorPath: error.errorPath,
+      errorAppTag: error.errorAppTag,
+      errorMessages: error.errorMessages
     });
   }
   function createRestconfClient(options) {
@@ -9606,7 +9628,10 @@ var YangEngine = (() => {
             } catch {
               body = void 0;
             }
-            throw await typedError(response, body);
+            const error = await typedError(response, body);
+            const upgraded = listingUnsupportedError(request, response.status, error);
+            if (upgraded) throw upgraded;
+            throw error;
           } catch (error) {
             if (error instanceof RestconfRequestError) throw error;
             if (finishSignal?.aborted) throw finishSignal.reason ?? error;
@@ -10546,7 +10571,7 @@ var YangEngine = (() => {
   function restconfRpcPath(operation, restconfRoot = "/restconf") {
     return `${pathRoot(restconfRoot)}/operations/${operation.module}:${operation.name}`;
   }
-  var API_ID = /^[A-Za-z_][A-Za-z0-9_-]*/;
+  var API_ID = /^[A-Za-z_][A-Za-z0-9_.-]*(:[A-Za-z_][A-Za-z0-9_.-]*)?/;
   function fieldsExprEnd(expr, pos, depth) {
     if (depth > 8) return -1;
     const id = API_ID.exec(expr.slice(pos));
@@ -10695,6 +10720,95 @@ var YangEngine = (() => {
   }
   function createRestconfGetRequest(path = [], restconfRoot = "/restconf", query) {
     return dataRequest("GET", withQuery(nodeToRestconfDataPath(path, restconfRoot), query, { method: "GET", kind: "data" }));
+  }
+  function schemaNodeAt(schema, path) {
+    if (path.length === 0) return void 0;
+    let level = schema.roots;
+    let node;
+    for (const segment of path) {
+      node = level.find((candidate) => candidate.name === segment.name && candidate.module === segment.module);
+      if (!node) throw new Error(`No schema node '${segment.name}' (module '${segment.module}') in the parent path`);
+      level = node.children;
+    }
+    return node;
+  }
+  function createRestconfListingRequest(parentPath, list, schema, options = {}) {
+    if (options.query?.fields !== void 0) {
+      throw new Error("The listing request owns the fields parameter \u2014 pass depth and content via query/options instead");
+    }
+    const parent = schemaNodeAt(schema, parentPath);
+    const level = parent ? parent.children : schema.roots;
+    const listNode = level.find((candidate) => candidate.name === list);
+    if (!listNode) throw new Error(`List '${list}' is not a child of '${parent ? parent.name : "{+restconf}/data"}' in the supplied modules`);
+    if (listNode.kind !== "list") throw new Error(`Node '${list}' is a ${listNode.kind}, not a list`);
+    if (listNode.keys.length === 0) {
+      throw new Error(`List '${list}' declares no keys \u2014 a keyless (config false) list has no addressable entry and cannot be listed`);
+    }
+    const qualified = !parent || listNode.module !== parent.module;
+    const listRef = qualified ? `${listNode.module}:${listNode.name}` : listNode.name;
+    const keyRefs = listNode.keys.map((keyName) => {
+      const keyNode = listNode.children.find((child) => child.name === keyName);
+      return keyNode && keyNode.module !== listNode.module ? `${keyNode.module}:${keyNode.name}` : keyName;
+    });
+    const fields = buildRestconfFields([`${listRef}(${keyRefs.join(";")})`]);
+    const query = { ...options.content ? { content: options.content } : {}, ...options.query, fields };
+    const request = createRestconfGetRequest(parentPath, options.restconfRoot ?? "/restconf", query);
+    request.listing = { parameter: "fields" };
+    return request;
+  }
+  var localMemberName = (member) => {
+    const colon = member.indexOf(":");
+    return colon <= 0 ? member : member.slice(colon + 1);
+  };
+  var isPlainObject3 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+  function findSchemaListNode(schema, list) {
+    const found = [];
+    const walk = (nodes) => {
+      for (const node2 of nodes) {
+        if (node2.name === list) found.push(node2);
+        walk(node2.children);
+      }
+    };
+    walk(schema.roots);
+    if (found.length === 0) throw new Error(`List '${list}' is not in the supplied modules`);
+    if (found.length > 1) {
+      throw new Error(`List '${list}' is ambiguous in the supplied modules (${found.map((node2) => node2.path).join(", ")})`);
+    }
+    const node = found[0];
+    if (node.kind !== "list") throw new Error(`Node '${list}' is a ${node.kind}, not a list`);
+    return node;
+  }
+  function locateListMember(body, list) {
+    for (const [member, value] of Object.entries(body)) {
+      if (localMemberName(member) === list) return value;
+    }
+    const matches = [];
+    for (const value of Object.values(body)) {
+      if (!isPlainObject3(value)) continue;
+      for (const [member, nested] of Object.entries(value)) {
+        if (localMemberName(member) === list) matches.push(nested);
+      }
+    }
+    if (matches.length === 0) return void 0;
+    if (matches.length > 1) {
+      throw new Error(`Body carries more than one '${list}' member \u2014 pass a narrower body rather than guess`);
+    }
+    return matches[0];
+  }
+  function readRestconfListEntries(body, list, schema) {
+    const listNode = findSchemaListNode(schema, list);
+    if (!isPlainObject3(body)) throw new Error(`Listing body for '${list}' is not an object`);
+    const member = locateListMember(body, list);
+    if (member === void 0) return [];
+    if (isPlainObject3(member)) return [];
+    if (!Array.isArray(member)) throw new Error(`Listing member '${list}' is not an array`);
+    return member.map((element, index) => {
+      if (!isPlainObject3(element)) throw new Error(`Listing entry ${index} for '${list}' is not an object`);
+      const byLocalName = new Map(Object.entries(element).map(([member2, value]) => [localMemberName(member2), value === null ? void 0 : value]));
+      const keys = listNode.keys.map((keyName) => byLocalName.get(keyName));
+      const status = keys.every((value) => value !== void 0) ? "complete" : "incomplete";
+      return { keys, status };
+    });
   }
   function createRestconfAddRequest(parentPath, resource, restconfRoot = "/restconf", query) {
     return dataRequest("POST", withQuery(nodeToRestconfDataPath(parentPath, restconfRoot), query, { method: "POST", kind: "data" }), dataEnvelope(resource.module, resource.name, resource.data));

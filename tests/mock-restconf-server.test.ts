@@ -43,6 +43,35 @@ describe("Stage 8.6 mock RESTCONF server", () => {
     expect(await source.text()).toContain("module oven");
   });
 
+  it("answers 400 invalid-value to fields in the opt-in rejectFields mode", async () => {
+    const { createMockRestconfServer } = await import("../examples/next-static/mock-restconf.mjs");
+    const mock = createMockRestconfServer({ rejectFields: true });
+    const base = await mock.listen();
+    running.push(mock);
+    const rejected = await fetch(base + "/restconf/data/oven:oven?fields=temperature");
+    expect(rejected.status).toBe(400);
+    expect((await rejected.json())["ietf-restconf:errors"].error[0]["error-tag"]).toBe("invalid-value");
+    const plain = await fetch(base + "/restconf/data/oven:oven");
+    expect(plain.status).toBe(200);
+
+    const { createRestconfClient, createRestconfListingRequest, compileYangModules, parseYang, resolveModuleSet } = await import("../src/index.js");
+    const source = `module oven { yang-version 1.1;
+      namespace "urn:sysrepo:oven"; prefix oven;
+      container oven {
+        list temps {
+          key "t";
+          leaf t { type string; }
+        }
+      }
+    }`;
+    const schema = compileYangModules(await resolveModuleSet([parseYang(source)], { async loadModule() { return undefined; } }));
+    const request = createRestconfListingRequest([{ module: "oven", name: "oven" }], "temps", schema);
+    const client = createRestconfClient({ baseUrl: base });
+    const error = await client.send(request).then(() => undefined, (e: unknown) => e);
+    expect(error).toBeInstanceOf((await import("../src/index.js")).RestconfListingUnsupportedError);
+    expect((error as { parameter?: string }).parameter).toBe("fields");
+  });
+
   it("can disable CORS and serves a YANG Library inventory", async () => {
     const { createMockRestconfServer } = await import("../examples/next-static/mock-restconf.mjs");
     const mock = createMockRestconfServer({ cors: false });

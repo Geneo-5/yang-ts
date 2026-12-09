@@ -17,6 +17,10 @@ export interface MockAction {
 
 export function createMockRestconfServer(options?: {
   data?: Record<string, unknown>;
+  /** Module sources served at /yang?module=<name> (default: the oven fixture). */
+  modules?: Record<string, string>;
   cors?: boolean;
   actions?: MockAction[];
+  /** Opt-in: answer 400 invalid-value to any GET carrying a `fields` parameter. */
+  rejectFields?: boolean;
 }): MockRestconfServer;

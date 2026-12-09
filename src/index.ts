@@ -59,6 +59,7 @@ export {
 } from "./restconf/library-loader.js";export {
   createRestconfClient,
   RestconfRequestError,
+  RestconfListingUnsupportedError,
   RestconfNetworkError,
 } from "./restconf/client.js";
 export type { RestconfClient, RestconfClientResponse, RestconfSendOptions, RestconfHeaderSource, RestconfExecutableRequest, RestconfRetryOptions, SubscribedNotificationError } from "./restconf/client.js";
@@ -103,6 +104,8 @@ export {
   nodeToXPath,
   restconfRpcPath,
   createRestconfGetRequest,
+  createRestconfListingRequest,
+  readRestconfListEntries,
   createRestconfDatastoreRequest,
   createRestconfNmdaProbeRequest,
   createRestconfSetRequest,
@@ -134,7 +137,7 @@ export type { RestconfErrorFieldTarget, RestconfErrorListEntry } from "./forms/e
 export type { InstanceValidationResult, ValidationIssue, ValidationIssueCode, MountedSchemaProvider, MountedSchemaResult } from "./validation/validate-instance.js";
 export type { CandidateEvaluation } from "./validation/candidates.js";
 export type { ConstraintEvaluation, ConstraintEvaluator } from "./xpath/evaluate-constraints.js";
-export type { RestconfDataRequest, RestconfRpcRequest, RestconfQueryParameters, RestconfDatastore, YangPathSegment, YangPathKey, RestconfScalar } from "./restconf/paths.js";
+export type { RestconfDataRequest, RestconfRpcRequest, RestconfQueryParameters, RestconfDatastore, RestconfListingRequestOptions, RestconfListEntry, YangPathSegment, YangPathKey, RestconfScalar } from "./restconf/paths.js";
 export type { RestconfLoaderOptions, YangLibraryInventory, YangLibraryModuleEntry, InventoryCompileInputs } from "./restconf/library-loader.js";
 export type { SchemaMountEntry, SchemaMountsResult, ReadSchemaMountsOptions } from "./restconf/schema-mounts.js";
 export type { DiscoveredMountInstance } from "./restconf/mount-instances.js";

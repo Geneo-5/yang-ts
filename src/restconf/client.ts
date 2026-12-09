@@ -162,6 +162,33 @@ export class RestconfRequestError extends Error {
   }
 }
 
+/**
+ * 10.4.9.6 — a 400 `invalid-value` (RFC 8040 §4.8) on a listing read: the
+ * server does not support the `fields` parameter, an optional capability
+ * (§5.1). Typed separately from the generic request error so the hook can
+ * report "listing unsupported" instead of a request failure; `parameter`
+ * names the rejected query parameter.
+ */
+export class RestconfListingUnsupportedError extends RestconfRequestError {
+  readonly parameter: string;
+
+  constructor(
+    status: number,
+    parameter: string,
+    details: {
+      errorType?: string | undefined;
+      errorTag?: string | undefined;
+      errorPath?: string | undefined;
+      errorAppTag?: string | undefined;
+      errorMessages?: readonly string[] | undefined;
+    } = {},
+  ) {
+    super(status, `RESTCONF listing read rejected '${parameter}' — an optional capability (RFC 8040 §5.1)`, details);
+    this.name = "RestconfListingUnsupportedError";
+    this.parameter = parameter;
+  }
+}
+
 interface RawRpcError {
   "error-type"?: unknown;
   "error-tag"?: unknown;
@@ -198,6 +225,23 @@ async function typedError(response: { status: number; statusText: string }, body
     errorPath: textOf(first["error-path"]),
     errorAppTag: textOf(first["error-app-tag"]),
     ...(messages.length > 0 ? { errorMessages: messages } : { errorMessages: errorPlaceholders }),
+  });
+}
+
+/** 10.4.9.6 — upgrade a tagged listing read's 400 invalid-value into the typed listing-unsupported error. */
+function listingUnsupportedError(
+  request: RestconfExecutableRequest,
+  status: number,
+  error: RestconfRequestError,
+): RestconfListingUnsupportedError | undefined {
+  const listing = "listing" in request ? request.listing : undefined;
+  if (!listing || status !== 400 || error.errorTag !== "invalid-value") return undefined;
+  return new RestconfListingUnsupportedError(status, listing.parameter, {
+    errorType: error.errorType,
+    errorTag: error.errorTag,
+    errorPath: error.errorPath,
+    errorAppTag: error.errorAppTag,
+    errorMessages: error.errorMessages,
   });
 }
 
@@ -272,7 +316,10 @@ export function createRestconfClient(options: RestconfClientOptions): RestconfCl
           } catch {
             body = undefined;
           }
-          throw await typedError(response, body);
+          const error = await typedError(response, body);
+          const upgraded = listingUnsupportedError(request, response.status, error);
+          if (upgraded) throw upgraded;
+          throw error;
         } catch (error) {
           if (error instanceof RestconfRequestError) throw error; // final: a server answer, never retried
           // Cancellation wins over every other classification, including CORS.
