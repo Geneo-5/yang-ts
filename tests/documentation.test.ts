@@ -105,21 +105,21 @@ describe("agent documentation and point-in-time numbers (Stage 13.3)", () => {
     const fm = frontmatter![1]!;
     expect(/^name:\s*yang-repo\s*$/m.test(fm), "frontmatter must name the skill yang-repo").toBe(true);
     expect(/^description:\s*\S/m.test(fm), "frontmatter must carry a description").toBe(true);
-    expect(body).toContain("docs/agents/gate-and-commit.md");
-    expect(body).toContain("docs/agents/roadmap.md");
+    expect(body).toContain("doc/agents/gate-and-commit.md");
+    expect(body).toContain("doc/agents/roadmap.md");
   });
 
   it("keeps AGENTS.md pointing at the agent docs, which exist", () => {
     const agents = readFileSync(`${root}/AGENTS.md`, "utf8");
-    expect(agents).toContain("docs/agents/gate-and-commit.md");
-    expect(agents).toContain("docs/agents/roadmap.md");
+    expect(agents).toContain("doc/agents/gate-and-commit.md");
+    expect(agents).toContain("doc/agents/roadmap.md");
     for (const file of ["gate-and-commit.md", "roadmap.md"]) {
-      expect(existsSync(`${root}/docs/agents/${file}`), `docs/agents/${file} must exist`).toBe(true);
+      expect(existsSync(`${root}/doc/agents/${file}`), `doc/agents/${file} must exist`).toBe(true);
     }
   });
 
   it("names only real gate commands in the agent docs and AGENTS.md", () => {
-    for (const file of ["docs/agents/gate-and-commit.md", "docs/agents/roadmap.md", "AGENTS.md"]) {
+    for (const file of ["doc/agents/gate-and-commit.md", "doc/agents/roadmap.md", "AGENTS.md"]) {
       const body = readFileSync(`${root}/${file}`, "utf8");
       for (const match of body.matchAll(/(?:^|[^\w-])npm\s+(?:run\s+)?([a-z][a-z0-9:_-]*)/gi)) {
         const command = match[1]!;

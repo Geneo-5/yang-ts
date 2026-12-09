@@ -22,4 +22,4 @@ The CI file is the source of truth: if it gains a check, the rule gains it too.
 
 ## Agent-facing documentation
 
-The single source of truth for working in this repo lives in `docs/agents/gate-and-commit.md` (gate order, locks, staged-commit rules, draft-commit rule) and `docs/agents/roadmap.md` (roadmap workflow). `.vibe/skills/yang-repo/SKILL.md` is the thin discoverability pointer for Vibe; other tools read `docs/agents/` directly. Update those files when the rules change — never duplicate their content here.
+The single source of truth for working in this repo lives in `doc/agents/gate-and-commit.md` (gate order, locks, staged-commit rules, draft-commit rule) and `doc/agents/roadmap.md` (roadmap workflow). `.vibe/skills/yang-repo/SKILL.md` is the thin discoverability pointer for Vibe; other tools read `doc/agents/` directly. Update those files when the rules change — never duplicate their content here.
