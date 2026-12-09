@@ -2,7 +2,7 @@
 
 Statuses: **implemented** (regression-tested, RFC-linked, no known defect), **partial** (works for a defined slice, gaps named), **planned** (roadmap item, intentionally absent), **untested** (exists without focused coverage). Every change to a row must tick the covering test or the row regresses to `untested`. A row with a known open defect is **partial**, never **implemented**.
 
-Last updated: 2026-12-08 (React bindings row gains `useYangField` + `<YangField>`, the 10.4.11 native-element exception), after the Stage 7b closures, Stage 8 static-export example, RFC 7950 canonical-form/`deref()` review, and namespace-aware instance-identifier validation. The review's regressions live in `tests/stage7-*.test.ts`, `tests/stage7b-*.test.ts`, `tests/module-budgets.test.ts` and `tests/differential.test.ts`; every row below cites its covering test. A row returns to **implemented** only with a covering test — the same rule that downgraded rows during the review applies to upgrades.
+Last updated: 2026-12-09 (React-bindings row states the tested range `react >=18 <20` and what each leg proves; reference-app row states Next 16 / React 19 and the reduced Next 15 leg; React bindings row gains `useRestconfTree`), after the Stage 7b closures, Stage 8 static-export example, RFC 7950 canonical-form/`deref()` review, namespace-aware instance-identifier validation and the Stage 10 version matrices. The review's regressions live in `tests/stage7-*.test.ts`, `tests/stage7b-*.test.ts`, `tests/module-budgets.test.ts` and `tests/differential.test.ts`; every row below cites its covering test. A row returns to **implemented** only with a covering test — the same rule that downgraded rows during the review applies to upgrades.
 
 ## Parser (RFC 7950 §6)
 

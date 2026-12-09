@@ -14,7 +14,7 @@ RFC 7950 uses XPath 1.0 semantics, with YANG-specific namespace resolution, an a
 src/
   index.ts            curated public barrel; src/internal.ts holds the internal helpers
   bin/                precompile CLI (Node, build-time tool)
-  yang/               ast, tokenizer + parser, module-set resolver, semantic compiler / schema IR
+  yang/               ast, tokenizer + parser, module-set resolver, semantic compiler / schema IR, if-feature evaluation
   types/              built-in type registry, shared XSD pattern translation
   xpath/              XPath adapter, RFC 7950 function library, accessible trees, constraint evaluation
   validation/         data-tree validation (validate-instance), candidate-value evaluation
@@ -30,7 +30,7 @@ scripts/              build-example.mjs (bundles examples/standalone.html)
 - `validation/`: `validateDataTree` (keys, unique, mandatory, cardinality, leafref, instance-identifier, `must`/`when`) and `evaluateCandidates` (finite-domain candidate evaluation with reasons).
 - `forms/`: `createFormModel`, `validateFormValue`, `canonicalFormOf`.
 - `restconf/`: request/path builders (RFC 8040, RFC 8527 NMDA) and an optional YANG Library module loader. Neither is part of the compiler core; nothing in the package sends a request except through a caller-supplied `fetch`.
-- `types/`: `builtins.ts` (single-sourced RFC 7950 §9 built-in registry and restriction compatibility) and `xsd-pattern.ts` (shared pattern translation and the untrusted-pattern guards). Feature evaluation stays in `compiler.ts`; constraints are in `xpath/` and `validation/`; there is no `ui/` layer beyond `forms/` and `validation/candidates.ts`.
+- `types/`: `builtins.ts` (single-sourced RFC 7950 §9 built-in registry and restriction compatibility) and `xsd-pattern.ts` (shared pattern translation and the untrusted-pattern guards). Feature evaluation lives in `yang/feature-eval.ts` (`createFeatureEvaluator`, deps injected); constraints are in `xpath/` and `validation/`; there is no `ui/` layer beyond `forms/` and `validation/candidates.ts`.
 
 ## Optional entry points (ROADMAP Stage 8)
 
@@ -41,7 +41,7 @@ Delivered (2026-11-26, tests cited in `CONFORMANCE.md`):
 - `restconf/`: the RFC 7951 JSON ↔ instance-tree adapter, the YANG Library module loader with the revision-mismatch audit, and `createRestconfClient` executed through an injected `fetch` (typed errors, `ETag`/`If-Match`, opt-in idempotent retry, timeouts), plus RFC 8040 §6 notification streams.
 - `forms/`: RESTCONF body helpers (`formValuesToRestconfBody`, `formInputToRestconfBody`, `formPathToYangPathSegments`) and the case-selection/list-entry binding API.
 - Bin: `yang-browser-engine precompile` writes the versioned serialized schema, verbatim module texts and a manifest for build-time precompilation.
-- `react/`: `YangProvider`/`useYangSchema` and headless hooks (`useFormModel`, `useFieldValidation`, `useDataValidation`, `useCandidates`, `useRestconfResource`), plus worker delegation (`createYangRunner`, `spawnYangWorker`) with a main-thread fallback. React stays an optional peer dependency; the core barrel remains React-free.
+- `react/`: `YangProvider`/`useYangSchema` and headless hooks (`useFormModel`, `useFieldValidation`, `useDataValidation`, `useCandidates`, `useRestconfResource`, `useRestconfOperation`, `useRestconfNotifications`, `useYangRestconfSchema`, `useRestconfSubscription`, `useValidatedGetBody`, `useYangLocation`, `useOptimisticEdit`, `useRestconfTree`), the single native-element balise `<YangField>` (`yangFieldSpec`/`useYangField`), plus worker delegation (`createYangRunner`, `spawnYangWorker`) with a main-thread fallback. React stays an optional peer dependency (tested range `>=18 <20`); the core barrel remains React-free.
 - Stage 8.6 delivered: `examples/next-static/` statically exports the YANG console, with a mock server, Playwright E2E in Chromium, a 256 KiB dynamic engine-chunk budget, and a repeat of the full browser flow under `/yang-console`. The commands and evidence are listed in `TESTING.md` and `ROADMAP.md`.
 
 Static export has no server runtime, so the RESTCONF API is cross-origin unless the static files are served from the same origin or behind the same reverse proxy; deployment must provide CORS or same-origin hosting. The compiler/form prerequisites (serializable `FormField` restrictions, validation without mutating the caller's document, curated exports, budgets with worker cancellation) and Stage 8.4–8.6 closed on 2026-11-26.
@@ -70,6 +70,6 @@ Candidate values are contextual. A finite enumeration can be filtered when const
 
 1. Parser fixtures and negative grammar cases.
 2. RFC section-linked unit cases for type restrictions, XPath contexts/functions and constraint timing, each with a negative case.
-3. Differential checks: an XPath-rewrite fuzz corpus runs in-repo (`tests/differential.test.ts`, seeded and grammar-generated); checks against libyang remain a development/CI-only option when it becomes available — libyang is not shipped or run in users' browsers, and no `yanglint`/`pyang` toolchain exists in this environment.
+3. Differential checks: an XPath-rewrite fuzz corpus runs in-repo (`tests/differential.test.ts`, seeded and grammar-generated); the yanglint oracle (`tests/yanglint-oracle.test.ts`) runs in CI, which installs `libyang-tools` (package name tracks the distribution — libyang2-tools ≤ 24.04, libyang3-tools 26.04, libyang-tools 26.10+) and asserts the engine's parse verdict agrees with `yanglint` over the fixture corpus, skipping visibly elsewhere. libyang is not shipped or run in users' browsers.
 4. Browser bundle inspection (done, as a source audit) and tests in a real browser (`tests/real-browser.test.ts`, Playwright headless Chromium, dev-only; skip-announced when Chromium is absent).
 5. Conformance matrix labels each feature as implemented, partial, unsupported or untested; a known open defect keeps a row at partial.

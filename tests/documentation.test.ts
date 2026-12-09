@@ -1,4 +1,4 @@
-import { readFileSync, existsSync } from "node:fs";
+import { readFileSync, existsSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import * as publicApi from "../src/index.js";
@@ -87,5 +87,57 @@ describe("usage guide", () => {
   it("is linked from the README", () => {
     const readme = readFileSync(`${root}/README.md`, "utf8");
     expect(readme).toContain("GUIDE.md");
+  });
+});
+
+describe("agent documentation and point-in-time numbers (Stage 13.3)", () => {
+  const pkg = JSON.parse(readFileSync(`${root}/package.json`, "utf8")) as { scripts?: Record<string, string> };
+  const scripts = pkg.scripts ?? {};
+  // npm builtins, not package.json scripts — checked against the CLI, not the manifest.
+  const NPM_BUILTINS = new Set(["install", "ci", "audit", "pack", "test", "run", "exec", "init", "publish", "link", "unlink", "update", "ls", "outdated", "why", "view", "search", "info", "help", "version", "whoami", "login", "logout", "deprecate", "star", "bugs", "docs", "doctor", "explore", "fund", "get", "hook", "owner", "ping", "profile", "prune", "rebuild", "repo", "root", "set", "shrinkwrap", "stage", "team", "token", "unpublish", "watch"]);
+
+  it("ships a discoverable pointer skill whose body names the agent docs", () => {
+    const skill = `${root}/.vibe/skills/yang-repo/SKILL.md`;
+    expect(existsSync(skill), ".vibe/skills/yang-repo/SKILL.md must exist").toBe(true);
+    const body = readFileSync(skill, "utf8");
+    const frontmatter = body.match(/^---\n([\s\S]*?)\n---/);
+    expect(frontmatter, "skill must carry YAML frontmatter").toBeTruthy();
+    const fm = frontmatter![1]!;
+    expect(/^name:\s*yang-repo\s*$/m.test(fm), "frontmatter must name the skill yang-repo").toBe(true);
+    expect(/^description:\s*\S/m.test(fm), "frontmatter must carry a description").toBe(true);
+    expect(body).toContain("docs/agents/gate-and-commit.md");
+    expect(body).toContain("docs/agents/roadmap.md");
+  });
+
+  it("keeps AGENTS.md pointing at the agent docs, which exist", () => {
+    const agents = readFileSync(`${root}/AGENTS.md`, "utf8");
+    expect(agents).toContain("docs/agents/gate-and-commit.md");
+    expect(agents).toContain("docs/agents/roadmap.md");
+    for (const file of ["gate-and-commit.md", "roadmap.md"]) {
+      expect(existsSync(`${root}/docs/agents/${file}`), `docs/agents/${file} must exist`).toBe(true);
+    }
+  });
+
+  it("names only real gate commands in the agent docs and AGENTS.md", () => {
+    for (const file of ["docs/agents/gate-and-commit.md", "docs/agents/roadmap.md", "AGENTS.md"]) {
+      const body = readFileSync(`${root}/${file}`, "utf8");
+      for (const match of body.matchAll(/(?:^|[^\w-])npm\s+(?:run\s+)?([a-z][a-z0-9:_-]*)/gi)) {
+        const command = match[1]!;
+        if (NPM_BUILTINS.has(command)) continue;
+        expect(scripts[command], `'${command}' in ${file} must be a real package.json script`).toBeTruthy();
+      }
+    }
+  });
+
+  it("marks coverage numbers point-in-time (a date rides the figure's line)", () => {
+    const files = ["README.md", ...readdirSync(`${root}/doc`).filter(f => f.endsWith(".md")).map(f => `doc/${f}`)];
+    for (const file of files) {
+      const body = readFileSync(`${root}/${file}`, "utf8");
+      for (const [index, line] of body.split("\n").entries()) {
+        if (/\b\d{2,3}(\.\d+)?\s*(statements|branches|functions|lines)\b/.test(line)) {
+          expect(/\d{4}-\d{2}-\d{2}/.test(line), `${file}:${index + 1} carries a coverage figure without a date marker`).toBe(true);
+        }
+      }
+    }
   });
 });
