@@ -8166,6 +8166,285 @@ var YangEngine = (() => {
     return { path, domain: domain.domain, candidates };
   }
 
+  // src/forms/value-validation.ts
+  function absent(value) {
+    return value === void 0 || value === null || value === "";
+  }
+  function intBounds(type) {
+    const signed = { int8: 8, int16: 16, int32: 32, int64: 64 };
+    const unsigned = { uint8: 8, uint16: 16, uint32: 32, uint64: 64 };
+    if (signed[type]) {
+      const bits = BigInt(signed[type]);
+      return [-(1n << bits - 1n), (1n << bits - 1n) - 1n];
+    }
+    if (unsigned[type]) {
+      const bits = BigInt(unsigned[type]);
+      return [0n, (1n << bits) - 1n];
+    }
+    return void 0;
+  }
+  function decimalScaled(value, fractionDigits) {
+    if (!/^[+-]?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(value)) return void 0;
+    const negative = value.startsWith("-");
+    const unsigned = value.replace(/^[+-]/, "");
+    const [whole = "0", fraction = ""] = unsigned.split(".");
+    if (fraction.length > fractionDigits) return void 0;
+    const scaled = BigInt(whole) * 10n ** BigInt(fractionDigits) + BigInt((fraction + "0".repeat(fractionDigits)).slice(0, fractionDigits) || "0");
+    return negative ? -scaled : scaled;
+  }
+  function base64OctetLength(value) {
+    if (value.length % 4 !== 0 || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)) return void 0;
+    const padding = value.endsWith("==") ? 2 : value.endsWith("=") ? 1 : 0;
+    const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    if (padding === 2 && (alphabet.indexOf(value[value.length - 3] ?? "") & 15) !== 0) return void 0;
+    if (padding === 1 && (alphabet.indexOf(value[value.length - 2] ?? "") & 3) !== 0) return void 0;
+    return value.length / 4 * 3 - padding;
+  }
+  function inheritedIntervals(expressions, minimum, maximum, decimalDigits) {
+    let inheritedMinimum = minimum;
+    let inheritedMaximum = maximum;
+    const constraints = [];
+    const parse3 = (endpoint) => {
+      if (endpoint === "min") return inheritedMinimum;
+      if (endpoint === "max") return inheritedMaximum;
+      return decimalDigits === void 0 ? /^[+-]?\d+$/.test(endpoint) ? BigInt(endpoint) : void 0 : decimalScaled(endpoint, decimalDigits);
+    };
+    for (const expression of expressions) {
+      constraints.push({ expression, minimum: inheritedMinimum, maximum: inheritedMaximum });
+      const parseable = (endpoint) => endpoint === "min" || endpoint === "max" || (decimalDigits === void 0 ? /^[+-]?\d+$/.test(endpoint) : decimalScaled(endpoint, decimalDigits) !== void 0);
+      const intervals = expression.split("|").map((part) => {
+        const [lowText = "", highText] = part.trim().split("..");
+        const highTrimmed = (highText ?? lowText).trim();
+        return [parse3(lowText.trim()), parse3(highTrimmed)];
+      });
+      if (intervals.some((interval, index) => {
+        const endpoints = expression.split("|")[index].trim().split("..");
+        return endpoints.some((endpoint) => !parseable(endpoint.trim()));
+      })) {
+        constraints.push({ expression, minimum: inheritedMinimum, maximum: inheritedMaximum });
+        continue;
+      }
+      const lows = intervals.map((interval) => interval[0]).filter((value) => value !== void 0);
+      const highs = intervals.map((interval) => interval[1]).filter((value) => value !== void 0);
+      if (lows.length) inheritedMinimum = lows.reduce((a, b) => a < b ? a : b);
+      if (highs.length) inheritedMaximum = highs.reduce((a, b) => a > b ? a : b);
+    }
+    return constraints;
+  }
+  function inIntervals(value, expression, decimalDigits, bounds) {
+    return expression.split("|").some((part) => {
+      const [lowText = "", highText] = part.trim().split("..");
+      const low = lowText.trim();
+      const high = (highText ?? low).trim();
+      const parse3 = (endpoint) => {
+        if (endpoint === "min") return bounds?.[0];
+        if (endpoint === "max") return bounds?.[1];
+        return decimalDigits === void 0 ? /^[+-]?\d+$/.test(endpoint) ? BigInt(endpoint) : void 0 : decimalScaled(endpoint, decimalDigits);
+      };
+      if (low !== "min" && low !== "max" && parse3(low) === void 0 || high !== "min" && high !== "max" && parse3(high) === void 0) {
+        return false;
+      }
+      const lo = parse3(low);
+      const hi = parse3(high);
+      return (lo === void 0 || value >= lo) && (hi === void 0 || value <= hi);
+    });
+  }
+  function createValueValidator(deps) {
+    const { validateCrossReference: validateCrossReference2 } = deps;
+    function validateType(field, value, errors) {
+      if (field.unresolvedType || field.control === "unsupported" && field.yangType !== "union") return void 0;
+      if (field.yangType === "union") {
+        const members = field.restrictions.unionMembers ?? [];
+        if (!members.length) return void 0;
+        let indeterminate = false;
+        for (const member of members) {
+          const candidate = {
+            ...field,
+            yangType: member.name,
+            control: member.control,
+            options: member.options,
+            unresolvedType: member.unresolved,
+            restrictions: member.restrictions
+          };
+          const branchErrors = [];
+          const result = validateType(candidate, value, branchErrors);
+          if (result === true) return true;
+          if (result === void 0) indeterminate = true;
+        }
+        if (indeterminate) return void 0;
+        errors.push({ code: "type.union", message: `${field.label} does not match any member type.` });
+        return false;
+      }
+      if (field.yangType === "boolean") {
+        if (value === true || value === false || value === "true" || value === "false") return true;
+        errors.push({ code: "type.boolean", message: `${field.label} must be true or false.` });
+        return false;
+      }
+      if (field.yangType === "enumeration") {
+        if (field.options.some((option) => option.value === value)) return true;
+        errors.push({ code: "type.enum", message: `Choose one of: ${field.options.map((option) => option.label).join(", ")}.` });
+        return false;
+      }
+      if (field.yangType === "bits") {
+        const selected = Array.isArray(value) ? value.map(String) : typeof value === "string" ? value.trim().split(/\s+/).filter(Boolean) : [];
+        const allowed = new Set(field.options.map((option) => option.value));
+        const invalid = selected.filter((bit) => !allowed.has(bit));
+        if (invalid.length) {
+          errors.push({ code: "type.bits", message: `Unknown bit${invalid.length > 1 ? "s" : ""}: ${invalid.join(", ")}.` });
+          return false;
+        }
+        if (new Set(selected).size !== selected.length) {
+          errors.push({ code: "type.bits.duplicate", message: "A bit may only be selected once." });
+          return false;
+        }
+        return true;
+      }
+      if (field.yangType === "binary") {
+        if (typeof value !== "string") {
+          errors.push({ code: "type.binary", message: `${field.label} must be base64 text.` });
+          return false;
+        }
+        const octets = base64OctetLength(value);
+        if (octets === void 0) {
+          errors.push({ code: "type.binary.base64", message: `${field.label} must use canonical base64 encoding.` });
+          return false;
+        }
+        for (const constraint of inheritedIntervals([...field.restrictions.lengths].reverse(), 0n, (1n << 64n) - 1n)) {
+          if (!inIntervals(BigInt(octets), constraint.expression, void 0, [constraint.minimum, constraint.maximum])) {
+            errors.push({ code: "constraint.length", message: `${field.label} has a decoded length outside ${constraint.expression} octets.` });
+            return false;
+          }
+        }
+        return true;
+      }
+      if (field.yangType === "string") {
+        if (typeof value !== "string") {
+          errors.push({ code: "type.string", message: `${field.label} must be text.` });
+          return false;
+        }
+        const length = BigInt([...value].length);
+        for (const constraint of inheritedIntervals([...field.restrictions.lengths].reverse(), 0n, (1n << 64n) - 1n)) {
+          if (!inIntervals(length, constraint.expression, void 0, [constraint.minimum, constraint.maximum])) {
+            errors.push({ code: "constraint.length", message: `${field.label} has a length outside ${constraint.expression}.` });
+            return false;
+          }
+        }
+        if (typeof value === "string") {
+          for (const patternRestriction of field.restrictions.patterns) {
+            const invert = patternRestriction.invertMatch;
+            const pattern = compileXsdPattern(patternRestriction.expression);
+            if (!pattern) continue;
+            const matched = pattern.test(value);
+            if (invert ? matched : !matched) {
+              errors.push({ code: "constraint.pattern", message: invert ? `${field.label} matches the forbidden pattern '${patternRestriction.expression}'.` : `${field.label} does not match pattern '${patternRestriction.expression}'.` });
+              return false;
+            }
+          }
+        }
+        return true;
+      }
+      if (intBounds(field.yangType)) {
+        if (typeof value === "number" && !Number.isSafeInteger(value)) {
+          errors.push({ code: "type.integer.precision", message: `${field.label} must be supplied as a string when it exceeds JavaScript's safe integer range.` });
+          return false;
+        }
+        const text = typeof value === "bigint" ? value.toString() : String(value);
+        if (!/^[+-]?\d+$/.test(text)) {
+          errors.push({ code: "type.integer", message: `${field.label} must be an integer.` });
+          return false;
+        }
+        const integer = BigInt(text);
+        const [minimum, maximum] = intBounds(field.yangType);
+        if (integer < minimum || integer > maximum) {
+          errors.push({ code: "constraint.range", message: `${field.label} is outside the ${field.yangType} range.` });
+          return false;
+        }
+        for (const constraint of inheritedIntervals([...field.restrictions.ranges].reverse(), minimum, maximum)) {
+          if (!inIntervals(integer, constraint.expression, void 0, [constraint.minimum, constraint.maximum])) {
+            errors.push({ code: "constraint.range", message: `${field.label} must be within ${constraint.expression}.` });
+            return false;
+          }
+        }
+        return true;
+      }
+      if (field.yangType === "decimal64") {
+        const digits = field.restrictions.fractionDigits;
+        if (digits === void 0 || digits < 1 || digits > 18 || typeof value !== "string" && typeof value !== "number") {
+          errors.push({ code: "type.decimal64", message: `${field.label} must be a decimal value.` });
+          return false;
+        }
+        const scaled = decimalScaled(String(value), digits);
+        if (scaled === void 0) {
+          errors.push({ code: "type.decimal64.precision", message: `${field.label} supports at most ${digits} fractional digits.` });
+          return false;
+        }
+        if (scaled < -(1n << 63n) || scaled > (1n << 63n) - 1n) {
+          errors.push({ code: "constraint.decimal64.range", message: `${field.label} is outside the decimal64 range for ${digits} fraction digits.` });
+          return false;
+        }
+        const decimalMinimum = -(1n << 63n);
+        const decimalMaximum = (1n << 63n) - 1n;
+        for (const constraint of inheritedIntervals([...field.restrictions.ranges].reverse(), decimalMinimum, decimalMaximum, digits)) {
+          if (!inIntervals(scaled, constraint.expression, digits, [constraint.minimum, constraint.maximum])) {
+            errors.push({ code: "constraint.range", message: `${field.label} must be within ${constraint.expression}.` });
+            return false;
+          }
+        }
+        return true;
+      }
+      return void 0;
+    }
+    function validateFormValue2(field, value, crossReference) {
+      const errors = [];
+      if (absent(value)) {
+        if (field.required && field.casePath === void 0) errors.push({ code: "required", message: `${field.label} is required.` });
+        if (field.multiple && field.minElements !== void 0 && field.minElements > 0) {
+          errors.push({ code: "constraint.min-elements", message: `${field.label} needs at least ${field.minElements} value(s).` });
+        }
+        const pending2 = field.constraints;
+        return { status: errors.length ? "invalid" : pending2.length ? "indeterminate" : "valid", errors, pending: pending2 };
+      }
+      let result;
+      if (field.multiple) {
+        if (!Array.isArray(value)) {
+          errors.push({ code: "type.array", message: `${field.label} must be a list of values.` });
+          result = false;
+        } else {
+          if (field.minElements !== void 0 && value.length < field.minElements) errors.push({ code: "constraint.min-elements", message: `${field.label} needs at least ${field.minElements} value(s).` });
+          if (field.maxElements !== void 0 && value.length > field.maxElements) errors.push({ code: "constraint.max-elements", message: `${field.label} allows at most ${field.maxElements} value(s).` });
+          if (new Set(value.map((item) => JSON.stringify(item))).size !== value.length) errors.push({ code: "constraint.unique", message: `${field.label} cannot contain duplicate values.` });
+          const single = { ...field, multiple: false };
+          let unknown = false;
+          for (const item of value) {
+            const valid = validateType(single, item, errors);
+            if (valid === false) result = false;
+            if (valid === void 0) unknown = true;
+          }
+          if (result !== false) result = unknown ? void 0 : true;
+        }
+      } else {
+        result = validateType(field, value, errors);
+      }
+      const crossReferencePending = validateCrossReference2(field, value, errors, crossReference);
+      if (result === void 0 && (field.yangType === "leafref" || field.yangType === "identityref") && !crossReferencePending) result = true;
+      const hasPattern = field.restrictions.patterns.length > 0;
+      const unsupportedPattern = hasPattern && (field.yangType !== "string" || field.restrictions.patterns.some((patternRestriction) => !compileXsdPattern(patternRestriction.expression)));
+      const pending = [...field.constraints];
+      if (crossReferencePending) {
+        pending.push({ kind: "unsupported", expression: `${field.yangType} requires cross-reference/schema validation`, source: field.source });
+      }
+      const unsupportedConstraint = unsupportedPattern || crossReferencePending || field.yangType === "instance-identifier";
+      if (unsupportedPattern) {
+        pending.push({ kind: "unsupported", expression: "pattern requires XML Schema regular-expression evaluation", source: field.source });
+      }
+      if (field.unresolvedType) pending.push({ kind: "unsupported", expression: `type '${field.yangType}' was not resolved`, source: field.source });
+      if (errors.length) return { status: "invalid", errors, pending };
+      if (result === void 0 || pending.length || unsupportedConstraint) return { status: "indeterminate", errors, pending };
+      return { status: "valid", errors, pending };
+    }
+    return validateFormValue2;
+  }
+
   // src/forms/form-model.ts
   var BUILTIN = BUILTIN_TYPES;
   var CONTROL_BY_TYPE = {
@@ -8459,279 +8738,6 @@ var YangEngine = (() => {
     const moduleSet = { roots: [module], modules, submodules: [], diagnostics: [] };
     return compileYangModules(moduleSet, {});
   }
-  function absent(value) {
-    return value === void 0 || value === null || value === "";
-  }
-  function intBounds(type) {
-    const signed = { int8: 8, int16: 16, int32: 32, int64: 64 };
-    const unsigned = { uint8: 8, uint16: 16, uint32: 32, uint64: 64 };
-    if (signed[type]) {
-      const bits = BigInt(signed[type]);
-      return [-(1n << bits - 1n), (1n << bits - 1n) - 1n];
-    }
-    if (unsigned[type]) {
-      const bits = BigInt(unsigned[type]);
-      return [0n, (1n << bits) - 1n];
-    }
-    return void 0;
-  }
-  function decimalScaled(value, fractionDigits) {
-    if (!/^[+-]?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(value)) return void 0;
-    const negative = value.startsWith("-");
-    const unsigned = value.replace(/^[+-]/, "");
-    const [whole = "0", fraction = ""] = unsigned.split(".");
-    if (fraction.length > fractionDigits) return void 0;
-    const scaled = BigInt(whole) * 10n ** BigInt(fractionDigits) + BigInt((fraction + "0".repeat(fractionDigits)).slice(0, fractionDigits) || "0");
-    return negative ? -scaled : scaled;
-  }
-  function base64OctetLength(value) {
-    if (value.length % 4 !== 0 || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)) return void 0;
-    const padding = value.endsWith("==") ? 2 : value.endsWith("=") ? 1 : 0;
-    const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    if (padding === 2 && (alphabet.indexOf(value[value.length - 3] ?? "") & 15) !== 0) return void 0;
-    if (padding === 1 && (alphabet.indexOf(value[value.length - 2] ?? "") & 3) !== 0) return void 0;
-    return value.length / 4 * 3 - padding;
-  }
-  function inheritedIntervals(expressions, minimum, maximum, decimalDigits) {
-    let inheritedMinimum = minimum;
-    let inheritedMaximum = maximum;
-    const constraints = [];
-    const parse3 = (endpoint) => {
-      if (endpoint === "min") return inheritedMinimum;
-      if (endpoint === "max") return inheritedMaximum;
-      return decimalDigits === void 0 ? /^[+-]?\d+$/.test(endpoint) ? BigInt(endpoint) : void 0 : decimalScaled(endpoint, decimalDigits);
-    };
-    for (const expression of expressions) {
-      constraints.push({ expression, minimum: inheritedMinimum, maximum: inheritedMaximum });
-      const parseable = (endpoint) => endpoint === "min" || endpoint === "max" || (decimalDigits === void 0 ? /^[+-]?\d+$/.test(endpoint) : decimalScaled(endpoint, decimalDigits) !== void 0);
-      const intervals = expression.split("|").map((part) => {
-        const [lowText = "", highText] = part.trim().split("..");
-        const highTrimmed = (highText ?? lowText).trim();
-        return [parse3(lowText.trim()), parse3(highTrimmed)];
-      });
-      if (intervals.some((interval, index) => {
-        const endpoints = expression.split("|")[index].trim().split("..");
-        return endpoints.some((endpoint) => !parseable(endpoint.trim()));
-      })) {
-        constraints.push({ expression, minimum: inheritedMinimum, maximum: inheritedMaximum });
-        continue;
-      }
-      const lows = intervals.map((interval) => interval[0]).filter((value) => value !== void 0);
-      const highs = intervals.map((interval) => interval[1]).filter((value) => value !== void 0);
-      if (lows.length) inheritedMinimum = lows.reduce((a, b) => a < b ? a : b);
-      if (highs.length) inheritedMaximum = highs.reduce((a, b) => a > b ? a : b);
-    }
-    return constraints;
-  }
-  function inIntervals(value, expression, decimalDigits, bounds) {
-    return expression.split("|").some((part) => {
-      const [lowText = "", highText] = part.trim().split("..");
-      const low = lowText.trim();
-      const high = (highText ?? low).trim();
-      const parse3 = (endpoint) => {
-        if (endpoint === "min") return bounds?.[0];
-        if (endpoint === "max") return bounds?.[1];
-        return decimalDigits === void 0 ? /^[+-]?\d+$/.test(endpoint) ? BigInt(endpoint) : void 0 : decimalScaled(endpoint, decimalDigits);
-      };
-      if (low !== "min" && low !== "max" && parse3(low) === void 0 || high !== "min" && high !== "max" && parse3(high) === void 0) {
-        return false;
-      }
-      const lo = parse3(low);
-      const hi = parse3(high);
-      return (lo === void 0 || value >= lo) && (hi === void 0 || value <= hi);
-    });
-  }
-  function validateType(field, value, errors) {
-    if (field.unresolvedType || field.control === "unsupported" && field.yangType !== "union") return void 0;
-    if (field.yangType === "union") {
-      const members = field.restrictions.unionMembers ?? [];
-      if (!members.length) return void 0;
-      let indeterminate = false;
-      for (const member of members) {
-        const candidate = {
-          ...field,
-          yangType: member.name,
-          control: member.control,
-          options: member.options,
-          unresolvedType: member.unresolved,
-          restrictions: member.restrictions
-        };
-        const branchErrors = [];
-        const result = validateType(candidate, value, branchErrors);
-        if (result === true) return true;
-        if (result === void 0) indeterminate = true;
-      }
-      if (indeterminate) return void 0;
-      errors.push({ code: "type.union", message: `${field.label} does not match any member type.` });
-      return false;
-    }
-    if (field.yangType === "boolean") {
-      if (value === true || value === false || value === "true" || value === "false") return true;
-      errors.push({ code: "type.boolean", message: `${field.label} must be true or false.` });
-      return false;
-    }
-    if (field.yangType === "enumeration") {
-      if (field.options.some((option) => option.value === value)) return true;
-      errors.push({ code: "type.enum", message: `Choose one of: ${field.options.map((option) => option.label).join(", ")}.` });
-      return false;
-    }
-    if (field.yangType === "bits") {
-      const selected = Array.isArray(value) ? value.map(String) : typeof value === "string" ? value.trim().split(/\s+/).filter(Boolean) : [];
-      const allowed = new Set(field.options.map((option) => option.value));
-      const invalid = selected.filter((bit) => !allowed.has(bit));
-      if (invalid.length) {
-        errors.push({ code: "type.bits", message: `Unknown bit${invalid.length > 1 ? "s" : ""}: ${invalid.join(", ")}.` });
-        return false;
-      }
-      if (new Set(selected).size !== selected.length) {
-        errors.push({ code: "type.bits.duplicate", message: "A bit may only be selected once." });
-        return false;
-      }
-      return true;
-    }
-    if (field.yangType === "binary") {
-      if (typeof value !== "string") {
-        errors.push({ code: "type.binary", message: `${field.label} must be base64 text.` });
-        return false;
-      }
-      const octets = base64OctetLength(value);
-      if (octets === void 0) {
-        errors.push({ code: "type.binary.base64", message: `${field.label} must use canonical base64 encoding.` });
-        return false;
-      }
-      for (const constraint of inheritedIntervals([...field.restrictions.lengths].reverse(), 0n, (1n << 64n) - 1n)) {
-        if (!inIntervals(BigInt(octets), constraint.expression, void 0, [constraint.minimum, constraint.maximum])) {
-          errors.push({ code: "constraint.length", message: `${field.label} has a decoded length outside ${constraint.expression} octets.` });
-          return false;
-        }
-      }
-      return true;
-    }
-    if (field.yangType === "string") {
-      if (typeof value !== "string") {
-        errors.push({ code: "type.string", message: `${field.label} must be text.` });
-        return false;
-      }
-      const length = BigInt([...value].length);
-      for (const constraint of inheritedIntervals([...field.restrictions.lengths].reverse(), 0n, (1n << 64n) - 1n)) {
-        if (!inIntervals(length, constraint.expression, void 0, [constraint.minimum, constraint.maximum])) {
-          errors.push({ code: "constraint.length", message: `${field.label} has a length outside ${constraint.expression}.` });
-          return false;
-        }
-      }
-      if (typeof value === "string") {
-        for (const patternRestriction of field.restrictions.patterns) {
-          const invert = patternRestriction.invertMatch;
-          const pattern = compileXsdPattern(patternRestriction.expression);
-          if (!pattern) continue;
-          const matched = pattern.test(value);
-          if (invert ? matched : !matched) {
-            errors.push({ code: "constraint.pattern", message: invert ? `${field.label} matches the forbidden pattern '${patternRestriction.expression}'.` : `${field.label} does not match pattern '${patternRestriction.expression}'.` });
-            return false;
-          }
-        }
-      }
-      return true;
-    }
-    if (intBounds(field.yangType)) {
-      if (typeof value === "number" && !Number.isSafeInteger(value)) {
-        errors.push({ code: "type.integer.precision", message: `${field.label} must be supplied as a string when it exceeds JavaScript's safe integer range.` });
-        return false;
-      }
-      const text = typeof value === "bigint" ? value.toString() : String(value);
-      if (!/^[+-]?\d+$/.test(text)) {
-        errors.push({ code: "type.integer", message: `${field.label} must be an integer.` });
-        return false;
-      }
-      const integer = BigInt(text);
-      const [minimum, maximum] = intBounds(field.yangType);
-      if (integer < minimum || integer > maximum) {
-        errors.push({ code: "constraint.range", message: `${field.label} is outside the ${field.yangType} range.` });
-        return false;
-      }
-      for (const constraint of inheritedIntervals([...field.restrictions.ranges].reverse(), minimum, maximum)) {
-        if (!inIntervals(integer, constraint.expression, void 0, [constraint.minimum, constraint.maximum])) {
-          errors.push({ code: "constraint.range", message: `${field.label} must be within ${constraint.expression}.` });
-          return false;
-        }
-      }
-      return true;
-    }
-    if (field.yangType === "decimal64") {
-      const digits = field.restrictions.fractionDigits;
-      if (digits === void 0 || digits < 1 || digits > 18 || typeof value !== "string" && typeof value !== "number") {
-        errors.push({ code: "type.decimal64", message: `${field.label} must be a decimal value.` });
-        return false;
-      }
-      const scaled = decimalScaled(String(value), digits);
-      if (scaled === void 0) {
-        errors.push({ code: "type.decimal64.precision", message: `${field.label} supports at most ${digits} fractional digits.` });
-        return false;
-      }
-      if (scaled < -(1n << 63n) || scaled > (1n << 63n) - 1n) {
-        errors.push({ code: "constraint.decimal64.range", message: `${field.label} is outside the decimal64 range for ${digits} fraction digits.` });
-        return false;
-      }
-      const decimalMinimum = -(1n << 63n);
-      const decimalMaximum = (1n << 63n) - 1n;
-      for (const constraint of inheritedIntervals([...field.restrictions.ranges].reverse(), decimalMinimum, decimalMaximum, digits)) {
-        if (!inIntervals(scaled, constraint.expression, digits, [constraint.minimum, constraint.maximum])) {
-          errors.push({ code: "constraint.range", message: `${field.label} must be within ${constraint.expression}.` });
-          return false;
-        }
-      }
-      return true;
-    }
-    return void 0;
-  }
-  function validateFormValue(field, value, crossReference) {
-    const errors = [];
-    if (absent(value)) {
-      if (field.required && field.casePath === void 0) errors.push({ code: "required", message: `${field.label} is required.` });
-      if (field.multiple && field.minElements !== void 0 && field.minElements > 0) {
-        errors.push({ code: "constraint.min-elements", message: `${field.label} needs at least ${field.minElements} value(s).` });
-      }
-      const pending2 = field.constraints;
-      return { status: errors.length ? "invalid" : pending2.length ? "indeterminate" : "valid", errors, pending: pending2 };
-    }
-    let result;
-    if (field.multiple) {
-      if (!Array.isArray(value)) {
-        errors.push({ code: "type.array", message: `${field.label} must be a list of values.` });
-        result = false;
-      } else {
-        if (field.minElements !== void 0 && value.length < field.minElements) errors.push({ code: "constraint.min-elements", message: `${field.label} needs at least ${field.minElements} value(s).` });
-        if (field.maxElements !== void 0 && value.length > field.maxElements) errors.push({ code: "constraint.max-elements", message: `${field.label} allows at most ${field.maxElements} value(s).` });
-        if (new Set(value.map((item) => JSON.stringify(item))).size !== value.length) errors.push({ code: "constraint.unique", message: `${field.label} cannot contain duplicate values.` });
-        const single = { ...field, multiple: false };
-        let unknown = false;
-        for (const item of value) {
-          const valid = validateType(single, item, errors);
-          if (valid === false) result = false;
-          if (valid === void 0) unknown = true;
-        }
-        if (result !== false) result = unknown ? void 0 : true;
-      }
-    } else {
-      result = validateType(field, value, errors);
-    }
-    const crossReferencePending = validateCrossReference(field, value, errors, crossReference);
-    if (result === void 0 && (field.yangType === "leafref" || field.yangType === "identityref") && !crossReferencePending) result = true;
-    const hasPattern = field.restrictions.patterns.length > 0;
-    const unsupportedPattern = hasPattern && (field.yangType !== "string" || field.restrictions.patterns.some((patternRestriction) => !compileXsdPattern(patternRestriction.expression)));
-    const pending = [...field.constraints];
-    if (crossReferencePending) {
-      pending.push({ kind: "unsupported", expression: `${field.yangType} requires cross-reference/schema validation`, source: field.source });
-    }
-    const unsupportedConstraint = unsupportedPattern || crossReferencePending || field.yangType === "instance-identifier";
-    if (unsupportedPattern) {
-      pending.push({ kind: "unsupported", expression: "pattern requires XML Schema regular-expression evaluation", source: field.source });
-    }
-    if (field.unresolvedType) pending.push({ kind: "unsupported", expression: `type '${field.yangType}' was not resolved`, source: field.source });
-    if (errors.length) return { status: "invalid", errors, pending };
-    if (result === void 0 || pending.length || unsupportedConstraint) return { status: "indeterminate", errors, pending };
-    return { status: "valid", errors, pending };
-  }
   function validateCrossReference(field, value, errors, crossReference) {
     if (field.yangType !== "leafref" && field.yangType !== "identityref") return false;
     if (!crossReference) return true;
@@ -8817,6 +8823,10 @@ var YangEngine = (() => {
     const owner = schema.modules.find((module) => childOf(module, "namespace")?.argument === namespace);
     return owner ? `${owner.argument}:${value.slice(separator + 1)}` : void 0;
   }
+  function validateFormValue(field, value, crossReference) {
+    return valueValidator(field, value, crossReference);
+  }
+  var valueValidator = createValueValidator({ validateCrossReference });
   function canonicalFormOf(field, value) {
     if (field.unresolvedType || value === void 0 || value === null) return void 0;
     switch (field.yangType) {
