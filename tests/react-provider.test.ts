@@ -28,11 +28,11 @@ function mount(element: ReactElement): Probe {
   const container = document.createElement("div");
   document.body.appendChild(container);
   const root: Root = createRoot(container);
-  act(() => { root.render(createElement(element.type as never, element.props, createElement(Probe))); });
+  act(() => { root.render(createElement(element.type as never, element.props as never, createElement(Probe))); });
   return {
     states,
     rerender(next: ReactElement) {
-      act(() => { root.render(createElement(next.type as never, next.props, createElement(Probe))); });
+      act(() => { root.render(createElement(next.type as never, next.props as never, createElement(Probe))); });
     },
     unmount() { act(() => { root.unmount(); }); container.remove(); },
   };

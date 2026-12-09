@@ -345,3 +345,130 @@ describe("useYangRestconfSchema (10.4.7)", () => {
     view.unmount();
   });
 });
+
+const NO_LOCATION_LIBRARY = {
+  "ietf-yang-library:modules-state": {
+    module: [
+      { name: "gated", revision: "2020-01-01", "conformance-type": "implement", feature: ["advanced"], deviation: ["grill"] },
+      { name: "grill", revision: "2020-01-01", "conformance-type": "implement" },
+    ],
+  },
+};
+
+describe("useYangRestconfSchema — host factory and abort branches", () => {
+  it("loads deviations through a schemaSource callback when no location is advertised", async () => {
+    const { fetchImpl, calls } = router({ library: NO_LOCATION_LIBRARY });
+    const view = mountHook({
+      baseUrl: "https://host", restconfRoot: "/restconf", rootSource: GATED, fetchImpl,
+      libraryResource: "ietf-yang-library:modules-state",
+      schemaSource: (module) => module.name === "grill" ? GRILL : undefined,
+    });
+    await settle();
+    const state = view.last();
+    expect(state.status).toBe("ready");
+    if (state.status !== "ready") return;
+    expect(state.schema.modules.map(module => module.argument).sort()).toEqual(["gated", "grill"]);
+    // The callback rode — no advertised-location fetch happened.
+    expect(calls.some(call => call.includes("schemas/grill.yang"))).toBe(false);
+    view.unmount();
+  });
+
+  it("loads deviations through a schemaUrlTemplate when no location is advertised", async () => {
+    const { fetchImpl, calls } = router({ library: NO_LOCATION_LIBRARY });
+    const view = mountHook({
+      baseUrl: "https://host", restconfRoot: "/restconf", rootSource: GATED, fetchImpl,
+      libraryResource: "ietf-yang-library:modules-state",
+      schemaUrlTemplate: (module) => `https://host/schemas/${module.name}.yang`,
+    });
+    await settle();
+    const state = view.last();
+    expect(state.status).toBe("ready");
+    expect(calls.some(call => call.includes("schemas/grill.yang"))).toBe(true);
+    view.unmount();
+  });
+
+  it("opting into getSchema rides the inventory check without enabling the fallback", async () => {
+    const { fetchImpl } = router();
+    const view = mountHook({
+      baseUrl: "https://host", restconfRoot: "/restconf", rootSource: GATED, fetchImpl,
+      libraryResource: "ietf-yang-library:modules-state",
+      getSchema: true,
+    });
+    await settle();
+    // No ietf-netconf-monitoring row in the inventory → fallback stays off, compile rides.
+    expect(view.last().status).toBe("ready");
+    view.unmount();
+  });
+
+  it("discovers with the host's own fetch and DOMParser when neither is injected", async () => {
+    const original = globalThis.fetch;
+    const xrd = `<?xml version="1.0" encoding="UTF-8"?>
+<XRD xmlns="http://xri.net/xrd/1"><Link rel="restconf" href="/discovered-restconf"/></XRD>`;
+    globalThis.fetch = (async (url: string | URL): Promise<Response> => {
+      const text = String(url);
+      if (text.includes(".well-known/host-meta")) {
+        return { ok: true, status: 200, text: async () => xrd } as unknown as Response;
+      }
+      if (text.includes("modules-state")) {
+        return { ok: true, status: 200, json: async () => LIBRARY } as unknown as Response;
+      }
+      if (text.includes("schemas/gated.yang")) {
+        return { ok: true, status: 200, text: async () => GATED } as unknown as Response;
+      }
+      if (text.includes("schemas/grill.yang")) {
+        return { ok: true, status: 200, text: async () => GRILL } as unknown as Response;
+      }
+      return { ok: false, status: 404, text: async () => "", json: async () => ({}) } as unknown as Response;
+    }) as typeof fetch;
+    try {
+      const view = mountHook({ baseUrl: "https://host", rootSource: GATED, libraryResource: "ietf-yang-library:modules-state" });
+      await settle();
+      const state = view.last();
+      expect(state.status).toBe("ready");
+      if (state.status !== "ready") return;
+      expect(state.inventory.modules.map(entry => entry.name).sort()).toEqual(["gated", "grill"]);
+      view.unmount();
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  it("bails after discovery when the host signal is already aborted", async () => {
+    // discoverRestconfRoot carries no signal of its own, so discovery still
+    // fires; the cooperative bail lands right after it and the inventory is
+    // never fetched.
+    const original = globalThis.fetch;
+    const calls: string[] = [];
+    globalThis.fetch = (async (url: string | URL): Promise<Response> => {
+      calls.push(String(url));
+      return { ok: true, status: 200, text: async () => XRD } as unknown as Response;
+    }) as typeof fetch;
+    try {
+      const controller = new AbortController();
+      controller.abort();
+      const view = mountHook({ baseUrl: "https://host", rootSource: GATED, signal: controller.signal, libraryResource: "ietf-yang-library:modules-state" });
+      await settle();
+      expect(view.last().status).toBe("loading");
+      expect(calls.some(call => call.includes(".well-known/host-meta"))).toBe(true);
+      expect(calls.some(call => call.includes("modules-state"))).toBe(false);
+      view.unmount();
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  it("rides a non-Error deviation failure as its string form", async () => {
+    const { fetchImpl } = router({ library: NO_LOCATION_LIBRARY });
+    const view = mountHook({
+      baseUrl: "https://host", restconfRoot: "/restconf", rootSource: GATED, fetchImpl,
+      libraryResource: "ietf-yang-library:modules-state",
+      schemaSource: () => { throw "plain deviation failure"; },
+    });
+    await settle();
+    const state = view.last();
+    expect(state.status).toBe("error");
+    if (state.status !== "error") return;
+    expect(state.error).toBe("plain deviation failure");
+    view.unmount();
+  });
+});
