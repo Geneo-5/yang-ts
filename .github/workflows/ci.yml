@@ -33,3 +33,28 @@ jobs:
       - run: npm run next-static:e2e
       - run: npm run next-static:e2e:basepath
       - run: npm audit
+
+  react-18:
+    # Reduced leg (10.4.10.5): the peer range claims >=18 <20, so prove the
+    # supported floor compiles and passes the jsdom suites. Lint, coverage and
+    # the audit stay in the main job; the example itself runs React 19 (Next 16).
+    # The Pages Router is the only route that consumes the installed react, so
+    # the browser leg exercises it alone (10.4.10.7).
+    runs-on: ubuntu-26.10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: |
+          sudo apt-get update && sudo apt-get install -y libyang-tools && yanglint --version
+      - run: npm install --no-save react@^18 react-dom@^18 @types/react@^18 @types/react-dom@^18
+      - name: Guard — the install must land on React 18
+        run: node -p "require('react/package.json').version" | grep -q '^18\.'
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run next-static:build
+      - run: node scripts/next-static-e2e.mjs pages

@@ -21,13 +21,21 @@ const contentTypes = {
 const mock = createMockRestconfServer();
 let staticServer;
 let browser;
+// Route selector (10.4.10.7): "all" (default), "app" or "pages" — the React 18
+// leg exercises the Pages Router alone, the only route that consumes the installed react.
+const requestedRoute = (process.argv[2] ?? "all").toLowerCase();
+if (!["all", "app", "pages"].includes(requestedRoute)) {
+  throw new Error(`Unknown route selector '${requestedRoute}' — expected all, app or pages`);
+}
+// The installed major the Pages Router must report (10.4.10.6).
+const installedReactMajor = Number(JSON.parse(readFileSync(new URL("../node_modules/react/package.json", import.meta.url), "utf8")).version.split(".")[0]);
 
 async function temperature(configBase) {
   const body = await (await fetch(`${configBase}/data/oven:oven`, { headers: { Accept: "application/yang-data+json" } })).json();
   return body["oven:oven"]?.temperature;
 }
 
-async function exerciseConsole(browser, url, label, configBase) {
+async function exerciseConsole(browser, url, label, configBase, route) {
   const page = await browser.newPage();
   const pageErrors = [];
   const consoleErrors = [];
@@ -41,6 +49,13 @@ async function exerciseConsole(browser, url, label, configBase) {
       const status = document.querySelector('[role="status"]')?.textContent ?? "";
       return status.includes("Connected") || status.includes("failed");
     }, undefined, { timeout: 10000 });
+    // 10.4.10.6 — prove which React this route executes, from the page itself.
+    const reactVersion = await page.locator("[data-react-version]").getAttribute("data-react-version");
+    if (!reactVersion || !/^\d+\.\d+\.\d+/.test(reactVersion)) throw new Error(`${label} did not report a React version`);
+    if (route === "pages" && Number(reactVersion.split(".")[0]) !== installedReactMajor) {
+      throw new Error(`Pages Router ran React ${reactVersion} — expected the installed major ${installedReactMajor}`);
+    }
+    console.log(`${label} ran React ${reactVersion}.`);
     const connectionStatus = await page.getByRole("status").textContent();
     if (!connectionStatus?.includes("Connected")) {
       throw new Error(`Connection failed: ${connectionStatus}; ${await page.locator('[role="alert"]').allTextContents()}; browser errors: ${[...pageErrors, ...consoleErrors].join("; ")}`);
@@ -97,8 +112,12 @@ try {
   const address = staticServer.address();
   if (!address || typeof address === "string") throw new Error("Static host did not bind a port");
   browser = await chromium.launch();
-  await exerciseConsole(browser, `http://127.0.0.1:${address.port}${basePath}/`, "App Router", configBase);
-  await exerciseConsole(browser, `http://127.0.0.1:${address.port}${basePath}/console/`, "Pages Router", configBase);
+  if (requestedRoute === "all" || requestedRoute === "app") {
+    await exerciseConsole(browser, `http://127.0.0.1:${address.port}${basePath}/`, "App Router", configBase, "app");
+  }
+  if (requestedRoute === "all" || requestedRoute === "pages") {
+    await exerciseConsole(browser, `http://127.0.0.1:${address.port}${basePath}/console/`, "Pages Router", configBase, "pages");
+  }
 } finally {
   await browser?.close();
   if (staticServer?.listening) await new Promise(resolve => staticServer.close(resolve));

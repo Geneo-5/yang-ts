@@ -5,7 +5,12 @@ prerendered static files, no server runtime, the whole application running in
 the browser against a RESTCONF API (RFC 8040, optionally RFC 8527 NMDA).
 The engine stays framework-neutral; this recipe is about the build and
 deployment constraints around it. A runnable App Router example is in
-`examples/next-static/` (ROADMAP Stage 8.6, Next.js 16.4.6). Its E2E checks
+`examples/next-static/` (ROADMAP Stage 8.6, Next.js 16.4.6). The example is
+built and tested with React 19 and Next.js 16; it is not run on React 18 — the
+React 18 CI leg exercises type-checking and the jsdom suites plus the Pages
+Router route alone (`node scripts/next-static-e2e.mjs pages`), because the App
+Router of Next 16 executes its own bundled React rather than the installed one.
+Its E2E checks
 build and serve the exported files, discover the oven module through the mock
 YANG Library, validate and PATCH configuration, and invoke an RPC in Chromium.
 The separate `next-static:e2e:basepath` run repeats that path under

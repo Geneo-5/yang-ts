@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, version as reactVersion } from "react";
 import type * as YangEngine from "yang-browser-engine";
 
 type Engine = typeof YangEngine;
@@ -119,6 +119,8 @@ export default function YangConsole() {
     <label className="url-field">RESTCONF base URL<input value={restconfUrl ?? ""} placeholder="Loaded from yang-config.json on connect" onChange={event => setRestconfUrl(event.target.value)} /></label>
     <button className="primary-button" onClick={() => void connect()} disabled={status.startsWith("Discovering")}>Connect and load schema</button>
     <p className="status" role="status">{status}</p>
+    {/* The e2e reads this to prove which React each route executes (10.4.10.6). */}
+    <p hidden data-react-version={reactVersion} aria-hidden="true" />
     {dataFields.length > 0 && <section aria-labelledby="configuration-heading">
       <h2 id="configuration-heading">Configuration</h2>
       <div className="fields">{dataFields.map(field => <label className="field" key={field.path}>
