@@ -154,3 +154,142 @@ describe("RFC 7951 JSON adapter", () => {
     expect(listEntry.kind).toBe("list");
   });
 });
+
+/* Stage 12 coverage grind: branch-targeted cases for the RFC 7951 adapter. */
+const ANY = `module anymod { yang-version 1.1;
+  namespace "urn:anymod"; prefix am;
+  import probe { prefix p; }
+  container holder {
+    anydata anything;
+    anyxml anys;
+  }
+  list root-items { key rk; leaf rk { type string; } leaf rv { type uint32; } }
+}`;
+
+async function compileAny() {
+  const set = await resolveModuleSet([parseYang(ANY)], { async loadModule() { return undefined; } });
+  const schema = compileYangModules(set);
+  expect(schema.diagnostics).toEqual([]);
+  return schema;
+}
+
+describe("RFC 7951 adapter — branch coverage", () => {
+  it("rejects a container value that is not an object", async () => {
+    const schema = await compile();
+    expect(() => yangJsonToDocument(schema, { "probe:top": { extra: "nope" } }, { document: emptyDoc() })).toThrow(/extra/);
+    const set = await resolveModuleSet([parseYang(ANY)], { async loadModule() { return undefined; } });
+    const anySchema = compileYangModules(set);
+    expect(() => yangJsonToDocument(anySchema, { "anymod:holder": { anything: 42 } }, { document: emptyDoc() })).not.toThrow(); // scalar anydata is legal
+  });
+
+  it("rejects a leaf-list value that is not an array", async () => {
+    const schema = await compile();
+    expect(() => yangJsonToDocument(schema, { "probe:top": { tags: "one" } }, { document: emptyDoc() })).toThrow(/leaf-list/);
+  });
+
+  it("rejects a list entry that is not an object", async () => {
+    const schema = await compile();
+    expect(() => yangJsonToDocument(schema, { "probe:top": { items: ["nope"] } }, { document: emptyDoc() })).toThrow(/list entry/);
+  });
+
+  it("rejects an empty leaf with the wrong shape", async () => {
+    const schema = await compile();
+    expect(() => yangJsonToDocument(schema, { "probe:top": { emp: "x" } }, { document: emptyDoc() })).toThrow(/\[null\]/);
+    expect(() => yangJsonToDocument(schema, { "probe:top": { emp: [1] } }, { document: emptyDoc() })).toThrow(/\[null\]/);
+  });
+
+  it("rejects a leaf with an unexpected value type and a non-finite number", async () => {
+    const schema = await compile();
+    expect(() => yangJsonToDocument(schema, { "probe:top": { i8: { nested: true } } }, { document: emptyDoc() })).toThrow(YangJsonError);
+    expect(() => yangJsonToDocument(schema, { "probe:top": { i8: Infinity } }, { document: emptyDoc() })).toThrow(/non-finite/);
+  });
+
+  it("rejects an instance-identifier that is not a string", async () => {
+    const schema = await compile();
+    expect(() => yangJsonToDocument(schema, { "probe:top": { iid: 42 } }, { document: emptyDoc() })).toThrow(/instance-identifier/);
+  });
+
+  it("keeps an identityref whose module is unknown as raw text", async () => {
+    const schema = await compile();
+    const doc = yangJsonToDocument(schema, { "probe:top": { idref: "ghost:x-sub" } }, { document: emptyDoc() });
+    const idref = doc.getElementsByTagNameNS("urn:probe", "idref")[0]!;
+    expect(idref.textContent).toBe("ghost:x-sub");
+  });
+
+  it("rejects an unqualified top-level key when the schema has two same-named roots", async () => {
+    // Member-level ambiguity is unreachable: the compiler diagnoses same-namespace
+    // duplicates, so only the top-level branch is exercised.
+    const OTHER = `module other { yang-version 1.1;
+      namespace "urn:other"; prefix o;
+      container top { leaf other-leaf { type string; } }
+    }`;
+    const set = await resolveModuleSet([parseYang(PROBE), parseYang(OTHER)], { async loadModule() { return undefined; } });
+    const schema = compileYangModules(set);
+    expect(schema.diagnostics).toEqual([]);
+    expect(() => yangJsonToDocument(schema, { top: {} }, { document: emptyDoc() })).toThrow(/ambiguous top-level/);
+  });
+
+  it("rejects a root list carrying more than one entry", async () => {
+    const schema = await compileAny();
+    expect(() => yangJsonToDocument(schema, { "anymod:root-items": [{ rk: "a", rv: 1 }, { rk: "b", rv: 2 }] }, { document: emptyDoc() })).toThrow(/exactly one entry/);
+  });
+
+  it("decodes anydata as nested elements and repeats arrays", async () => {
+    const schema = await compileAny();
+    const doc = yangJsonToDocument(schema, { "anymod:holder": { anything: { alpha: { beta: "one" }, gamma: ["x", "y"] } } }, { document: emptyDoc() });
+    const holder = doc.documentElement;
+    const anything = holder.getElementsByTagNameNS("urn:anymod", "anything")[0]!;
+    const alpha = anything.getElementsByTagNameNS("urn:anymod", "alpha")[0]!;
+    expect(alpha.getElementsByTagNameNS("urn:anymod", "beta")[0]!.textContent).toBe("one");
+    expect(anything.getElementsByTagNameNS("urn:anymod", "gamma").length).toBe(2);
+  });
+
+  it("encodes boolean text that is not true/false verbatim", async () => {
+    const schema = await compile();
+    const xml = parseXml(`<top xmlns="urn:probe"><b>maybe</b></top>`);
+    const body = documentToYangJson(schema, xml);
+    expect((body["probe:top"] as Record<string, unknown>).b).toBe("maybe");
+  });
+
+  it("encodes a numeric leaf whose text is not a number as text", async () => {
+    const schema = await compile();
+    const xml = parseXml(`<top xmlns="urn:probe"><i8>not-a-number</i8></top>`);
+    const body = documentToYangJson(schema, xml);
+    expect((body["probe:top"] as Record<string, unknown>).i8).toBe("not-a-number");
+  });
+
+  it("encodes an unprefixed identityref with the defining module", async () => {
+    const schema = await compile();
+    const xml = parseXml(`<top xmlns="urn:probe"><idref>x-sub</idref></top>`);
+    const body = documentToYangJson(schema, xml);
+    expect((body["probe:top"] as Record<string, unknown>).idref).toBe("probe:x-sub");
+  });
+
+  it("encodes a prefixed identityref whose identity is unknown as raw text", async () => {
+    const schema = await compile();
+    const xml = parseXml(`<top xmlns="urn:probe" xmlns:ghost="urn:ghost"><idref xmlns:x="urn:probe">ghost:nope</idref></top>`);
+    const body = documentToYangJson(schema, xml);
+    expect((body["probe:top"] as Record<string, unknown>).idref).toBe("ghost:nope");
+  });
+
+  it("rewrites instance-identifier predicates and leaves unknown prefixes alone", async () => {
+    const schema = await compile();
+    const xml = parseXml(`<top xmlns="urn:probe"><iid>/probe:top[probe:i8=7]/ghost:leaf</iid></top>`);
+    const body = documentToYangJson(schema, xml);
+    expect((body["probe:top"] as Record<string, unknown>).iid).toBe("/probe:top[probe:i8=7]/ghost:leaf");
+  });
+
+  it("encodes repeated anydata children as arrays", async () => {
+    const schema = await compileAny();
+    const xml = parseXml(`<holder xmlns="urn:anymod"><anything><alpha>one</alpha><alpha>two</alpha></anything></holder>`);
+    const body = documentToYangJson(schema, xml);
+    const anything = (body["anymod:holder"] as Record<string, unknown>).anything as Record<string, unknown>;
+    expect(anything.alpha).toEqual(["one", "two"]);
+  });
+
+  it("rejects an element under the root that the schema does not know", async () => {
+    const schema = await compile();
+    const xml = parseXml(`<top xmlns="urn:probe"><bogus>x</bogus></top>`);
+    expect(() => documentToYangJson(schema, xml)).toThrow(/bogus/);
+  });
+});
