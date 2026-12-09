@@ -210,11 +210,19 @@ function buildParentReferenceGraft(
     : null;
   if (!copy) return null;
   const tree = parentDocument.implementation.createDocument(null, "", null);
-  tree.appendChild(tree.importNode(copy, true));
-  if (outerGraft) {
+  if (outerGraft && outerGraft.children.length > 0) {
+    // A Document hosts a single element child: grafted nodes ride as top-level
+    // siblings of the jail root under a synthetic transport wrapper (the same
+    // pattern as the mounted accessible tree in validate-instance.ts), so
+    // relative paths from the jail reach both.
+    const wrapper = tree.createElementNS("urn:ietf:params:xml:ns:netconf:base:1.0", "data");
+    wrapper.appendChild(tree.importNode(copy, true));
     for (const child of Array.from(outerGraft.children)) {
-      tree.appendChild(tree.importNode(child, true));
+      wrapper.appendChild(tree.importNode(child, true));
     }
+    tree.appendChild(wrapper);
+  } else {
+    tree.appendChild(tree.importNode(copy, true));
   }
   stripMountPointSubtrees(tree.documentElement!, enclosingSchema);
   const jailCopy = locateCopy(tree, copiedElementPath(mountPointElement));
@@ -260,11 +268,17 @@ function buildParentReferenceGraft(
   }
   if (selected.length === 0) return null;
   const graft = tree.implementation.createDocument(null, "", null).createElementNS("urn:graft", "graft");
+  // The chain runs from the top of the parent data tree down to the node —
+  // the data root, not the transport wrapper carrying it (RFC 7950 §5.3): a
+  // chain that included the wrapper level would land the graft one step too
+  // deep for relative paths anchored at the jail wrapper to reach it.
+  const dataRoots = enclosingSchema.roots.filter(root => root.kind !== "choice" && root.kind !== "case");
+  const isDataRoot = (element: Element): boolean =>
+    dataRoots.some(root => element.localName === root.name && element.namespaceURI === root.namespace);
   for (const node of selected) {
-    // Ancestor chain from the top of the parent data tree down to the node.
     const chain: Element[] = [];
     let current: Node | null = node;
-    while (current && current !== tree.documentElement && current.nodeType === 1) {
+    while (current && current.nodeType === 1 && !isDataRoot(current as Element)) {
       chain.unshift(current as Element);
       current = current.parentNode;
     }

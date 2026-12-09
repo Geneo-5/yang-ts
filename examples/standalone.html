@@ -7264,11 +7264,15 @@ var YangEngine = (() => {
     const copy = parentDocument.documentElement ? parentDocument.importNode(parentDocument.documentElement, true) : null;
     if (!copy) return null;
     const tree = parentDocument.implementation.createDocument(null, "", null);
-    tree.appendChild(tree.importNode(copy, true));
-    if (outerGraft) {
+    if (outerGraft && outerGraft.children.length > 0) {
+      const wrapper = tree.createElementNS("urn:ietf:params:xml:ns:netconf:base:1.0", "data");
+      wrapper.appendChild(tree.importNode(copy, true));
       for (const child of Array.from(outerGraft.children)) {
-        tree.appendChild(tree.importNode(child, true));
+        wrapper.appendChild(tree.importNode(child, true));
       }
+      tree.appendChild(wrapper);
+    } else {
+      tree.appendChild(tree.importNode(copy, true));
     }
     stripMountPointSubtrees(tree.documentElement, enclosingSchema);
     const jailCopy = locateCopy(tree, copiedElementPath(mountPointElement));
@@ -7314,10 +7318,12 @@ var YangEngine = (() => {
     }
     if (selected.length === 0) return null;
     const graft = tree.implementation.createDocument(null, "", null).createElementNS("urn:graft", "graft");
+    const dataRoots = enclosingSchema.roots.filter((root) => root.kind !== "choice" && root.kind !== "case");
+    const isDataRoot = (element) => dataRoots.some((root) => element.localName === root.name && element.namespaceURI === root.namespace);
     for (const node of selected) {
       const chain = [];
       let current = node;
-      while (current && current !== tree.documentElement && current.nodeType === 1) {
+      while (current && current.nodeType === 1 && !isDataRoot(current)) {
         chain.unshift(current);
         current = current.parentNode;
       }

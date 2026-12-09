@@ -1299,3 +1299,370 @@ describe("schema-mount in-jail relative path on the chosen injection (RFC 8528 �
     expect(result.status).toBe("valid");
   });
 });
+
+describe("schema-mount coverage arms (RFC 8528)", () => {
+  async function compileWithMountPoint(source: string) {
+    const module = parseYang(source);
+    const moduleSet = await resolveModuleSet([module], { async loadModule() { return undefined; } });
+    return compileYangModules(moduleSet);
+  }
+
+  it("treats data defined inside a choice under the mount point as parent-defined (no jail)", async () => {
+    const { validateDataTree } = await import("../src/index.js");
+    const { parseXml } = await import("./dom.js");
+    const schema = await compileWithMountPoint(`module mounted {
+      yang-version 1.1;
+      namespace "urn:mounted"; prefix m;
+      container root {
+        mount-point "root";
+        choice flavor {
+          case a { leaf alpha { type string; } }
+          case b { leaf beta { type string; } }
+        }
+      }
+    }`);
+    const instance = parseXml(`<root xmlns="urn:mounted"><alpha>x</alpha></root>`);
+    const result = validateDataTree(schema, instance);
+    expect(result.status).toBe("valid");
+    expect(result.issues.map(issue => issue.code)).not.toContain("pending.schema-mount-unavailable");
+    expect(result.issues.map(issue => issue.code)).not.toContain("schema-mount-void");
+  });
+
+  it("stays conservative (indeterminate, no graft) when a parent-reference expression will not parse", async () => {
+    const { validateDataTree } = await import("../src/index.js");
+    const { parseXml } = await import("./dom.js");
+    const schema = await compileWithMountPoint(`module parent {
+      yang-version 1.1;
+      namespace "urn:mounted"; prefix p;
+      container device {
+        container network-instances {
+          list network-instance {
+            key "name";
+            leaf name { type string; }
+            container root {
+              mount-point "root";
+            }
+          }
+        }
+      }
+    }`);
+    const mounted = await compileWithMountPoint(`module mounted {
+      yang-version 1.1;
+      namespace "urn:mounted"; prefix m;
+      container root {
+        leaf extra { type string; }
+      }
+    }`);
+    const instance = parseXml(`<device xmlns="urn:mounted">
+      <network-instances>
+        <network-instance>
+          <name>ni1</name>
+          <root><extra>b</extra></root>
+        </network-instance>
+      </network-instances>
+    </device>`);
+    const result = validateDataTree(schema, instance, {
+      mounts: {
+        resolveMountedSchema: () => ({
+          schema: mounted,
+          parentReferences: ["this is not (valid xpath"],
+          parentReferenceNamespaces: { p: "urn:mounted" },
+        }),
+      },
+    });
+    expect(result.status).toBe("indeterminate");
+    expect(result.issues.map(issue => issue.code)).not.toContain("must-unmet");
+  });
+
+  it("skips the mounted run's cancelled issue (the parent reports cancellation)", async () => {
+    const { validateDataTree } = await import("../src/index.js");
+    const { parseXml } = await import("./dom.js");
+    const controller = new AbortController();
+    const schema = await compileWithMountPoint(`module mounted {
+      yang-version 1.1;
+      namespace "urn:mounted"; prefix m;
+      container root {
+        mount-point "root";
+        leaf name { type string; }
+      }
+    }`);
+    const providerSchema = await compileWithMountPoint(`module mounted {
+      yang-version 1.1;
+      namespace "urn:mounted"; prefix m;
+      container root {
+        leaf extra { type string; }
+      }
+    }`);
+    const instance = parseXml(`<root xmlns="urn:mounted"><name>a</name><extra>b</extra></root>`);
+    // The provider aborts the signal synchronously, mid-jail: the mounted run
+    // bails and reports a `cancelled` issue, which the jail must skip (the
+    // parent's own cancellation logic is responsible for it). Note the top-level
+    // run does not re-check cancellation after the jail, so no top-level
+    // `cancelled` issue appears either — the verdict stays conservative.
+    const result = validateDataTree(schema, instance, {
+      signal: controller.signal,
+      mounts: {
+        resolveMountedSchema: () => {
+          controller.abort();
+          return { schema: providerSchema };
+        },
+      },
+    });
+    expect(result.status).toBe("indeterminate");
+    expect(result.issues.map(issue => issue.code)).not.toContain("cancelled");
+  });
+});
+
+describe("schema-mount remaining honest arms (RFC 8528)", () => {
+  async function compileWithMountPoint(source: string) {
+    const module = parseYang(source);
+    const moduleSet = await resolveModuleSet([module], { async loadModule() { return undefined; } });
+    return compileYangModules(moduleSet);
+  }
+
+  const deviceSchema = `module parent {
+    yang-version 1.1;
+    namespace "urn:mounted"; prefix p;
+    container device {
+      container interfaces {
+        list interface {
+          key "name";
+          leaf name { type string; }
+          leaf bind-network-instance-name { type string; }
+        }
+      }
+      container network-instances {
+        list network-instance {
+          key "name";
+          leaf name { type string; }
+          container root {
+            mount-point "root";
+          }
+        }
+      }
+    }
+  }`;
+
+  const deviceInstance = `<device xmlns="urn:mounted">
+    <interfaces>
+      <interface>
+        <name>eth0</name>
+        <bind-network-instance-name>ni1</bind-network-instance-name>
+      </interface>
+    </interfaces>
+    <network-instances>
+      <network-instance>
+        <name>ni1</name>
+        <root><extra>b</extra></root>
+      </network-instance>
+    </network-instances>
+  </device>`;
+
+  const mountedSchema = `module mounted {
+    yang-version 1.1;
+    namespace "urn:mounted"; prefix m;
+    container root {
+      leaf extra { type string; }
+      must "../interfaces/interface[name = 'eth0']/bind-network-instance-name = 'ni1'";
+    }
+  }`;
+
+  const interfaceExpression = "/p:device/p:interfaces/p:interface[p:bind-network-instance-name = current()/../p:name]";
+
+  it("strips mount-point subtrees through a transport wrapper (RFC 7950 §5.3)", async () => {
+    const { validateDataTree } = await import("../src/index.js");
+    const { parseXml } = await import("./dom.js");
+    const schema = await compileWithMountPoint(deviceSchema);
+    const mounted = await compileWithMountPoint(mountedSchema);
+    const instance = parseXml(`<data xmlns="urn:transport">
+      ${deviceInstance}
+    </data>`);
+    // Absolute expressions anchor at the copied document node, so with a
+    // transport wrapper the host must account for it (the same contract as
+    // the accessible tree: absolute paths resolve reliably only in
+    // single-root documents).
+    const result = validateDataTree(schema, instance, {
+      mounts: {
+        resolveMountedSchema: () => ({
+          schema: mounted,
+          parentReferences: ["/t:data/p:device/p:interfaces/p:interface[p:bind-network-instance-name = current()/../p:name]"],
+          parentReferenceNamespaces: { t: "urn:transport", p: "urn:mounted" },
+        }),
+      },
+    });
+    expect(result.status).toBe("valid");
+    expect(result.issues.map(issue => issue.code)).not.toContain("must-unmet");
+  });
+
+  it("strips mount-point subtrees through a choice ancestor (RFC 8528 §4)", async () => {
+    const { validateDataTree } = await import("../src/index.js");
+    const { parseXml } = await import("./dom.js");
+    const schema = await compileWithMountPoint(`module parent {
+      yang-version 1.1;
+      namespace "urn:mounted"; prefix p;
+      container device {
+        choice flavor {
+          case a {
+            container interfaces {
+              list interface {
+                key "name";
+                leaf name { type string; }
+                leaf bind-network-instance-name { type string; }
+              }
+            }
+            container network-instances {
+              list network-instance {
+                key "name";
+                leaf name { type string; }
+                container root {
+                  mount-point "root";
+                }
+              }
+            }
+          }
+          case b { container other { leaf x { type string; } } }
+        }
+      }
+    }`);
+    const mounted = await compileWithMountPoint(mountedSchema);
+    const result = validateDataTree(schema, parseXml(deviceInstance), {
+      mounts: {
+        resolveMountedSchema: () => ({
+          schema: mounted,
+          parentReferences: [interfaceExpression],
+          parentReferenceNamespaces: { p: "urn:mounted" },
+        }),
+      },
+    });
+    expect(result.status).toBe("valid");
+    expect(result.issues.map(issue => issue.code)).not.toContain("must-unmet");
+  });
+
+  it("caches the resolved mounted schema across list entries of one mount point", async () => {
+    const { validateDataTree } = await import("../src/index.js");
+    const { parseXml } = await import("./dom.js");
+    const schema = await compileWithMountPoint(`module parent {
+      yang-version 1.1;
+      namespace "urn:mounted"; prefix p;
+      container device {
+        list network-instance {
+          key "name";
+          leaf name { type string; }
+          container root {
+            mount-point "root";
+          }
+        }
+      }
+    }`);
+    const providerSchema = await compileWithMountPoint(`module mounted {
+      yang-version 1.1;
+      namespace "urn:mounted"; prefix m;
+      container root {
+        leaf extra { type string; mandatory true; }
+      }
+    }`);
+    let calls = 0;
+    const instance = parseXml(`<device xmlns="urn:mounted">
+      <network-instance><name>ni1</name><root><extra>a</extra></root></network-instance>
+      <network-instance><name>ni2</name><root><extra>b</extra></root></network-instance>
+    </device>`);
+    const result = validateDataTree(schema, instance, {
+      mounts: {
+        resolveMountedSchema: () => {
+          calls++;
+          return { schema: providerSchema };
+        },
+      },
+    });
+    expect(calls).toBe(1);
+    expect(result.issues.map(issue => issue.code)).not.toContain("missing-mandatory");
+  });
+
+  it("skips empty, non-element, duplicate and root-selecting parent-reference expressions", async () => {
+    const { validateDataTree } = await import("../src/index.js");
+    const { parseXml } = await import("./dom.js");
+    const schema = await compileWithMountPoint(deviceSchema);
+    const mounted = await compileWithMountPoint(`module mounted {
+      yang-version 1.1;
+      namespace "urn:mounted"; prefix m;
+      container root {
+        leaf extra { type string; }
+        must "count(../interfaces/interface) = 1";
+      }
+    }`);
+    const result = validateDataTree(schema, parseXml(deviceInstance), {
+      mounts: {
+        resolveMountedSchema: () => ({
+          schema: mounted,
+          parentReferences: [
+            "",
+            "/p:device/p:interfaces/p:interface/p:name/text()",
+            "/p:device/p:interfaces/p:interface[p:name = 'eth0']",
+            "/p:device/p:interfaces/p:interface[p:name = 'eth0']",
+            "/p:device",
+          ],
+          parentReferenceNamespaces: { p: "urn:mounted" },
+        }),
+      },
+    });
+    expect(result.status).toBe("valid");
+    expect(result.issues.map(issue => issue.code)).not.toContain("must-unmet");
+  });
+
+  it("stays conservative when the outer strip removes the nested jail's context (RFC 8528 §4)", async () => {
+    const { validateDataTree } = await import("../src/index.js");
+    const { parseXml } = await import("./dom.js");
+    const schema = await compileWithMountPoint(deviceSchema);
+    const outer = await compileWithMountPoint(`module mounted {
+      yang-version 1.1;
+      namespace "urn:mounted"; prefix m;
+      container root {
+        container inner {
+          mount-point "inner";
+        }
+      }
+    }`);
+    const inner = await compileWithMountPoint(`module mounted {
+      yang-version 1.1;
+      namespace "urn:mounted"; prefix m;
+      container inner {
+        leaf leaf { type string; mandatory true; }
+        must "../interfaces/interface[name = 'eth0']/bind-network-instance-name = 'ni1'";
+      }
+    }`);
+    const instance = parseXml(`<device xmlns="urn:mounted">
+      <interfaces>
+        <interface>
+          <name>eth0</name>
+          <bind-network-instance-name>ni1</bind-network-instance-name>
+        </interface>
+      </interfaces>
+      <network-instances>
+        <network-instance>
+          <name>ni1</name>
+          <root><inner><leaf>x</leaf></inner></root>
+        </network-instance>
+      </network-instances>
+    </device>`);
+    // The outer jail builds a graft (selecting the bound interface) and passes
+    // it down; the inner jail's strip then removes the nested jail's context,
+    // so the graft cannot be located and the run stays conservative.
+    const result = validateDataTree(schema, instance, {
+      mounts: {
+        resolveMountedSchema: (mountPoint) => mountPoint.name === "root"
+          ? {
+            schema: outer,
+            parentReferences: [interfaceExpression],
+            parentReferenceNamespaces: { p: "urn:mounted" },
+          }
+          : {
+            schema: inner,
+            parentReferences: ["/p:device/p:interfaces/p:interface[p:name = 'eth0']"],
+            parentReferenceNamespaces: { p: "urn:mounted" },
+          },
+      },
+    });
+    expect(result.status).toBe("invalid");
+    expect(result.issues.map(issue => issue.code)).toContain("must-unmet");
+  });
+});
