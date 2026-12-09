@@ -191,3 +191,112 @@ describe("useRestconfNotifications (10.4.6)", () => {
     view.unmount();
   });
 });
+
+describe("useRestconfNotifications — host option arms", () => {
+  it("rides restconfRoot, stream name, query and encoding into the discovery and source", async () => {
+    FakeEventSource.instances = [];
+    const calls: string[] = [];
+    const otherDiscovery = (async (): Promise<Response> => ({
+      ok: true, status: 200,
+      json: async () => ({
+        "ietf-restconf-monitoring:restconf-state": {
+          streams: { stream: [{ name: "OTHER", access: [{ encoding: "json", location: "/restconf/streams/other-json" }] }] },
+        },
+      }),
+    } as unknown as Response)) as unknown as typeof fetch;
+    const fetchSpy = (async (url: string | URL): Promise<Response> => {
+      calls.push(String(url));
+      return otherDiscovery(url as never);
+    }) as unknown as typeof fetch;
+    const view = mountHook({
+      baseUrl: "https://host", fetchImpl: fetchSpy, createEventSource,
+      restconfRoot: "/custom", stream: "OTHER", encoding: "json",
+      query: { startTime: "2026-01-01T00:00:00Z", filter: "keep" },
+      bufferSize: 5,
+    });
+    await settle();
+    expect(calls.some(call => call.includes("/custom/data/ietf-restconf-monitoring:restconf-state/streams/stream=OTHER"))).toBe(true);
+    act(() => { FakeEventSource.instances[0]!.onopen?.(); });
+    const url = FakeEventSource.instances[0]!.url;
+    expect(url).toContain("start-time=2026-01-01T00%3A00%3A00Z");
+    expect(url).toContain("filter=keep");
+    act(() => { FakeEventSource.instances[0]!.onmessage?.({ data: "rides" }); });
+    expect(view.last().notifications.map(n => n.data)).toEqual(["rides"]);
+    view.unmount();
+  });
+
+  it("rides an xml encoding into the discovery filter and surfaces the miss as text", async () => {
+    FakeEventSource.instances = [];
+    const view = mountHook({ baseUrl: "https://host", fetchImpl: discovery, createEventSource, encoding: "xml" });
+    await settle(60);
+    // DISCOVERED announces json access only — the xml miss surfaces as text.
+    expect(view.last().error).toMatch(/xml/);
+    expect(FakeEventSource.instances).toHaveLength(0);
+    view.unmount();
+  });
+
+  it("rides withCredentials into the default EventSource factory", async () => {
+    FakeEventSource.instances = [];
+    const original = globalThis.EventSource;
+    const inits: ({ withCredentials?: boolean } | undefined)[] = [];
+    class StubEventSource {
+      readyState = 0;
+      onopen: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      onmessage: ((event: { data: string }) => void) | null = null;
+      constructor(_url: string, init?: { withCredentials?: boolean }) { inits.push(init); }
+      close(): void { this.readyState = 2; }
+    }
+    (globalThis as { EventSource?: unknown }).EventSource = StubEventSource;
+    try {
+      const view = mountHook({ baseUrl: "https://host", fetchImpl: discovery, withCredentials: true });
+      await settle();
+      expect(inits).toEqual([{ withCredentials: true }]);
+      view.unmount();
+    } finally {
+      (globalThis as { EventSource?: unknown }).EventSource = original;
+    }
+  });
+
+  it("re-reads bufferSize at push time across a rerender", async () => {
+    FakeEventSource.instances = [];
+    let options: Parameters<typeof useRestconfNotifications>[0] = { baseUrl: "https://host", fetchImpl: discovery, createEventSource, bufferSize: 2 };
+    const states: ReturnType<typeof useRestconfNotifications>[] = [];
+    const Probe = (): ReactElement => { states.push(useRestconfNotifications(options)); return createElement("div"); };
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    act(() => { root.render(createElement(Probe)); });
+    await settle();
+    act(() => { FakeEventSource.instances[0]!.onopen?.(); });
+    for (const data of ["a", "b", "c"]) act(() => { FakeEventSource.instances[0]!.onmessage?.({ data }); });
+    expect(states[states.length - 1]!.notifications.map(n => n.data)).toEqual(["b", "c"]);
+
+    options = { baseUrl: "https://host", fetchImpl: discovery, createEventSource, bufferSize: 1 };
+    act(() => { root.render(createElement(Probe)); });
+    act(() => { FakeEventSource.instances[0]!.onmessage?.({ data: "d" }); });
+    expect(states[states.length - 1]!.notifications.map(n => n.data)).toEqual(["d"]);
+    act(() => { root.unmount(); });
+    container.remove();
+  });
+
+  it("close after unmount is a no-op", async () => {
+    FakeEventSource.instances = [];
+    const view = mountHook({ baseUrl: "https://host", fetchImpl: discovery, createEventSource });
+    await settle();
+    const close = view.last().close;
+    view.unmount();
+    expect(() => act(() => { close(); })).not.toThrow();
+  });
+});
+
+describe("useRestconfNotifications — synchronous validation rides as text", () => {
+  it("rides an invalid query as error text instead of crashing the tree", async () => {
+    FakeEventSource.instances = [];
+    const view = mountHook({ baseUrl: "https://host", query: { startTime: "not-a-time" } });
+    await settle(60);
+    expect(view.last().error).toMatch(/start-time/);
+    expect(view.last().state).toBe("connecting");
+    expect(FakeEventSource.instances).toHaveLength(0);
+    view.unmount();
+  });
+});

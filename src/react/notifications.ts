@@ -42,24 +42,34 @@ export function useRestconfNotifications(options: UseRestconfNotificationsOption
 
   useEffect(() => {
     let cancelled = false;
-    const stream = createRestconfNotificationStream({
-      baseUrl: options.baseUrl,
-      ...(options.restconfRoot !== undefined ? { restconfRoot: options.restconfRoot } : {}),
-      ...(options.fetchImpl !== undefined ? { fetchImpl: options.fetchImpl } : {}),
-      ...(options.stream !== undefined ? { stream: options.stream } : {}),
-      ...(options.encoding !== undefined ? { encoding: options.encoding } : {}),
-      ...(options.createEventSource !== undefined ? { createEventSource: options.createEventSource } : {}),
-      ...(reconnectKey !== "null" ? { reconnect: JSON.parse(reconnectKey) as { delayMs?: number; maxDelayMs?: number } } : {}),
-      ...(queryKey !== "null" ? { query: JSON.parse(queryKey) as { startTime?: string; stopTime?: string; filter?: string } } : {}),
-      ...(options.withCredentials !== undefined ? { withCredentials: options.withCredentials } : {}),
-      ...(options.signal !== undefined ? { signal: options.signal } : {}),
-      onStateChange: (next) => { if (!cancelled) setState(previous => ({ ...previous, state: next })); },
-      onNotification: (notification) => {
-        if (cancelled) return;
-        const limit = bufferSizeRef.current;
-        setState(previous => ({ ...previous, notifications: [...previous.notifications, notification].slice(-limit) }));
-      },
-    });
+    // Query validation runs synchronously inside stream creation; ride it as
+    // text like every other discovery failure instead of crashing the tree.
+    let stream: RestconfNotificationStream;
+    try {
+      stream = createRestconfNotificationStream({
+        baseUrl: options.baseUrl,
+        ...(options.restconfRoot !== undefined ? { restconfRoot: options.restconfRoot } : {}),
+        ...(options.fetchImpl !== undefined ? { fetchImpl: options.fetchImpl } : {}),
+        ...(options.stream !== undefined ? { stream: options.stream } : {}),
+        ...(options.encoding !== undefined ? { encoding: options.encoding } : {}),
+        ...(options.createEventSource !== undefined ? { createEventSource: options.createEventSource } : {}),
+        ...(reconnectKey !== "null" ? { reconnect: JSON.parse(reconnectKey) as { delayMs?: number; maxDelayMs?: number } } : {}),
+        ...(queryKey !== "null" ? { query: JSON.parse(queryKey) as { startTime?: string; stopTime?: string; filter?: string } } : {}),
+        ...(options.withCredentials !== undefined ? { withCredentials: options.withCredentials } : {}),
+        ...(options.signal !== undefined ? { signal: options.signal } : {}),
+        onStateChange: (next) => { if (!cancelled) setState(previous => ({ ...previous, state: next })); },
+        onNotification: (notification) => {
+          if (cancelled) return;
+          const limit = bufferSizeRef.current;
+          setState(previous => ({ ...previous, notifications: [...previous.notifications, notification].slice(-limit) }));
+        },
+      });
+    } catch (error) {
+      if (!cancelled) {
+        setState(previous => ({ ...previous, error: error instanceof Error ? error.message : String(error) }));
+      }
+      return () => { cancelled = true; };
+    }
     streamRef.current = stream;
     stream.ready.catch((error: unknown) => {
       if (cancelled) return;
