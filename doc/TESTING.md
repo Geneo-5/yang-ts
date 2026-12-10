@@ -67,7 +67,7 @@ Every release follows the same gates, in order; a release with any red gate does
 3. `npm run next-static:e2e` and `npm run next-static:e2e:basepath` — build the Next.js static export, enforce the server-free output and 256 KiB dynamic engine-chunk budget, then exercise schema discovery, validation, PATCH and RPC in Chromium at `/` and `/yang-console`. The build runs before the mock starts, covering the no-fetch prerender constraint.
 4. `npm audit` — zero known vulnerabilities across runtime and development dependencies.
 5. Update `CONFORMANCE.md` rows for anything the release changes (a row without its covering test regresses to `untested`; a row with an open defect stays `partial`), and `../ROADMAP.md` for stage status.
-6. Visual check: serve the repo root over localhost (e.g. `python3 -m http.server`) and open `examples/browser-usage.html` in a current browser; the oven RPC preview must render and validate through `dist/index.js`. This complements the Playwright legs.
+6. Visual check: serve the repo root over localhost (e.g. `python3 -m http.server`) and open `examples/browser-usage.html` in a current browser; the oven RPC preview must render and validate through the bundled `dist/browser.js` (emitted by `npm run build`). This complements the Playwright legs.
 7. `npm pack --dry-run` and check the archive: only `dist`, `examples`, docs; no sources, fixtures or tests leak into the tarball. The `prepack` hook builds `dist/` automatically before publishing.
 
 Versioning and diagnostics policy for releases is documented in `CONFORMANCE.md`.

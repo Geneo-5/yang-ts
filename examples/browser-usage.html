@@ -5,12 +5,12 @@
   <title>YANG browser parser example</title>
   <body>
     <h1>Sysrepo oven: build an RPC request</h1>
-    <p>This demo reads the oven YANG file in the browser, validates the RPC input, and previews a RESTCONF request. It does not send it. This page needs ES modules over HTTP: serve the repository root with any static server (<code>npx serve</code>, the VS Code Live Server extension, …) and open it at <code>/examples/browser-usage.html</code>. To open the demo straight from the file system (double-click or <code>file:</code> URL), use <code>standalone.html</code> next to it — it bundles the engine and the schema inline.</p>
+    <p>This demo reads the oven YANG file in the browser, validates the RPC input, and previews a RESTCONF request. It does not send it. This page needs ES modules over HTTP: serve the repository root with any static server (<code>npx serve</code>, the VS Code Live Server extension, …) and open it at <code>/examples/browser-usage.html</code>. The engine is imported from the bundled <code>dist/browser.js</code> (built by <code>npm run build</code>) — <code>dist/index.js</code> keeps Node-only bare specifiers and cannot run in a browser. To open the demo straight from the file system (double-click or <code>file:</code> URL), use <code>standalone.html</code> next to it — it bundles the engine and the schema inline.</p>
     <label for="time">Insert-food timing</label>
     <select id="time"></select>
     <pre id="result" aria-live="polite"></pre>
     <script type="module">
-      import { createFormModel, createRestconfRpcRequest, parseYang, validateFormValue } from "../dist/index.js";
+      import { createFormModel, createRestconfRpcRequest, parseYang, validateFormValue } from "../dist/browser.js";
 
       const result = document.querySelector("#result");
       // Surface every failure in the page: a silent blank page is the worst outcome.

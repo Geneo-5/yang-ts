@@ -24,7 +24,9 @@ examples pick the change up on the next build.
 
 ES-module demo: parses `oven.yang` in the browser, builds the form model,
 populates the `insert-food` timing enum, validates the selection and previews
-the RESTCONF RPC request. It does **not** send anything.
+the RESTCONF RPC request. It does **not** send anything. The engine is imported
+from the bundled `dist/browser.js` (emitted by `npm run build`) — `dist/index.js`
+keeps Node-only bare specifiers and cannot run in a browser.
 
 Browsers block module imports and `fetch()` on `file:` pages, so serve the
 repository root over HTTP and open the page there:
@@ -70,7 +72,13 @@ node scripts/next-static-e2e.mjs pages   # Pages Router leg only
 ```
 
 The export is written to `examples/next-static/out/` and is server-free — the
-browser reads the YANG Library, compiles and PATCHes entirely client-side. See
+browser reads the YANG Library, compiles and PATCHes entirely client-side. It
+**must be served over HTTP**: opened as a `file://` document the absolute
+`/_next/...` chunks, `yang-config.json` and the RESTCONF origin all fail, and
+the page stays inert. Serve the export yourself (for example
+`npx serve examples/next-static/out` or
+`python3 -m http.server -d examples/next-static/out 3000`) and open it at
+`http://localhost:3000/` — never by double-clicking `out/index.html`. See
 [../doc/NEXTJS.md](../doc/NEXTJS.md) for deployment constraints and the reduced
 Next 15 CI leg.
 

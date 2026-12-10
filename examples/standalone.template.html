@@ -98,7 +98,7 @@
             };
             input.addEventListener(field.control === "boolean" || field.control === "enum" ? "change" : "input", report);
             if (field.defaultValue !== undefined || field.control === "boolean") report();
-            return appEl("div", { class: "field" },
+            const node = appEl("div", { class: "field" },
               appEl("label", {
                 for: id,
                 text: field.name + (field.required ? " *" : ""),
@@ -109,13 +109,14 @@
               status,
               field.help ? appEl("span", { class: "help", text: field.help }) : undefined,
             );
+            return { node, input, report, field };
           };
 
           // 1 — Configuration data: editable leaves under /oven (running datastore).
           const configFields = form.fields.filter(field => field.scope === "data" && !field.readOnly);
           if (configFields.length) {
             const containerName = configFields[0].path.split("/").filter(Boolean)[0];
-            section("Configuration data (running)", ...configFields.map(field => fieldRow(field)),
+            section("Configuration data (running)", ...configFields.map(field => fieldRow(field).node),
               appEl("button", {
                 id: "preview-get", text: "Preview GET", onclick: () =>
                   show(JSON.stringify(createRestconfGetRequest(segmentsOf(`/${containerName}`)), null, 2)),
@@ -134,26 +135,46 @@
           }
 
           // 2 — State data: config false leaves under /oven-state, read from the
-          // operational datastore (RFC 8527) with origin data included.
+          // operational datastore (RFC 8527) with origin data included. A sample
+          // operational response is parsed and pushed through the same
+          // validation/canonical pipeline as the configuration section.
           const stateFields = form.fields.filter(field => field.scope === "data" && field.readOnly);
           if (stateFields.length) {
             const stateContainer = stateFields[0].path.split("/").filter(Boolean)[0];
+            const stateRows = stateFields.map(field => fieldRow(field));
+            const sampleDiv = appEl("div", { id: "state-sample" });
             section("State data (operational)",
-              ...stateFields.map(field => fieldRow(field)),
+              ...stateRows.map(row => row.node),
               appEl("button", {
                 id: "preview-state-get", text: "Preview GET with-origin", onclick: () =>
                   show(JSON.stringify(createRestconfDatastoreRequest("GET", "ietf-datastores:operational", segmentsOf(`/${stateContainer}`), undefined, { "with-origin": true }), null, 2)),
               }),
-              appEl("div", { id: "state-sample" },
-                `Extracting from a sample response: ${JSON.stringify(readRestconfData({ [`${MODULE}:${stateContainer}`]: { temperature: 180, "food-inside": true } }, MODULE, stateContainer))}`),
+              sampleDiv,
             );
+            const sample = readRestconfData(
+              { [`${MODULE}:${stateContainer}`]: { temperature: 180, "food-inside": true } },
+              MODULE,
+              stateContainer,
+            );
+            if (sample && typeof sample === "object" && !Array.isArray(sample)) {
+              for (const row of stateRows) {
+                const raw = sample[row.field.name];
+                if (raw === undefined) continue;
+                if (row.field.control === "boolean") row.input.checked = Boolean(raw);
+                else row.input.value = String(raw);
+                row.report();
+              }
+              sampleDiv.textContent = `Parsed from a sample response: ${JSON.stringify(sample)} — leaves above were populated and validated from it.`;
+            } else {
+              sampleDiv.textContent = "Sample response could not be parsed.";
+            }
           }
 
           // 3 — RPCs: insert-food (enum input) and remove-food (no input).
           section("RPC operations",
             ...form.operations.map(operation => appEl("div", { class: "field" },
               appEl("label", { text: operation.label, title: operation.help ?? "" }),
-              appEl("div", { class: "field" }, ...operation.inputFields.map(field => fieldRow(field))),
+              appEl("div", { class: "field" }, ...operation.inputFields.map(field => fieldRow(field).node)),
               appEl("button", {
                 id: `preview-rpc-${operation.name}`,
                 text: `Preview POST ${operation.name}`,

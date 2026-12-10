@@ -57,6 +57,18 @@ describe("browser smoke suite over the built bundle", () => {
     } as never, "00042")).toBe("42");
   });
 
+  it("ships a browser-safe ESM bundle for the ES-module example", async () => {
+    // examples/browser-usage.html imports ../dist/browser.js over HTTP; the
+    // Node artifact (dist/index.js) keeps bare specifiers a browser cannot
+    // resolve, so the bundle must exist and carry the example's surface.
+    const browserUrl = fileURLToPath(new URL("../dist/browser.js", import.meta.url));
+    expect(existsSync(browserUrl), "dist/browser.js is missing: run `npm run build`").toBe(true);
+    const bundle = await import(browserUrl) as Record<string, unknown>;
+    for (const name of ["parseYang", "createFormModel", "validateFormValue", "createRestconfRpcRequest"]) {
+      expect(typeof bundle[name], `dist/browser.js must export ${name}`).not.toBe("undefined");
+    }
+  });
+
   it("keeps the shipped type surface identical to the source index", async () => {
     // The example pages import named symbols from ../dist/index.js; this check
     // pins the surface so a rename cannot silently break every example.

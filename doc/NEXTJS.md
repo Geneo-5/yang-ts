@@ -27,7 +27,12 @@ npm run next-static:serve
 npm run next-static:build
 ```
 
-The export is written to `examples/next-static/out/`. The browser reads
+The export is written to `examples/next-static/out/` and **must be served over
+HTTP** — opened as a `file://` document, the absolute `/_next/...` chunks,
+`yang-config.json` and the RESTCONF origin all fail and the page stays inert.
+Serve it yourself (for example `npx serve examples/next-static/out` or
+`python3 -m http.server -d examples/next-static/out 3000`) and open it at
+`http://localhost:3000/`; never double-click `out/index.html`. The browser reads
 `public/yang-config.json` on connect (origin and root, revalidated on every
 load); edit that file to point at another RESTCONF API — no rebuild needed. To
 build under a URL prefix, set

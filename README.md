@@ -167,11 +167,11 @@ See [GUIDE.md](./doc/GUIDE.md) for end-to-end usage of each.
 
 ## Browser example
 
-After building, serve the repository root over HTTP and open [`examples/browser-usage.html`](./examples/browser-usage.html). It parses the Sysrepo oven model in the browser, populates the `insert-food` timing enum, validates the selected value, and previews the corresponding RESTCONF RPC request. The example does not send the request, resolve typedefs, apply augments, or evaluate `must`/`when` constraints.
+After building, serve the repository root over HTTP and open [`examples/browser-usage.html`](./examples/browser-usage.html). It parses the Sysrepo oven model in the browser (through the bundled `dist/browser.js` emitted by `npm run build`), populates the `insert-food` timing enum, validates the selected value, and previews the corresponding RESTCONF RPC request. The example does not send the request, resolve typedefs, apply augments, or evaluate `must`/`when` constraints.
 
 ## Next.js static-export example
 
-[`examples/next-static/`](./examples/next-static/) is a runnable App Router console. It discovers the `oven` module from a RESTCONF YANG Library, builds configuration and RPC forms in the browser, validates type restrictions, and sends a PATCH or RPC request. Start its in-memory API with `npm run next-static:serve`, then follow [NEXTJS.md](./doc/NEXTJS.md) to build and serve the export. The E2E commands build the site and run Chromium checks at the root and under `/yang-console`.
+[`examples/next-static/`](./examples/next-static/) is a runnable App Router console. It discovers the `oven` module from a RESTCONF YANG Library, builds configuration and RPC forms in the browser, validates type restrictions, and sends a PATCH or RPC request. Start its in-memory API with `npm run next-static:serve`, then follow [NEXTJS.md](./doc/NEXTJS.md) to build and serve the export — the export must be served over HTTP (e.g. `npx serve examples/next-static/out`), never opened as a `file://` document. The E2E commands build the site and run Chromium checks at the root and under `/yang-console`.
 
 ## Status
 
