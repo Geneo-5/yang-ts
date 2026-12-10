@@ -88,13 +88,25 @@ const MAX_QUANTIFIER_BOUND = 999;
 export function compileXsdPattern(pattern: string): RegExp | undefined {
   // Untrusted modules can mint unbounded distinct patterns; the text cache
   // stays bounded by dropping everything once it grows past the ceiling.
-  if (xsdPatternCache.size >= 2048) xsdPatternCache.clear();
-  if (xsdPatternCache.has(pattern)) return xsdPatternCache.get(pattern);
+  if (xsdPatternCache.size >= 2048) {
+    xsdPatternCache.clear();
+  }
+  if (xsdPatternCache.has(pattern)) {
+    return xsdPatternCache.get(pattern);
+  }
   let compiled: RegExp | undefined;
-  if (pattern.length <= MAX_PATTERN_LENGTH && !oversizedQuantifierBound(pattern) && !hasUnboundedNestedQuantifier(pattern)) {
+  if (
+    pattern.length <= MAX_PATTERN_LENGTH &&
+    !oversizedQuantifierBound(pattern) &&
+    !hasUnboundedNestedQuantifier(pattern)
+  ) {
     const translated = translateXsdPattern(pattern);
     if (translated !== undefined) {
-      try { compiled = new RegExp(`^(?:${translated})$`, "u"); } catch { compiled = undefined; }
+      try {
+        compiled = new RegExp(`^(?:${translated})$`, "u");
+      } catch {
+        compiled = undefined;
+      }
     }
   }
   xsdPatternCache.set(pattern, compiled);
@@ -114,8 +126,7 @@ const NAME_START_CHAR_INNER =
  * XML 1.0 (Fifth Edition) §2.3 NameChar = NameStartChar | "-" | "." | [0-9]
  * | #xB7 | [#x0300-#x036F] | [#x203F-#x2040].
  */
-const NAME_CHAR_INNER =
-  `${NAME_START_CHAR_INNER}\-.0-9\u00B7\u0300-\u036F\u203F-\u2040`;
+const NAME_CHAR_INNER = `${NAME_START_CHAR_INNER}\-.0-9\u00B7\u0300-\u036F\u203F-\u2040`;
 
 /**
  * Index of the `]` that closes the class opened at `open`, or -1 when the
@@ -125,11 +136,20 @@ function findClassClosing(pattern: string, from: number): number {
   let i = from;
   let depth = 1;
   while (i < pattern.length) {
-    if (pattern[i] === "\\") { i += 2; continue; }
-    if (pattern[i] === "[") { depth++; i++; continue; }
+    if (pattern[i] === "\\") {
+      i += 2;
+      continue;
+    }
+    if (pattern[i] === "[") {
+      depth++;
+      i++;
+      continue;
+    }
     if (pattern[i] === "]") {
       depth--;
-      if (depth === 0) return i;
+      if (depth === 0) {
+        return i;
+      }
       i++;
       continue;
     }
@@ -167,12 +187,18 @@ function parseClassItems(body: string): ClassItem[] | undefined {
     const char = body[i]!;
     if (char === "\\") {
       const next = body[i + 1];
-      if (next === undefined) return undefined;
+      if (next === undefined) {
+        return undefined;
+      }
       if (next === "p" || next === "P") {
         const closing = body.indexOf("}", i);
-        if (closing < 0) return undefined;
+        if (closing < 0) {
+          return undefined;
+        }
         const propBody = body.slice(i + 3, closing);
-        if (!/^[A-Za-z][A-Za-z0-9_]*(?:-[A-Za-z0-9_]+)*$/.test(propBody)) return undefined;
+        if (!/^[A-Za-z][A-Za-z0-9_]*(?:-[A-Za-z0-9_]+)*$/.test(propBody)) {
+          return undefined;
+        }
         items.push({ kind: "escape", name: next, body: propBody });
         i = closing + 1;
         continue;
@@ -190,12 +216,18 @@ function parseClassItems(body: string): ClassItem[] | undefined {
       }
       // Range separator — check if the previous item is a literal and the next char is a literal/escape
       const prev = items[items.length - 1];
-      if (prev === undefined || prev.kind !== "literal") return undefined;
+      if (prev === undefined || prev.kind !== "literal") {
+        return undefined;
+      }
       const j = i + 1;
       if (body[j] === "\\") {
         const next = body[j + 1];
-        if (next === undefined) return undefined;
-        if (next === "p" || next === "P") return undefined; // multi-char escape as range end
+        if (next === undefined) {
+          return undefined;
+        }
+        if (next === "p" || next === "P") {
+          return undefined;
+        } // multi-char escape as range end
         items.pop(); // remove the literal `from`
         items.push({ kind: "range", from: prev.char!, to: `\\${next}` });
         i = j + 2;
@@ -220,23 +252,55 @@ function parseClassItems(body: string): ClassItem[] | undefined {
 
 /** Translate one class item to a regex source. */
 function translateClassItem(item: ClassItem): string | undefined {
-  if (item.kind === "literal") return escapeRegexChar(item.char!);
-  if (item.kind === "range") return `[${item.from}-${item.to}]`;
-  if (item.name === "p") return `\\p{${item.body}}`;
-  if (item.name === "P") return `[^\\p{${item.body}}]`;
-  if (item.name === "d") return "\\p{Nd}";
-  if (item.name === "D") return "[^\\p{Nd}]";
-  if (item.name === "s") return "[\\x20\\x09\\x0A\\x0D]";
-  if (item.name === "S") return "[^\\x20\\x09\\x0A\\x0D]";
-  if (item.name === "w") return "[^\\p{P}\\p{Z}\\p{C}]";
-  if (item.name === "W") return "[\\p{P}\\p{Z}\\p{C}]";
-  if (item.name === "i") return `[${NAME_START_CHAR_INNER}]`;
-  if (item.name === "I") return `[^${NAME_START_CHAR_INNER}]`;
-  if (item.name === "c") return `[${NAME_CHAR_INNER}]`;
-  if (item.name === "C") return `[^${NAME_CHAR_INNER}]`;
-  if (item.name === "n" || item.name === "r" || item.name === "t") return `\\${item.name}`;
+  if (item.kind === "literal") {
+    return escapeRegexChar(item.char!);
+  }
+  if (item.kind === "range") {
+    return `[${item.from}-${item.to}]`;
+  }
+  if (item.name === "p") {
+    return `\\p{${item.body}}`;
+  }
+  if (item.name === "P") {
+    return `[^\\p{${item.body}}]`;
+  }
+  if (item.name === "d") {
+    return "\\p{Nd}";
+  }
+  if (item.name === "D") {
+    return "[^\\p{Nd}]";
+  }
+  if (item.name === "s") {
+    return "[\\x20\\x09\\x0A\\x0D]";
+  }
+  if (item.name === "S") {
+    return "[^\\x20\\x09\\x0A\\x0D]";
+  }
+  if (item.name === "w") {
+    return "[^\\p{P}\\p{Z}\\p{C}]";
+  }
+  if (item.name === "W") {
+    return "[\\p{P}\\p{Z}\\p{C}]";
+  }
+  if (item.name === "i") {
+    return `[${NAME_START_CHAR_INNER}]`;
+  }
+  if (item.name === "I") {
+    return `[^${NAME_START_CHAR_INNER}]`;
+  }
+  if (item.name === "c") {
+    return `[${NAME_CHAR_INNER}]`;
+  }
+  if (item.name === "C") {
+    return `[^${NAME_CHAR_INNER}]`;
+  }
+  if (item.name === "n" || item.name === "r" || item.name === "t") {
+    return `\\${item.name}`;
+  }
   // SingleCharEsc: backslash + character = character (XML Schema §F.1).
-  if ("\\|.?*+(){}-[]^".includes(item.name!)) return escapeRegexChar(item.name!);
+  if ("\\|.?*+(){}-[]^".includes(item.name!)) {
+    return escapeRegexChar(item.name!);
+  }
   return undefined;
 }
 
@@ -245,10 +309,25 @@ function hasClassEscape(body: string): boolean {
   for (let i = 0; i < body.length; i++) {
     if (body[i] === "\\") {
       const next = body[i + 1];
-      if (next === "d" || next === "D" || next === "s" || next === "S" || next === "w" || next === "W" || next === "i" || next === "I" || next === "c" || next === "C") return true;
+      if (
+        next === "d" ||
+        next === "D" ||
+        next === "s" ||
+        next === "S" ||
+        next === "w" ||
+        next === "W" ||
+        next === "i" ||
+        next === "I" ||
+        next === "c" ||
+        next === "C"
+      ) {
+        return true;
+      }
       if (next === "p" || next === "P") {
         const closing = body.indexOf("}", i);
-        if (closing >= 0) return true;
+        if (closing >= 0) {
+          return true;
+        }
       }
       i++;
     }
@@ -263,20 +342,49 @@ function hasClassEscape(body: string): boolean {
 function translateWholeClass(body: string): string | undefined {
   let negated = false;
   let b = body;
-  if (b.startsWith("^")) { negated = true; b = b.slice(1); }
-  if (b === "\\D") return negated ? "[\\p{Nd}]" : "[^\\p{Nd}]";
-  if (b === "\\S") return negated ? "[\\x20\\x09\\x0A\\x0D]" : "[^\\x20\\x09\\x0A\\x0D]";
-  if (b === "\\s") return negated ? "[^\\x20\\x09\\x0A\\x0D]" : "[\\x20\\x09\\x0A\\x0D]";
-  if (b === "\\w") return negated ? "[\\p{P}\\p{Z}\\p{C}]" : "[^\\p{P}\\p{Z}\\p{C}]";
-  if (b === "\\W") return negated ? "[^\\p{P}\\p{Z}\\p{C}]" : "[\\p{P}\\p{Z}\\p{C}]";
-  if (b === "\\d") return negated ? "[^\\p{Nd}]" : "[\\p{Nd}]";
-  if (b === "\\i") return negated ? `[^${NAME_START_CHAR_INNER}]` : `[${NAME_START_CHAR_INNER}]`;
-  if (b === "\\I") return negated ? `[${NAME_START_CHAR_INNER}]` : `[^${NAME_START_CHAR_INNER}]`;
-  if (b === "\\c") return negated ? `[^${NAME_CHAR_INNER}]` : `[${NAME_CHAR_INNER}]`;
-  if (b === "\\C") return negated ? `[${NAME_CHAR_INNER}]` : `[^${NAME_CHAR_INNER}]`;
+  if (b.startsWith("^")) {
+    negated = true;
+    b = b.slice(1);
+  }
+  if (b === "\\D") {
+    return negated ? "[\\p{Nd}]" : "[^\\p{Nd}]";
+  }
+  if (b === "\\S") {
+    return negated ? "[\\x20\\x09\\x0A\\x0D]" : "[^\\x20\\x09\\x0A\\x0D]";
+  }
+  if (b === "\\s") {
+    return negated ? "[^\\x20\\x09\\x0A\\x0D]" : "[\\x20\\x09\\x0A\\x0D]";
+  }
+  if (b === "\\w") {
+    return negated ? "[\\p{P}\\p{Z}\\p{C}]" : "[^\\p{P}\\p{Z}\\p{C}]";
+  }
+  if (b === "\\W") {
+    return negated ? "[^\\p{P}\\p{Z}\\p{C}]" : "[\\p{P}\\p{Z}\\p{C}]";
+  }
+  if (b === "\\d") {
+    return negated ? "[^\\p{Nd}]" : "[\\p{Nd}]";
+  }
+  if (b === "\\i") {
+    return negated
+      ? `[^${NAME_START_CHAR_INNER}]`
+      : `[${NAME_START_CHAR_INNER}]`;
+  }
+  if (b === "\\I") {
+    return negated
+      ? `[${NAME_START_CHAR_INNER}]`
+      : `[^${NAME_START_CHAR_INNER}]`;
+  }
+  if (b === "\\c") {
+    return negated ? `[^${NAME_CHAR_INNER}]` : `[${NAME_CHAR_INNER}]`;
+  }
+  if (b === "\\C") {
+    return negated ? `[${NAME_CHAR_INNER}]` : `[^${NAME_CHAR_INNER}]`;
+  }
   if (b.startsWith("\\P{") && b.endsWith("}")) {
     const prop = b.slice(3, -1);
-    if (!/^[A-Za-z][A-Za-z0-9_]*(?:-[A-Za-z0-9_]+)*$/.test(prop)) return undefined;
+    if (!/^[A-Za-z][A-Za-z0-9_]*(?:-[A-Za-z0-9_]+)*$/.test(prop)) {
+      return undefined;
+    }
     return negated ? `[\\p{${prop}}]` : `[^\\p{${prop}}]`;
   }
   return undefined;
@@ -287,14 +395,23 @@ function translateWholeClass(body: string): string | undefined {
  * A negated mixed class becomes a negative lookahead over the union.
  */
 function translateMixedClass(body: string, depth: number): string | undefined {
-  if (depth > 4) return undefined;
+  if (depth > 4) {
+    return undefined;
+  }
   let negated = false;
   let b = body;
-  if (b.startsWith("^")) { negated = true; b = b.slice(1); }
+  if (b.startsWith("^")) {
+    negated = true;
+    b = b.slice(1);
+  }
   const items = parseClassItems(b);
-  if (items === undefined) return undefined;
-  const itemRegex = items.map(item => translateClassItem(item));
-  if (itemRegex.some(r => r === undefined)) return undefined;
+  if (items === undefined) {
+    return undefined;
+  }
+  const itemRegex = items.map((item) => translateClassItem(item));
+  if (itemRegex.some((r) => r === undefined)) {
+    return undefined;
+  }
   const union = itemRegex.join("|");
   if (negated) {
     return `(?:(?!${union})[^])`;
@@ -308,13 +425,18 @@ function translateMixedClass(body: string, depth: number): string | undefined {
 function translateNormalClass(body: string): string | undefined {
   let negated = false;
   let b = body;
-  if (b.startsWith("^")) { negated = true; b = b.slice(1); }
+  if (b.startsWith("^")) {
+    negated = true;
+    b = b.slice(1);
+  }
   let inner = "";
   for (let i = 0; i < b.length; i++) {
     const char = b[i]!;
     if (char === "\\") {
       const next = b[i + 1];
-      if (next === undefined) return undefined;
+      if (next === undefined) {
+        return undefined;
+      }
       if (next === "n" || next === "r" || next === "t") {
         inner += `\\${next}`;
         i++;
@@ -340,27 +462,46 @@ function translateNormalClass(body: string): string | undefined {
 /** Find the `-` that separates the group from the subtracted class. */
 function findSubtractionPoint(body: string): number {
   for (let i = 0; i < body.length - 1; i++) {
-    if (body[i] === "\\") { i++; continue; }
-    if (body[i] === "-" && body[i + 1] === "[") return i;
+    if (body[i] === "\\") {
+      i++;
+      continue;
+    }
+    if (body[i] === "-" && body[i + 1] === "[") {
+      return i;
+    }
   }
   return -1;
 }
 
 /** Translate a character class expression (a `[...]` group). */
 function translateClassExpr(expr: string, depth: number): string | undefined {
-  if (depth > 4) return undefined;
-  if (!expr.startsWith("[") || !expr.endsWith("]")) return undefined;
+  if (depth > 4) {
+    return undefined;
+  }
+  if (!expr.startsWith("[") || !expr.endsWith("]")) {
+    return undefined;
+  }
   const body = expr.slice(1, -1);
   return translateClassBody(body, depth);
 }
 
 /** Translate a positive or negative character group (no outer brackets). */
-function translateGroup(group: string, negated: boolean, depth: number): string | undefined {
-  if (depth > 4) return undefined;
+function translateGroup(
+  group: string,
+  negated: boolean,
+  depth: number,
+): string | undefined {
+  if (depth > 4) {
+    return undefined;
+  }
   const items = parseClassItems(group);
-  if (items === undefined) return undefined;
-  const itemRegex = items.map(item => translateClassItem(item));
-  if (itemRegex.some(r => r === undefined)) return undefined;
+  if (items === undefined) {
+    return undefined;
+  }
+  const itemRegex = items.map((item) => translateClassItem(item));
+  if (itemRegex.some((r) => r === undefined)) {
+    return undefined;
+  }
   const union = itemRegex.join("|");
   if (negated) {
     return `(?:(?!${union})[^])`;
@@ -371,32 +512,51 @@ function translateGroup(group: string, negated: boolean, depth: number): string 
 /** Translate a character-class subtraction (G - C) by lookahead. */
 function translateSubtraction(body: string, depth: number): string | undefined {
   const subIndex = findSubtractionPoint(body);
-  if (subIndex < 0) return undefined;
+  if (subIndex < 0) {
+    return undefined;
+  }
   let group = body.slice(0, subIndex);
   const subtractedOpen = subIndex + 1;
   const subtractedClose = findClassClosing(body, subtractedOpen + 1);
-  if (subtractedClose < 0) return undefined;
+  if (subtractedClose < 0) {
+    return undefined;
+  }
   const subtracted = body.slice(subtractedOpen, subtractedClose + 1);
   const after = body.slice(subtractedClose + 1);
-  if (after !== "") return undefined; // trailing content — not valid
+  if (after !== "") {
+    return undefined;
+  } // trailing content — not valid
   let groupNegated = false;
-  if (group.startsWith("^")) { groupNegated = true; group = group.slice(1); }
+  if (group.startsWith("^")) {
+    groupNegated = true;
+    group = group.slice(1);
+  }
   const subtractedRegex = translateClassExpr(subtracted, depth + 1);
-  if (subtractedRegex === undefined) return undefined;
+  if (subtractedRegex === undefined) {
+    return undefined;
+  }
   const groupRegex = translateGroup(group, groupNegated, depth + 1);
-  if (groupRegex === undefined) return undefined;
+  if (groupRegex === undefined) {
+    return undefined;
+  }
   return `(?:(?!${subtractedRegex})${groupRegex})`;
 }
 
 /** Translate a class body (without outer brackets) to a regex source. */
 function translateClassBody(body: string, depth: number): string | undefined {
-  if (depth > 4) return undefined;
+  if (depth > 4) {
+    return undefined;
+  }
   // Whole-class fast path (single escape)
   const wholeClass = translateWholeClass(body);
-  if (wholeClass !== undefined) return wholeClass;
+  if (wholeClass !== undefined) {
+    return wholeClass;
+  }
   // Subtraction
   const sub = translateSubtraction(body, depth);
-  if (sub !== undefined) return sub;
+  if (sub !== undefined) {
+    return sub;
+  }
   // Mixed class (contains a class escape)
   if (hasClassEscape(body)) {
     return translateMixedClass(body, depth);
@@ -417,29 +577,77 @@ function translateXsdPattern(pattern: string): string | undefined {
     const char = pattern[index]!;
     if (char === "\\") {
       const next = pattern[index + 1];
-      if (next === undefined) return undefined; // trailing backslash
+      if (next === undefined) {
+        return undefined;
+      } // trailing backslash
       if (next === "p" || next === "P") {
         // \p{…} / \P{…}: pass the property name through; the RegExp
         // constructor validates it (and the u flag makes it legal).
         const closing = pattern.indexOf("}", index);
-        if (closing < 0) return undefined;
+        if (closing < 0) {
+          return undefined;
+        }
         const body = pattern.slice(index + 3, closing);
-        if (!/^[A-Za-z][A-Za-z0-9_]*(?:-[A-Za-z0-9_]+)*$/.test(body)) return undefined;
+        if (!/^[A-Za-z][A-Za-z0-9_]*(?:-[A-Za-z0-9_]+)*$/.test(body)) {
+          return undefined;
+        }
         out += next === "p" ? `\\p{${body}}` : `[^\\p{${body}}]`;
         index = closing + 1;
         continue;
       }
-      if (next === "d") { out += "\\p{Nd}"; index += 2; continue; }
-      if (next === "D") { out += "[^\\p{Nd}]"; index += 2; continue; }
-      if (next === "s") { out += "[\\x20\\x09\\x0A\\x0D]"; index += 2; continue; }
-      if (next === "S") { out += "[^\\x20\\x09\\x0A\\x0D]"; index += 2; continue; }
-      if (next === "w") { out += "[^\\p{P}\\p{Z}\\p{C}]"; index += 2; continue; }
-      if (next === "W") { out += "[\\p{P}\\p{Z}\\p{C}]"; index += 2; continue; }
-      if (next === "i") { out += `[${NAME_START_CHAR_INNER}]`; index += 2; continue; }
-      if (next === "I") { out += `[^${NAME_START_CHAR_INNER}]`; index += 2; continue; }
-      if (next === "c") { out += `[${NAME_CHAR_INNER}]`; index += 2; continue; }
-      if (next === "C") { out += `[^${NAME_CHAR_INNER}]`; index += 2; continue; }
-      if (/[1-9]/.test(next)) return undefined; // backreference
+      if (next === "d") {
+        out += "\\p{Nd}";
+        index += 2;
+        continue;
+      }
+      if (next === "D") {
+        out += "[^\\p{Nd}]";
+        index += 2;
+        continue;
+      }
+      if (next === "s") {
+        out += "[\\x20\\x09\\x0A\\x0D]";
+        index += 2;
+        continue;
+      }
+      if (next === "S") {
+        out += "[^\\x20\\x09\\x0A\\x0D]";
+        index += 2;
+        continue;
+      }
+      if (next === "w") {
+        out += "[^\\p{P}\\p{Z}\\p{C}]";
+        index += 2;
+        continue;
+      }
+      if (next === "W") {
+        out += "[\\p{P}\\p{Z}\\p{C}]";
+        index += 2;
+        continue;
+      }
+      if (next === "i") {
+        out += `[${NAME_START_CHAR_INNER}]`;
+        index += 2;
+        continue;
+      }
+      if (next === "I") {
+        out += `[^${NAME_START_CHAR_INNER}]`;
+        index += 2;
+        continue;
+      }
+      if (next === "c") {
+        out += `[${NAME_CHAR_INNER}]`;
+        index += 2;
+        continue;
+      }
+      if (next === "C") {
+        out += `[^${NAME_CHAR_INNER}]`;
+        index += 2;
+        continue;
+      }
+      if (/[1-9]/.test(next)) {
+        return undefined;
+      } // backreference
       // XML Schema §F.1 single character escapes: \n \r \t mean newline,
       // return and tab — the same characters JavaScript's \n \r \t mean.
       if (next === "n" || next === "r" || next === "t") {
@@ -450,24 +658,49 @@ function translateXsdPattern(pattern: string): string | undefined {
       // Escapes whose JavaScript meaning differs from the XSD
       // "backslash + character = character" rule, and escapes XML Schema
       // does not define at all.
-      if ("fvabe0xu".includes(next)) return undefined;
+      if ("fvabe0xu".includes(next)) {
+        return undefined;
+      }
       // Any other escape is the character itself in both grammars.
       out += `\\${next}`;
       index += 2;
       continue;
     }
-    if (char === ".") { out += "[^\\n\\r]"; index++; continue; } // R0: WildcardEsc
-    if (char === "^") { out += "\\^"; index++; continue; }
-    if (char === "$") { out += "\\$"; index++; continue; }
-    if (char === "(" && pattern[index + 1] === "?") return undefined; // lookaround
+    if (char === ".") {
+      out += "[^\\n\\r]";
+      index++;
+      continue;
+    } // R0: WildcardEsc
+    if (char === "^") {
+      out += "\\^";
+      index++;
+      continue;
+    }
+    if (char === "$") {
+      out += "\\$";
+      index++;
+      continue;
+    }
+    if (char === "(" && pattern[index + 1] === "?") {
+      return undefined;
+    } // lookaround
     if (char === "[") {
       // Empty class [] or negated empty class [^] are rejected outright.
-      if (pattern[index + 1] === "]" || (pattern[index + 1] === "^" && pattern[index + 2] === "]")) return undefined;
+      if (
+        pattern[index + 1] === "]" ||
+        (pattern[index + 1] === "^" && pattern[index + 2] === "]")
+      ) {
+        return undefined;
+      }
       const closing = findClassClosing(pattern, index + 1);
-      if (closing < 0) return undefined;
+      if (closing < 0) {
+        return undefined;
+      }
       const body = pattern.slice(index + 1, closing);
       const translated = translateClassBody(body, 0);
-      if (translated === undefined) return undefined;
+      if (translated === undefined) {
+        return undefined;
+      }
       out += translated;
       index = closing + 1;
       continue;
@@ -482,8 +715,16 @@ function translateXsdPattern(pattern: string): string | undefined {
 function oversizedQuantifierBound(pattern: string): boolean {
   const bounds = pattern.matchAll(/\{(\d+)(?:\s*,\s*(\d*))?\}/g);
   for (const match of bounds) {
-    if (Number(match[1]) > MAX_QUANTIFIER_BOUND) return true;
-    if (match[2] !== undefined && match[2] !== "" && Number(match[2]) > MAX_QUANTIFIER_BOUND) return true;
+    if (Number(match[1]) > MAX_QUANTIFIER_BOUND) {
+      return true;
+    }
+    if (
+      match[2] !== undefined &&
+      match[2] !== "" &&
+      Number(match[2]) > MAX_QUANTIFIER_BOUND
+    ) {
+      return true;
+    }
   }
   return false;
 }
@@ -499,8 +740,20 @@ function oversizedQuantifierBound(pattern: string): boolean {
  * engine below divergence checking.
  */
 function hasUnboundedNestedQuantifier(pattern: string): boolean {
-  interface GroupState { sawAtom: boolean; firstAtomCurrent: boolean; firstUnbounded: boolean; lastUnbounded: boolean }
-  const stack: GroupState[] = [{ sawAtom: false, firstAtomCurrent: false, firstUnbounded: false, lastUnbounded: false }];
+  interface GroupState {
+    sawAtom: boolean;
+    firstAtomCurrent: boolean;
+    firstUnbounded: boolean;
+    lastUnbounded: boolean;
+  }
+  const stack: GroupState[] = [
+    {
+      sawAtom: false,
+      firstAtomCurrent: false,
+      firstUnbounded: false,
+      lastUnbounded: false,
+    },
+  ];
   const startAtom = (): void => {
     const state = stack[stack.length - 1]!;
     state.firstAtomCurrent = !state.sawAtom;
@@ -509,7 +762,9 @@ function hasUnboundedNestedQuantifier(pattern: string): boolean {
   };
   const finalize = (unbounded: boolean): void => {
     const state = stack[stack.length - 1]!;
-    if (state.firstAtomCurrent) state.firstUnbounded = unbounded;
+    if (state.firstAtomCurrent) {
+      state.firstUnbounded = unbounded;
+    }
     state.lastUnbounded = unbounded;
   };
   let index = 0;
@@ -519,18 +774,28 @@ function hasUnboundedNestedQuantifier(pattern: string): boolean {
       // Skip a \p{...} escape whole: the braces inside are not quantifiers.
       if (pattern[index + 1] === "p" || pattern[index + 1] === "P") {
         const closing = pattern.indexOf("}", index);
-        if (closing >= 0) { index = closing + 1; continue; }
+        if (closing >= 0) {
+          index = closing + 1;
+          continue;
+        }
       }
-      index += 2; continue;
+      index += 2;
+      continue;
     }
     if (char === "[") {
       // A class is one atom of its group.
       startAtom();
       index++;
-      if (pattern[index] === "^") index++;
-      if (pattern[index] === "]") index++;
+      if (pattern[index] === "^") {
+        index++;
+      }
+      if (pattern[index] === "]") {
+        index++;
+      }
       while (index < pattern.length && pattern[index] !== "]") {
-        if (pattern[index] === "\\") index++;
+        if (pattern[index] === "\\") {
+          index++;
+        }
         index++;
       }
       index++;
@@ -538,7 +803,12 @@ function hasUnboundedNestedQuantifier(pattern: string): boolean {
     }
     if (char === "(") {
       startAtom();
-      stack.push({ sawAtom: false, firstAtomCurrent: false, firstUnbounded: false, lastUnbounded: false });
+      stack.push({
+        sawAtom: false,
+        firstAtomCurrent: false,
+        firstUnbounded: false,
+        lastUnbounded: false,
+      });
       index++;
       continue;
     }
@@ -547,19 +817,38 @@ function hasUnboundedNestedQuantifier(pattern: string): boolean {
       const state = stack.pop()!;
       const quantifier = pattern[index];
       let unbounded: boolean;
-      if (quantifier === "+" || quantifier === "*") { unbounded = true; index++; }
-      else if (quantifier === "{") {
+      if (quantifier === "+" || quantifier === "*") {
+        unbounded = true;
+        index++;
+      } else if (quantifier === "{") {
         const closing = pattern.indexOf("}", index);
         unbounded = unboundedBrace(pattern, index, closing);
         index = closing < 0 ? pattern.length : closing + 1;
-      } else unbounded = false;
-      if (unbounded && state.sawAtom && state.firstUnbounded && state.lastUnbounded) return true;
+      } else {
+        unbounded = false;
+      }
+      if (
+        unbounded &&
+        state.sawAtom &&
+        state.firstUnbounded &&
+        state.lastUnbounded
+      ) {
+        return true;
+      }
       // The group is an atom of its parent group; its quantifier applies there.
       finalize(unbounded);
       continue;
     }
-    if (char === "+" || char === "*") { finalize(true); index++; continue; }
-    if (char === "?") { finalize(false); index++; continue; }
+    if (char === "+" || char === "*") {
+      finalize(true);
+      index++;
+      continue;
+    }
+    if (char === "?") {
+      finalize(false);
+      index++;
+      continue;
+    }
     if (char === "{") {
       const closing = pattern.indexOf("}", index);
       finalize(unboundedBrace(pattern, index, closing));
@@ -579,8 +868,14 @@ function hasUnboundedNestedQuantifier(pattern: string): boolean {
 }
 
 /** `{n}` and `{n,m}` ranges are bounded; `{n,}` (or anything malformed) is unbounded. */
-function unboundedBrace(pattern: string, open: number, closing: number): boolean {
-  if (closing < 0) return true;
+function unboundedBrace(
+  pattern: string,
+  open: number,
+  closing: number,
+): boolean {
+  if (closing < 0) {
+    return true;
+  }
   const body = pattern.slice(open + 1, closing);
   return !/^\d+\s*$/.test(body) && !/^\d+\s*,\s*\d+\s*$/.test(body);
 }
