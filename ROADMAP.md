@@ -128,6 +128,12 @@ Added at the user's request. Complements the simulated-fetch suites and the mock
 - **FreeCONF** (https://127.0.0.1:18445): root=/restconf; EVERYTHING 500 (json/xml/head/nmda, `application/yang-data+json`/`+xml`) — answered but broken at root; Dockerfile.freeconf builds rc-test-server from freeconf/restconf @ dec59713 with minimal startup.json (car:{} + fc-restconf web :8443 TLS, certs from /certs); car-demo/shared-model loading still open shared-model work.
 Browser layer unchanged: FreeCONF proven through the proxy; Jetconf and Clixon not proxied (HTTP/2 only, nginx lacks http_v2_module). Rousette excluded by design. The matrix is opt-in and never the default gate.
 
+**Error matrix (2026-12-09, opt-in probe `tests/interop/error-probe.mjs`, exit 0 = every server answered).** Engine root discovery, then raw probes — baseline GET, unknown path, bogus query parameter, DELETE/POST on the root, bogus If-Match — mTLS via the test PKI, Node layer, never assumed:
+- **Jetconf**: baseline 200 `application/yang.api+json` (no ETag); unknown path 404 `text/plain` (NOT an `ietf-restconf:errors` body — recorded gap); bogus query 200 (ignores the unknown parameter — NOT the RFC 8040 §4.8 400 — recorded gap); DELETE root 400 + errors body; POST root 400 + errors body; bogus If-Match 200 (no ETag/412 support — recorded gap).
+- **Clixon**: baseline 200 `application/yang-data+json` (no ETag); unknown path 404 (empty content-type, NOT an errors body — recorded gap); bogus query 200 (recorded gap); DELETE root 405 + errors body; POST root 405 + errors body; bogus If-Match 200 (recorded gap).
+- **FreeCONF**: baseline 500; unknown path 200 (empty content-type — answered but broken); bogus query 500 + errors body; DELETE root 500 + errors body; POST root 500 + errors body; bogus If-Match 500 + errors body. Demo wiring still open shared-model work.
+Full CRUD stays open: it needs a shared model loaded everywhere (Jetconf loads jukebox, Clixon its built-in library, FreeCONF the car demo — not one common model). Browser layer unchanged. The matrices are opt-in and never the default gate.
+
 Out of scope: performance/load testing, production deployments, and any server not listed above.
 
 ## Stage 13 — Complete documentation (closed 2026-12-09, added 2026-12-06)
