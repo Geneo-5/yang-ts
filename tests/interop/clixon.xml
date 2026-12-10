@@ -1,6 +1,7 @@
 <clixon-config xmlns="http://clicon.org/config">
   <CLICON_XMLDB_DIR>/datastore</CLICON_XMLDB_DIR>
   <CLICON_YANG_DIR>/usr/local/share/clixon</CLICON_YANG_DIR>
+  <CLICON_YANG_MAIN_DIR>/yang-main</CLICON_YANG_MAIN_DIR>
   <restconf>
     <enable>true</enable>
     <auth-type>client-certificate</auth-type>

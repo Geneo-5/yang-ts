@@ -1,0 +1,61 @@
+name: interop
+
+# Stage 12 — opt-in interop job, NEVER the default gate. Triggered manually
+# only (workflow_dispatch): it builds and starts the RESTCONF stack (Jetconf +
+# Clixon + FreeCONF + reverse proxy; Rousette is EXCLUDED — heavy source build,
+# recorded capability gap in ROADMAP.md), then runs the opt-in probes against
+# it. The default quality gate (ci.yml) never starts Docker and never runs these.
+on:
+  workflow_dispatch:
+
+jobs:
+  interop:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Generate test PKI (test-only, gitignored)
+        run: tests/interop/certs/generate-test-pki.sh
+      - name: Build and start the interop stack
+        run: docker compose -f tests/interop/docker-compose.yml up -d --build
+      - name: Build the engine (probes import dist/)
+        run: npm run build
+      - name: Readiness — discovery probe (retried, then recorded)
+        env:
+          INTEROP_SERVERS: jetconf=https://127.0.0.1:18443,clixon=https://127.0.0.1:18444,freeconf=https://127.0.0.1:18445
+        run: |
+          for attempt in $(seq 1 24); do
+            if node tests/interop/discovery.mjs; then
+              echo "stack answered after $attempt attempt(s)"
+              exit 0
+            fi
+            echo "readiness attempt $attempt failed — retrying in 5s"
+            sleep 5
+          done
+          echo "stack did not answer — teardown follows"
+          exit 1
+      - name: Capability matrix
+        env:
+          INTEROP_SERVERS: jetconf=https://127.0.0.1:18443,clixon=https://127.0.0.1:18444,freeconf=https://127.0.0.1:18445
+        run: node tests/interop/capability-probe.mjs
+      - name: Error matrix
+        env:
+          INTEROP_SERVERS: jetconf=https://127.0.0.1:18443,clixon=https://127.0.0.1:18444,freeconf=https://127.0.0.1:18445
+        run: node tests/interop/error-probe.mjs
+      - name: CRUD matrix
+        env:
+          INTEROP_SERVERS: jetconf=https://127.0.0.1:18443,clixon=https://127.0.0.1:18444,freeconf=https://127.0.0.1:18445
+        run: node tests/interop/crud-probe.mjs
+      - name: Install Chromium (browser smoke)
+        run: npx playwright install --with-deps chromium
+      - name: Browser smoke (deployment shape — page → proxy, never raw server)
+        env:
+          INTEROP_BROWSER_SERVERS: freeconf=http://127.0.0.1:18080/freeconf
+        run: node tests/interop/browser-smoke.mjs
+      - name: Teardown
+        if: always()
+        run: docker compose -f tests/interop/docker-compose.yml down

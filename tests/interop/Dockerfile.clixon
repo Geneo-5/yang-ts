@@ -10,6 +10,17 @@ RUN curl -fsSL -o /tmp/libcligen.deb https://github.com/clicon/cligen/releases/d
     && rm /tmp/libcligen.deb /tmp/clixon.deb \
     && groupadd -r clicon
 
+# Shared Stage 12 model: example-jukebox (CZ-NIC/jukebox-jetconf @ 16fa6dd3, same pin as Jetconf).
+# Self-contained (no imports) — copied to a dedicated main-dir, loaded wholesale via
+# CLICON_YANG_MAIN_DIR in clixon.xml. clixon's built-in library stays untouched and serves
+# imports; jukebox is NOT added there (duplicate revisions break the import fallback).
+ARG JUKEBOX_COMMIT=16fa6dd395d4f21b7c67b735433b8fb3148abb28
+RUN curl -fsSL -o /tmp/jukebox.tar.gz https://codeload.github.com/CZ-NIC/jukebox-jetconf/tar.gz/$JUKEBOX_COMMIT \
+    && mkdir -p /tmp/jukebox /yang-main \
+    && tar -xzf /tmp/jukebox.tar.gz -C /tmp/jukebox --strip-components=1 \
+    && cp /tmp/jukebox/yang-modules/example-jukebox@2016-08-15.yang /yang-main/ \
+    && rm -rf /tmp/jukebox /tmp/jukebox.tar.gz
+
 COPY clixon.xml /config/clixon.xml
 EXPOSE 8443
 CMD ["sh", "-c", "(clixon_backend -f /config/clixon.xml -F -l e -P /tmp/backend.pid -u /tmp/backend.sock -s init >/tmp/backend.log 2>&1 &); (clixon_restconf -f /config/clixon.xml -l e -u /tmp/backend.sock -r >/tmp/restconf.log 2>&1 &); sleep infinity"]
