@@ -33,8 +33,8 @@ export default tseslint.config(
       "eqeqeq": ["error", "always", { null: "ignore" }],
       // No `any` anywhere — tests included (ROADMAP Stage 11 backlog).
       "@typescript-eslint/no-explicit-any": "error",
-      // Tests: ceiling locked just above today's max (20 — metadata-validation
-      // and prepare-mounts were split to fit).
+      // Tests: ceiling kept at 20 by user decision 2026-12-10 (metadata-validation
+      // and prepare-mounts were split to fit); tighten at the end of the roadmap.
       "complexity": ["error", { max: 20 }],
     },
   },
@@ -43,11 +43,11 @@ export default tseslint.config(
     rules: {
       // src has no `any` today; keep it that way.
       "@typescript-eslint/no-explicit-any": "error",
-      // src ceiling locked just above the second-tier distribution (p95 ≈ 15,
-      // max ≈ 35): eight known mega-functions exceed it and carry an inline,
-      // roadmap-tracked exception (compileYangModules, makeNode, validateType,
-      // tokenize, walkFields, canonicalFormOf, validateFormValue, visit).
-      // Tighten toward 30 as those are split.
+      // src ceiling kept at 35 by user decision 2026-12-10 (p95 ≈ 15, max ≈ 35):
+      // known mega-functions exceed it and carry an inline, roadmap-tracked
+      // exception (compileYangModules, makeNode, validateType, tokenize,
+      // walkFields, canonicalFormOf, validateFormValue, visit). Tighten only at
+      // the end of the roadmap.
       "complexity": ["error", { max: 35 }],
     },
   },
