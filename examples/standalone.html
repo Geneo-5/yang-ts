@@ -5451,6 +5451,36 @@ var YangEngine = (() => {
     roots.forEach((node) => refreshConfig(node, true));
   }
 
+  // src/yang/family-index.ts
+  function createFamilyIndex(deps) {
+    const { parentModuleFor, moduleId: moduleId2, submodulesFor } = deps;
+    const familyIndexes = /* @__PURE__ */ new Map();
+    const familyIndexOf = (module) => {
+      const parent = parentModuleFor(module);
+      const key = moduleId2(parent);
+      let index = familyIndexes.get(key);
+      if (!index) {
+        index = { typedefs: /* @__PURE__ */ new Map(), groupings: /* @__PURE__ */ new Map() };
+        for (const source of [parent, ...submodulesFor(parent)]) {
+          for (const child of source.children) {
+            if (child.keyword === "typedef" && child.argument) index.typedefs.set(child.argument, { statement: child, document: source, scope: [] });
+            if (child.keyword === "grouping" && child.argument) index.groupings.set(child.argument, { statement: child, document: source, scope: [] });
+          }
+        }
+        familyIndexes.set(key, index);
+      }
+      return index;
+    };
+    const findSymbol = (kind, scope, module, name2) => {
+      for (let index = scope.length - 1; index >= 0; index--) {
+        const found = scope[index].statement.children.find((child) => child.keyword === kind && child.argument === name2);
+        if (found) return { statement: found, document: scope[index].document, scope: scope.slice(0, index + 1) };
+      }
+      return familyIndexOf(module)[kind === "typedef" ? "typedefs" : "groupings"].get(name2);
+    };
+    return { familyIndexOf, findSymbol };
+  }
+
   // src/yang/compiler.ts
   function documentOf(schema, documentName) {
     return schema.modules.find((module) => module.argument === documentName) ?? schema.submodules.find((submodule) => submodule.argument === documentName);
@@ -5588,30 +5618,7 @@ var YangEngine = (() => {
       return [parent, ...submodulesFor(parent)];
     };
     const canonicalModule = (context) => parentModuleFor(context);
-    const familyIndexes = /* @__PURE__ */ new Map();
-    const familyIndexOf = (module) => {
-      const parent = parentModuleFor(module);
-      const key = moduleId(parent);
-      let index = familyIndexes.get(key);
-      if (!index) {
-        index = { typedefs: /* @__PURE__ */ new Map(), groupings: /* @__PURE__ */ new Map() };
-        for (const source of [parent, ...submodulesFor(parent)]) {
-          for (const child of source.children) {
-            if (child.keyword === "typedef" && child.argument) index.typedefs.set(child.argument, { statement: child, document: source, scope: [] });
-            if (child.keyword === "grouping" && child.argument) index.groupings.set(child.argument, { statement: child, document: source, scope: [] });
-          }
-        }
-        familyIndexes.set(key, index);
-      }
-      return index;
-    };
-    const findSymbol = (kind, scope, module, name2) => {
-      for (let index = scope.length - 1; index >= 0; index--) {
-        const found = scope[index].statement.children.find((child) => child.keyword === kind && child.argument === name2);
-        if (found) return { statement: found, document: scope[index].document, scope: scope.slice(0, index + 1) };
-      }
-      return familyIndexOf(module)[kind === "typedef" ? "typedefs" : "groupings"].get(name2);
-    };
+    const { familyIndexOf, findSymbol } = createFamilyIndex({ parentModuleFor, moduleId, submodulesFor });
     const builtinTypes = BUILTIN_TYPES;
     const { featureRequirementsEnabled } = createFeatureEvaluator({
       modules,
