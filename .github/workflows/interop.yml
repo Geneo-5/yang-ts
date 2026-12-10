@@ -50,6 +50,10 @@ jobs:
         env:
           INTEROP_SERVERS: jetconf=https://127.0.0.1:18443,clixon=https://127.0.0.1:18444,freeconf=https://127.0.0.1:18445
         run: node tests/interop/crud-probe.mjs
+      - name: Fields/depth matrix
+        env:
+          INTEROP_SERVERS: jetconf=https://127.0.0.1:18443,clixon=https://127.0.0.1:18444,freeconf=https://127.0.0.1:18445
+        run: node tests/interop/listing-probe.mjs
       - name: Install Chromium (browser smoke)
         run: npx playwright install --with-deps chromium
       - name: Browser smoke (deployment shape — page → proxy, never raw server)
