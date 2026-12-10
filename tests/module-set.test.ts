@@ -319,7 +319,10 @@ describe("resolver interrupt and refusal arms", () => {
   });
 
   it("reports a deadline interrupt inside selectDocument as budget-exceeded", async () => {
-    const leaves = Array.from({ length: 300 }, (_, index) => `leaf l${index} { type string; }`).join(" ");
+    // Wide margin over the 1 ms deadline (parse is ~20 ms locally): a parse
+    // that finishes inside the deadline would legitimately report nothing,
+    // making this test flaky on fast runners.
+    const leaves = Array.from({ length: 2000 }, (_, index) => `leaf l${index} { type string; }`).join(" ");
     const dep = `module dep { yang-version 1.1; namespace "urn:dep"; prefix d; container c { ${leaves} } }`;
     const root = parseYang(`module owner { yang-version 1.1; namespace "urn:owner"; prefix o; import dep { prefix d; } container c { leaf id { type string; } } }`);
     const result = await resolveModuleSet([root], {
