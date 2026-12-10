@@ -5236,7 +5236,7 @@ var YangEngine = (() => {
 
   // src/yang/augments.ts
   function createAugmentApplier(deps) {
-    const { roots, modules, submodulesFor, canonicalModule, enabledFeatures, resolveQName: resolveQName2, featureRequirementsEnabled, makeNode, normalizeChoiceChildren, checkDuplicates, report, dataKinds } = deps;
+    const { roots, modules, submodulesFor, canonicalModule, enabledFeatures, resolveQName: resolveQName2, featureRequirementsEnabled, makeNode, normalizeChoiceChildren: normalizeChoiceChildren2, checkDuplicates, report, dataKinds } = deps;
     const qnamePath = (module, path) => {
       const parts = path.split("/").filter(Boolean);
       const resolved = parts.map((part) => resolveQName2(module, part, modules));
@@ -5314,7 +5314,7 @@ var YangEngine = (() => {
           }
           return false;
         });
-        const additions = normalizeChoiceChildren(augmentChildren.flatMap((child) => makeNode(child, item.module, target.path, target.config, [], augmentWhen, augmentFeatures, item.module, item.source)), target);
+        const additions = normalizeChoiceChildren2(augmentChildren.flatMap((child) => makeNode(child, item.module, target.path, target.config, [], augmentWhen, augmentFeatures, item.module, item.source)), target);
         if (target.kind === "container" || target.kind === "list") {
           for (const action of childrenOf(item.statement, "action")) pendingAugmentActions.push({
             module: item.module,
@@ -5343,6 +5343,287 @@ var YangEngine = (() => {
     }
     for (const item of pending) report("unresolved-augment", `Augment target '${item.statement.argument ?? ""}' was not found`, item.module, item.statement);
     return { qnamePath, operationAugments, pendingAugmentActions, pendingAugmentNotifications };
+  }
+
+  // src/yang/node-builder.ts
+  function normalizeChoiceChildren(children, parent) {
+    if (parent.kind !== "choice") return children;
+    return children.map((child) => {
+      if (child.kind === "case") return child;
+      const path = `${parent.path}/${child.name}`;
+      const rebase = (node, oldPrefix, newPrefix) => {
+        node.path = `${newPrefix}${node.path.slice(oldPrefix.length)}`;
+        for (const descendant of node.children) rebase(descendant, oldPrefix, newPrefix);
+      };
+      rebase(child, child.path, `${path}/${child.name}`);
+      return {
+        kind: "case",
+        name: child.name,
+        module: child.module,
+        namespace: child.namespace,
+        declaredIn: child.declaredIn,
+        path,
+        config: child.config,
+        keys: [],
+        typedefChain: [],
+        typedefChainModules: [],
+        must: [],
+        whenConstraints: [],
+        whenHolders: [],
+        ifFeatures: [],
+        featureRequirements: [],
+        properties: {},
+        deviations: [],
+        source: child.source,
+        children: [child]
+      };
+    });
+  }
+  function createNodeBuilder(deps) {
+    const {
+      modules,
+      submodules,
+      maxSchemaNodes,
+      enabledFeatures,
+      report,
+      resolveQName: resolveQName2,
+      familyIndexOf,
+      findSymbol,
+      featureRequirementsEnabled,
+      resolveType: resolveType2,
+      checkDuplicates,
+      metadataOf: metadataOf3,
+      dataChildren: dataChildren2,
+      dataKinds
+    } = deps;
+    let expandedNodes = 0;
+    let nodeBudgetExceeded = false;
+    const featureDisabledValuesOf = (declaring, typeStatement, resolvedType) => {
+      const documentOfName = (name2) => modules.find((module) => module.argument === name2) ?? submodules.find((submodule) => submodule.argument === name2) ?? declaring;
+      const layers = [
+        { statement: typeStatement, document: declaring },
+        ...resolvedType.chain.map((typedef, index) => ({
+          statement: childOf(typedef, "type"),
+          document: documentOfName(resolvedType.chainModules?.[index] ?? declaring.argument ?? "")
+        }))
+      ];
+      const kind = resolvedType.name === "enumeration" ? "enum" : "bit";
+      let baseIndex = -1;
+      for (let index = layers.length - 1; index >= 0; index--) {
+        if (layers[index].statement?.argument === resolvedType.name) {
+          baseIndex = index;
+          break;
+        }
+      }
+      if (baseIndex < 0) return [];
+      const disabled = [];
+      for (const value of childrenOf(layers[baseIndex].statement, kind)) {
+        const requirements = childrenOf(value, "if-feature").map((feature) => ({
+          module: layers[baseIndex].document.argument ?? "",
+          expression: feature.argument ?? "",
+          source: feature
+        }));
+        if (requirements.length && !featureRequirementsEnabled(requirements)) disabled.push(value.argument ?? "");
+      }
+      return disabled;
+    };
+    const makeNode = (statement, owner, parentPath, inheritedConfig, groupingStack = [], inheritedWhen = [], inheritedFeatures = [], instantiatingModule = owner, sourceModule = owner) => {
+      expandedNodes++;
+      if (maxSchemaNodes !== void 0 && (expandedNodes > maxSchemaNodes && !nodeBudgetExceeded)) {
+        nodeBudgetExceeded = true;
+        report("budget-exceeded", `Schema node budget ${maxSchemaNodes} exceeded while expanding '${statement.keyword}${statement.argument ? ` ${statement.argument}` : ""}'`, owner, statement);
+      }
+      if (nodeBudgetExceeded) return [];
+      if (statement.keyword === "uses") {
+        const rawName = statement.argument ?? "";
+        const entry = rawName.includes(":") ? (() => {
+          const resolved = resolveQName2(sourceModule, rawName, modules);
+          return resolved ? familyIndexOf(resolved.module).groupings.get(resolved.name) : void 0;
+        })() : findSymbol("grouping", groupingStack, sourceModule, rawName);
+        if (!entry) {
+          report("unresolved-grouping", `Grouping '${rawName}' was not found`, owner, statement);
+          return [];
+        }
+        const ownerYangVersion = childOf(owner, "yang-version")?.argument;
+        if (ownerYangVersion === void 0 || ownerYangVersion === "1") {
+          if (containsMountPoint(entry.statement)) {
+            report("invalid-schema-mount", `Grouping '${rawName}' contains a mount-point, which is not allowed in a YANG version 1 module`, owner, statement);
+            return [];
+          }
+        }
+        if (groupingStack.some((level) => level.statement === entry.statement)) {
+          report("uses-cycle", `Grouping uses cycle: ${[...groupingStack.map((level) => level.statement.argument ?? ""), rawName].join(" -> ")}`, owner, statement);
+          return [];
+        }
+        const childScope = [...entry.scope, { statement: entry.statement, document: entry.document }];
+        const features = [...inheritedFeatures, ...childrenOf(statement, "if-feature").map((item) => ({ module: owner.argument, expression: item.argument ?? "", source: item }))];
+        if (enabledFeatures && !featureRequirementsEnabled(features)) return [];
+        const when = [...inheritedWhen, ...childrenOf(statement, "when").map((item) => ({ statement: item, holder: parentPath }))];
+        const expanded = dataChildren2(entry.statement).flatMap((child) => makeNode(child, entry.document, parentPath, inheritedConfig, childScope, when, features, instantiatingModule, entry.document));
+        const refineAllowed = {
+          // RFC 7950 §7.13.2: a refine may change a leaf's mandatory statement.
+          leaf: /* @__PURE__ */ new Set(["default", "description", "reference", "config", "mandatory", "must", "if-feature"]),
+          "leaf-list": /* @__PURE__ */ new Set(["default", "description", "reference", "config", "min-elements", "max-elements", "must", "if-feature"]),
+          list: /* @__PURE__ */ new Set(["description", "reference", "config", "min-elements", "max-elements", "must", "if-feature"]),
+          container: /* @__PURE__ */ new Set(["description", "reference", "config", "presence", "must", "if-feature"]),
+          choice: /* @__PURE__ */ new Set(["default", "description", "reference", "config", "mandatory", "if-feature"]),
+          case: /* @__PURE__ */ new Set(["description", "reference", "if-feature"]),
+          anydata: /* @__PURE__ */ new Set(["description", "reference", "config", "mandatory", "must", "if-feature"]),
+          anyxml: /* @__PURE__ */ new Set(["description", "reference", "config", "mandatory", "must", "if-feature"])
+        };
+        const findRelative = (nodes, names) => {
+          let siblings = nodes;
+          let found;
+          for (const name3 of names) {
+            const resolved = resolveQName2(sourceModule, name3, modules);
+            const local = resolved ? resolved.name : name3;
+            found = siblings.find((node2) => node2.name === local && (!resolved || resolved.module.argument === owner.argument || resolved.module.argument === entry.document.argument || node2.namespace === childOf(resolved.module, "namespace")?.argument));
+            if (!found) return void 0;
+            siblings = found.children;
+          }
+          return found;
+        };
+        for (const refine of childrenOf(statement, "refine")) {
+          const target = findRelative(expanded, (refine.argument ?? "").split("/").filter(Boolean));
+          if (!target) {
+            report("unresolved-refine", `Refine target '${refine.argument ?? ""}' was not found in grouping '${entry.statement.argument ?? ""}'`, owner, refine);
+            continue;
+          }
+          const allowed = refineAllowed[target.kind];
+          for (const property of refine.children) {
+            if (!allowed?.has(property.keyword)) {
+              report("invalid-refine", `Property '${property.keyword}' cannot refine a '${target.kind}' node`, owner, property);
+              continue;
+            }
+            if (property.keyword === "must" || property.keyword === "if-feature") {
+              target.properties[property.keyword] = [...target.properties[property.keyword] ?? [], property];
+            } else {
+              target.properties[property.keyword] = [property];
+            }
+          }
+          if (target.kind === "leaf-list" && refine.children.some((property) => property.keyword === "default")) {
+            target.properties.default = refine.children.filter((property) => property.keyword === "default");
+          }
+          target.must = target.properties.must ?? [];
+          const refinedFeatures = (target.properties["if-feature"] ?? []).map((feature) => ({ module: owner.argument, expression: feature.argument ?? "", source: feature }));
+          target.featureRequirements = [...target.featureRequirements, ...refinedFeatures.map(({ module, expression }) => ({ module, expression }))];
+          target.ifFeatures = [...target.ifFeatures, ...refinedFeatures.map((feature) => feature.expression)];
+        }
+        for (const augment of childrenOf(statement, "augment")) {
+          const target = findRelative(expanded, (augment.argument ?? "").split("/").filter(Boolean));
+          if (!target) {
+            report("unresolved-augment", `Augment target '${augment.argument ?? ""}' was not found in grouping '${entry.statement.argument ?? ""}'`, owner, augment);
+            continue;
+          }
+          if (!["container", "list", "choice", "case"].includes(target.kind)) {
+            report("invalid-augment-target", `Node '${target.path}' of kind '${target.kind}' cannot be augmented`, owner, augment);
+            continue;
+          }
+          const augmentWhen = [...when, ...childrenOf(augment, "when").map((item) => ({ statement: item, holder: target.path }))];
+          const augmentFeatures = [...features, ...childrenOf(augment, "if-feature").map((feature) => ({ module: owner.argument, expression: feature.argument ?? "", source: feature }))];
+          if (enabledFeatures && !featureRequirementsEnabled(augmentFeatures)) continue;
+          const additions = normalizeChoiceChildren(
+            augment.children.filter((child) => dataKinds.has(child.keyword) || child.keyword === "uses" || child.keyword === "action" || child.keyword === "notification").flatMap((child) => makeNode(child, instantiatingModule, target.path, target.config, childScope, augmentWhen, augmentFeatures, instantiatingModule, sourceModule)),
+            target
+          );
+          for (const addition of additions) {
+            if (target.children.some((child) => child.module === addition.module && child.name === addition.name)) {
+              report("augment-conflict", `Augment adds duplicate node '${addition.name}' at '${target.path}'`, owner, addition.source);
+            } else target.children.push(addition);
+          }
+          checkDuplicates(target.children, owner);
+        }
+        const keepEnabledFeatures = (nodes) => nodes.flatMap((node2) => {
+          const requirements = node2.featureRequirements.map((requirement) => ({ ...requirement, source: node2.source }));
+          if (enabledFeatures && !featureRequirementsEnabled(requirements)) return [];
+          node2.children = keepEnabledFeatures(node2.children);
+          return [node2];
+        });
+        return keepEnabledFeatures(expanded);
+      }
+      if (!dataKinds.has(statement.keyword)) return [];
+      const kind = statement.keyword;
+      const name2 = statement.argument ?? "";
+      const nodeFeatureRequirements = [...inheritedFeatures, ...childrenOf(statement, "if-feature").map((item) => ({ module: owner.argument, expression: item.argument ?? "", source: item }))];
+      if (enabledFeatures && !featureRequirementsEnabled(nodeFeatureRequirements)) return [];
+      const path = `${parentPath}/${name2}`;
+      const configStatement = childOf(statement, "config")?.argument;
+      const config = configStatement === "false" ? false : configStatement === "true" ? true : inheritedConfig;
+      const keys = (childOf(statement, "key")?.argument ?? "").split(/\s+/).filter(Boolean);
+      const nodeWhen = [...inheritedWhen, ...childrenOf(statement, "when").map((item) => ({ statement: item, holder: path }))];
+      const nodeFeatures = nodeFeatureRequirements.map((requirement) => requirement.expression);
+      const typeStatement = childOf(statement, "type");
+      const resolvedType = typeStatement ? resolveType2(sourceModule, typeStatement, [], groupingStack) : void 0;
+      if (typeStatement && !resolvedType?.name) report("unresolved-type", `Type '${typeStatement.argument ?? ""}' could not be resolved`, owner, typeStatement);
+      const metadata = metadataOf3(statement);
+      const node = {
+        kind,
+        name: name2,
+        module: instantiatingModule.argument,
+        namespace: childOf(instantiatingModule, "namespace")?.argument ?? "",
+        declaredIn: sourceModule.argument ?? "",
+        path,
+        config,
+        keys,
+        ...typeStatement ? { type: typeStatement } : {},
+        ...resolvedType?.name ? { resolvedType: resolvedType.name } : {},
+        typedefChain: resolvedType?.chain ?? [],
+        typedefChainModules: resolvedType?.chainModules ?? [],
+        must: childrenOf(statement, "must"),
+        whenConstraints: nodeWhen.map((origin) => origin.statement),
+        whenHolders: nodeWhen.map((origin) => origin.holder),
+        ifFeatures: nodeFeatures,
+        featureRequirements: nodeFeatureRequirements.map(({ module, expression }) => ({ module, expression })),
+        properties: statement.children.reduce((properties, child) => {
+          var _a;
+          if (dataKinds.has(child.keyword) || child.keyword === "uses") return properties;
+          (properties[_a = child.keyword] ?? (properties[_a] = [])).push(child);
+          return properties;
+        }, {}),
+        ...metadata ? { metadata } : {},
+        ...childOf(statement, "mount-point") ? { mountPoint: childOf(statement, "mount-point") } : {},
+        deviations: [],
+        source: statement,
+        children: []
+      };
+      if (resolvedType && (resolvedType.name === "enumeration" || resolvedType.name === "bits")) {
+        const gated = featureDisabledValuesOf(sourceModule, typeStatement, resolvedType);
+        if (gated.length) node.featureDisabledValues = gated;
+      }
+      const kindScopesSymbols = ["container", "list", "grouping", "rpc", "action", "notification", "input", "output"].includes(kind);
+      const childGroupingStack = kindScopesSymbols ? [...groupingStack, { statement, document: sourceModule }] : groupingStack;
+      node.children = normalizeChoiceChildren(
+        dataChildren2(statement).flatMap((child) => makeNode(child, owner, path, config, childGroupingStack, nodeWhen, nodeFeatureRequirements, instantiatingModule, sourceModule)),
+        node
+      );
+      if (kind === "list") {
+        for (const key of keys) {
+          const resolvedKey = resolveQName2(instantiatingModule, key, modules);
+          const keyLeaf = resolvedKey && node.children.find(
+            (child) => child.kind === "leaf" && child.name === resolvedKey.name && child.module === resolvedKey.module.argument
+          );
+          if (!keyLeaf) {
+            report("invalid-key", `List key '${key}' is not a direct leaf of '${path}'`, owner, statement);
+          } else if (keyLeaf.config !== node.config) {
+            report("invalid-key", `List key '${key}' must have the same config value as its list`, owner, keyLeaf.source);
+          }
+        }
+      }
+      if (node.kind === "choice") {
+        const memberSeen = /* @__PURE__ */ new Map();
+        for (const caseNode of node.children) {
+          for (const member of caseNode.kind === "case" ? caseNode.children : [caseNode]) {
+            const memberKey2 = `${member.module}:${member.name}`;
+            if (memberSeen.has(memberKey2)) {
+              report("duplicate-node", `Node '${member.name}' is declared in more than one case of choice '${node.name}'`, owner, member.source);
+            } else memberSeen.set(memberKey2, member.source);
+          }
+        }
+      }
+      checkDuplicates(node.children, owner);
+      return [node];
+    };
+    return { makeNode };
   }
 
   // src/yang/deviations.ts
@@ -5581,8 +5862,6 @@ var YangEngine = (() => {
     const modules = newestPerName(moduleSet.modules);
     const submodules = newestPerName(moduleSet.submodules);
     const roots = [];
-    let expandedNodes = 0;
-    let nodeBudgetExceeded = false;
     const report = (code, message, module, source) => diagnostics.push({ code, message, module: module.argument, source });
     const resolveBuiltinQuietly = (owner, type, seen = /* @__PURE__ */ new Set(), scope = []) => {
       const name2 = type.argument ?? "";
@@ -5652,265 +5931,22 @@ var YangEngine = (() => {
       };
     };
     for (const module of modules) for (const source of [module, ...submodulesFor(module)]) validateStatementShape(source, { report, resolveBuiltinQuietly: (owner, type) => resolveBuiltinQuietly(owner, type) });
-    const featureDisabledValuesOf = (declaring, typeStatement, resolvedType) => {
-      const documentOfName = (name2) => modules.find((module) => module.argument === name2) ?? submodules.find((submodule) => submodule.argument === name2) ?? declaring;
-      const layers = [
-        { statement: typeStatement, document: declaring },
-        ...resolvedType.chain.map((typedef, index) => ({
-          statement: childOf(typedef, "type"),
-          document: documentOfName(resolvedType.chainModules?.[index] ?? declaring.argument ?? "")
-        }))
-      ];
-      const kind = resolvedType.name === "enumeration" ? "enum" : "bit";
-      let baseIndex = -1;
-      for (let index = layers.length - 1; index >= 0; index--) {
-        if (layers[index].statement?.argument === resolvedType.name) {
-          baseIndex = index;
-          break;
-        }
-      }
-      if (baseIndex < 0) return [];
-      const disabled = [];
-      for (const value of childrenOf(layers[baseIndex].statement, kind)) {
-        const requirements = childrenOf(value, "if-feature").map((feature) => ({
-          module: layers[baseIndex].document.argument ?? "",
-          expression: feature.argument ?? "",
-          source: feature
-        }));
-        if (requirements.length && !featureRequirementsEnabled(requirements)) disabled.push(value.argument ?? "");
-      }
-      return disabled;
-    };
-    const makeNode = (statement, owner, parentPath, inheritedConfig, groupingStack = [], inheritedWhen = [], inheritedFeatures = [], instantiatingModule = owner, sourceModule = owner) => {
-      expandedNodes++;
-      const maxSchemaNodes = options.budget?.maxSchemaNodes;
-      if (maxSchemaNodes !== void 0 && (expandedNodes > maxSchemaNodes && !nodeBudgetExceeded)) {
-        nodeBudgetExceeded = true;
-        report("budget-exceeded", `Schema node budget ${maxSchemaNodes} exceeded while expanding '${statement.keyword}${statement.argument ? ` ${statement.argument}` : ""}'`, owner, statement);
-      }
-      if (nodeBudgetExceeded) return [];
-      if (statement.keyword === "uses") {
-        const rawName = statement.argument ?? "";
-        const entry = rawName.includes(":") ? (() => {
-          const resolved = resolveQName(sourceModule, rawName, modules);
-          return resolved ? familyIndexOf(resolved.module).groupings.get(resolved.name) : void 0;
-        })() : findSymbol("grouping", groupingStack, sourceModule, rawName);
-        if (!entry) {
-          report("unresolved-grouping", `Grouping '${rawName}' was not found`, owner, statement);
-          return [];
-        }
-        const ownerYangVersion = childOf(owner, "yang-version")?.argument;
-        if (ownerYangVersion === void 0 || ownerYangVersion === "1") {
-          if (containsMountPoint(entry.statement)) {
-            report("invalid-schema-mount", `Grouping '${rawName}' contains a mount-point, which is not allowed in a YANG version 1 module`, owner, statement);
-            return [];
-          }
-        }
-        if (groupingStack.some((level) => level.statement === entry.statement)) {
-          report("uses-cycle", `Grouping uses cycle: ${[...groupingStack.map((level) => level.statement.argument ?? ""), rawName].join(" -> ")}`, owner, statement);
-          return [];
-        }
-        const childScope = [...entry.scope, { statement: entry.statement, document: entry.document }];
-        const features = [...inheritedFeatures, ...childrenOf(statement, "if-feature").map((item) => ({ module: owner.argument, expression: item.argument ?? "", source: item }))];
-        if (options.enabledFeatures && !featureRequirementsEnabled(features)) return [];
-        const when = [...inheritedWhen, ...childrenOf(statement, "when").map((item) => ({ statement: item, holder: parentPath }))];
-        const expanded = dataChildren(entry.statement).flatMap((child) => makeNode(child, entry.document, parentPath, inheritedConfig, childScope, when, features, instantiatingModule, entry.document));
-        const refineAllowed = {
-          // RFC 7950 §7.13.2: a refine may change a leaf's mandatory statement.
-          leaf: /* @__PURE__ */ new Set(["default", "description", "reference", "config", "mandatory", "must", "if-feature"]),
-          "leaf-list": /* @__PURE__ */ new Set(["default", "description", "reference", "config", "min-elements", "max-elements", "must", "if-feature"]),
-          list: /* @__PURE__ */ new Set(["description", "reference", "config", "min-elements", "max-elements", "must", "if-feature"]),
-          container: /* @__PURE__ */ new Set(["description", "reference", "config", "presence", "must", "if-feature"]),
-          choice: /* @__PURE__ */ new Set(["default", "description", "reference", "config", "mandatory", "if-feature"]),
-          case: /* @__PURE__ */ new Set(["description", "reference", "if-feature"]),
-          anydata: /* @__PURE__ */ new Set(["description", "reference", "config", "mandatory", "must", "if-feature"]),
-          anyxml: /* @__PURE__ */ new Set(["description", "reference", "config", "mandatory", "must", "if-feature"])
-        };
-        const findRelative = (nodes, names) => {
-          let siblings = nodes;
-          let found;
-          for (const name3 of names) {
-            const resolved = resolveQName(sourceModule, name3, modules);
-            const local = resolved ? resolved.name : name3;
-            found = siblings.find((node2) => node2.name === local && (!resolved || resolved.module.argument === owner.argument || resolved.module.argument === entry.document.argument || node2.namespace === childOf(resolved.module, "namespace")?.argument));
-            if (!found) return void 0;
-            siblings = found.children;
-          }
-          return found;
-        };
-        for (const refine of childrenOf(statement, "refine")) {
-          const target = findRelative(expanded, (refine.argument ?? "").split("/").filter(Boolean));
-          if (!target) {
-            report("unresolved-refine", `Refine target '${refine.argument ?? ""}' was not found in grouping '${entry.statement.argument ?? ""}'`, owner, refine);
-            continue;
-          }
-          const allowed = refineAllowed[target.kind];
-          for (const property of refine.children) {
-            if (!allowed?.has(property.keyword)) {
-              report("invalid-refine", `Property '${property.keyword}' cannot refine a '${target.kind}' node`, owner, property);
-              continue;
-            }
-            if (property.keyword === "must" || property.keyword === "if-feature") {
-              target.properties[property.keyword] = [...target.properties[property.keyword] ?? [], property];
-            } else {
-              target.properties[property.keyword] = [property];
-            }
-          }
-          if (target.kind === "leaf-list" && refine.children.some((property) => property.keyword === "default")) {
-            target.properties.default = refine.children.filter((property) => property.keyword === "default");
-          }
-          target.must = target.properties.must ?? [];
-          const refinedFeatures = (target.properties["if-feature"] ?? []).map((feature) => ({ module: owner.argument, expression: feature.argument ?? "", source: feature }));
-          target.featureRequirements = [...target.featureRequirements, ...refinedFeatures.map(({ module, expression }) => ({ module, expression }))];
-          target.ifFeatures = [...target.ifFeatures, ...refinedFeatures.map((feature) => feature.expression)];
-        }
-        for (const augment of childrenOf(statement, "augment")) {
-          const target = findRelative(expanded, (augment.argument ?? "").split("/").filter(Boolean));
-          if (!target) {
-            report("unresolved-augment", `Augment target '${augment.argument ?? ""}' was not found in grouping '${entry.statement.argument ?? ""}'`, owner, augment);
-            continue;
-          }
-          if (!["container", "list", "choice", "case"].includes(target.kind)) {
-            report("invalid-augment-target", `Node '${target.path}' of kind '${target.kind}' cannot be augmented`, owner, augment);
-            continue;
-          }
-          const augmentWhen = [...when, ...childrenOf(augment, "when").map((item) => ({ statement: item, holder: target.path }))];
-          const augmentFeatures = [...features, ...childrenOf(augment, "if-feature").map((feature) => ({ module: owner.argument, expression: feature.argument ?? "", source: feature }))];
-          if (options.enabledFeatures && !featureRequirementsEnabled(augmentFeatures)) continue;
-          const additions = normalizeChoiceChildren(
-            augment.children.filter((child) => DATA_KINDS.has(child.keyword) || child.keyword === "uses" || child.keyword === "action" || child.keyword === "notification").flatMap((child) => makeNode(child, instantiatingModule, target.path, target.config, childScope, augmentWhen, augmentFeatures, instantiatingModule, sourceModule)),
-            target
-          );
-          for (const addition of additions) {
-            if (target.children.some((child) => child.module === addition.module && child.name === addition.name)) {
-              report("augment-conflict", `Augment adds duplicate node '${addition.name}' at '${target.path}'`, owner, addition.source);
-            } else target.children.push(addition);
-          }
-          checkDuplicates(target.children, owner);
-        }
-        const keepEnabledFeatures = (nodes) => nodes.flatMap((node2) => {
-          const requirements = node2.featureRequirements.map((requirement) => ({ ...requirement, source: node2.source }));
-          if (options.enabledFeatures && !featureRequirementsEnabled(requirements)) return [];
-          node2.children = keepEnabledFeatures(node2.children);
-          return [node2];
-        });
-        return keepEnabledFeatures(expanded);
-      }
-      if (!DATA_KINDS.has(statement.keyword)) return [];
-      const kind = statement.keyword;
-      const name2 = statement.argument ?? "";
-      const nodeFeatureRequirements = [...inheritedFeatures, ...childrenOf(statement, "if-feature").map((item) => ({ module: owner.argument, expression: item.argument ?? "", source: item }))];
-      if (options.enabledFeatures && !featureRequirementsEnabled(nodeFeatureRequirements)) return [];
-      const path = `${parentPath}/${name2}`;
-      const configStatement = childOf(statement, "config")?.argument;
-      const config = configStatement === "false" ? false : configStatement === "true" ? true : inheritedConfig;
-      const keys = (childOf(statement, "key")?.argument ?? "").split(/\s+/).filter(Boolean);
-      const nodeWhen = [...inheritedWhen, ...childrenOf(statement, "when").map((item) => ({ statement: item, holder: path }))];
-      const nodeFeatures = nodeFeatureRequirements.map((requirement) => requirement.expression);
-      const typeStatement = childOf(statement, "type");
-      const resolvedType = typeStatement ? resolveType2(sourceModule, typeStatement, [], groupingStack) : void 0;
-      if (typeStatement && !resolvedType?.name) report("unresolved-type", `Type '${typeStatement.argument ?? ""}' could not be resolved`, owner, typeStatement);
-      const metadata = metadataOf(statement);
-      const node = {
-        kind,
-        name: name2,
-        module: instantiatingModule.argument,
-        namespace: childOf(instantiatingModule, "namespace")?.argument ?? "",
-        declaredIn: sourceModule.argument ?? "",
-        path,
-        config,
-        keys,
-        ...typeStatement ? { type: typeStatement } : {},
-        ...resolvedType?.name ? { resolvedType: resolvedType.name } : {},
-        typedefChain: resolvedType?.chain ?? [],
-        typedefChainModules: resolvedType?.chainModules ?? [],
-        must: childrenOf(statement, "must"),
-        whenConstraints: nodeWhen.map((origin) => origin.statement),
-        whenHolders: nodeWhen.map((origin) => origin.holder),
-        ifFeatures: nodeFeatures,
-        featureRequirements: nodeFeatureRequirements.map(({ module, expression }) => ({ module, expression })),
-        properties: statement.children.reduce((properties, child) => {
-          var _a;
-          if (DATA_KINDS.has(child.keyword) || child.keyword === "uses") return properties;
-          (properties[_a = child.keyword] ?? (properties[_a] = [])).push(child);
-          return properties;
-        }, {}),
-        ...metadata ? { metadata } : {},
-        ...childOf(statement, "mount-point") ? { mountPoint: childOf(statement, "mount-point") } : {},
-        deviations: [],
-        source: statement,
-        children: []
-      };
-      if (resolvedType && (resolvedType.name === "enumeration" || resolvedType.name === "bits")) {
-        const gated = featureDisabledValuesOf(sourceModule, typeStatement, resolvedType);
-        if (gated.length) node.featureDisabledValues = gated;
-      }
-      const kindScopesSymbols = ["container", "list", "grouping", "rpc", "action", "notification", "input", "output"].includes(kind);
-      const childGroupingStack = kindScopesSymbols ? [...groupingStack, { statement, document: sourceModule }] : groupingStack;
-      node.children = normalizeChoiceChildren(
-        dataChildren(statement).flatMap((child) => makeNode(child, owner, path, config, childGroupingStack, nodeWhen, nodeFeatureRequirements, instantiatingModule, sourceModule)),
-        node
-      );
-      if (kind === "list") {
-        for (const key of keys) {
-          const resolvedKey = resolveQName(instantiatingModule, key, modules);
-          const keyLeaf = resolvedKey && node.children.find(
-            (child) => child.kind === "leaf" && child.name === resolvedKey.name && child.module === resolvedKey.module.argument
-          );
-          if (!keyLeaf) {
-            report("invalid-key", `List key '${key}' is not a direct leaf of '${path}'`, owner, statement);
-          } else if (keyLeaf.config !== node.config) {
-            report("invalid-key", `List key '${key}' must have the same config value as its list`, owner, keyLeaf.source);
-          }
-        }
-      }
-      if (node.kind === "choice") {
-        const memberSeen = /* @__PURE__ */ new Map();
-        for (const caseNode of node.children) {
-          for (const member of caseNode.kind === "case" ? caseNode.children : [caseNode]) {
-            const memberKey2 = `${member.module}:${member.name}`;
-            if (memberSeen.has(memberKey2)) {
-              report("duplicate-node", `Node '${member.name}' is declared in more than one case of choice '${node.name}'`, owner, member.source);
-            } else memberSeen.set(memberKey2, member.source);
-          }
-        }
-      }
-      checkDuplicates(node.children, owner);
-      return [node];
-    };
-    const normalizeChoiceChildren = (children, parent) => {
-      if (parent.kind !== "choice") return children;
-      return children.map((child) => {
-        if (child.kind === "case") return child;
-        const path = `${parent.path}/${child.name}`;
-        const rebase = (node, oldPrefix, newPrefix) => {
-          node.path = `${newPrefix}${node.path.slice(oldPrefix.length)}`;
-          for (const descendant of node.children) rebase(descendant, oldPrefix, newPrefix);
-        };
-        rebase(child, child.path, `${path}/${child.name}`);
-        return {
-          kind: "case",
-          name: child.name,
-          module: child.module,
-          namespace: child.namespace,
-          declaredIn: child.declaredIn,
-          path,
-          config: child.config,
-          keys: [],
-          typedefChain: [],
-          typedefChainModules: [],
-          must: [],
-          whenConstraints: [],
-          whenHolders: [],
-          ifFeatures: [],
-          featureRequirements: [],
-          properties: {},
-          deviations: [],
-          source: child.source,
-          children: [child]
-        };
-      });
-    };
+    const { makeNode } = createNodeBuilder({
+      modules,
+      submodules,
+      maxSchemaNodes: options.budget?.maxSchemaNodes,
+      enabledFeatures: options.enabledFeatures,
+      report,
+      resolveQName,
+      familyIndexOf,
+      findSymbol,
+      featureRequirementsEnabled,
+      resolveType: resolveType2,
+      checkDuplicates,
+      metadataOf,
+      dataChildren,
+      dataKinds: DATA_KINDS
+    });
     for (const module of modules) {
       const ownerStatements = [module, ...submodulesFor(module)];
       for (const owner of ownerStatements) {
