@@ -8,6 +8,7 @@ import { createAugmentApplier } from "./augments.js";
 import { createNodeBuilder, normalizeChoiceChildren } from "./node-builder.js";
 import { applyDeviations } from "./deviations.js";
 import { createFamilyIndex, type ScopeLevel } from "./family-index.js";
+import { createIdentityCompiler } from "./identities.js";
 
 /** The document (module or submodule) named `documentName`, or `undefined`. */
 export function documentOf(schema: CompiledYangSchema, documentName: string): YangModule | undefined {
@@ -203,7 +204,6 @@ function dataChildren(node: YangStatement): YangStatement[] {
 }
 
 /** Compile data trees and apply schema-node augments; type and expression statements remain source-linked for later passes. */
-// eslint-disable-next-line complexity -- ROADMAP refactor candidate (95); ceiling tightens as it splits
 export function compileYangModules(moduleSet: YangModuleSet, options: YangCompilerOptions = {}): CompiledYangSchema {
   const diagnostics: CompilerDiagnostic[] = [];
   // RFC 8528 §3.3: mount-point index keyed by `module:label`. The module where
@@ -422,50 +422,12 @@ export function compileYangModules(moduleSet: YangModuleSet, options: YangCompil
   }
   applyDeviations({ modules, roots, operations, submodulesFor, qnamePath, resolveType, report });
 
-  const identities: CompiledIdentity[] = [];
-  for (const module of modules) {
-    for (const source of [module, ...submodulesFor(module)]) {
-      for (const statement of childrenOf(source, "identity")) {
-        const requirements = childrenOf(statement, "if-feature").map(feature => ({ module: module.argument, expression: feature.argument ?? "", source: feature }));
-        if (options.enabledFeatures && !featureRequirementsEnabled(requirements)) continue;
-        const bases: string[] = [];
-        for (const base of childrenOf(statement, "base")) {
-      const resolved = resolveQName(source, base.argument ?? "", modules);
-          if (!resolved) {
-            report("unresolved-identity", `Identity base '${base.argument ?? ""}' could not be resolved`, module, base);
-            continue;
-          }
-          bases.push(`${canonicalModule(resolved.module).argument}:${resolved.name}`);
-        }
-        identities.push({ name: statement.argument ?? "", module: module.argument, namespace: childOf(module, "namespace")?.argument ?? "", bases, source: statement });
-      }
-    }
-  }
-  const identityById = new Map(identities.map(identity => [`${identity.module}:${identity.name}`, identity]));
-  for (const identity of identities) for (const base of identity.bases) {
-    if (!identityById.has(base)) {
-      const owner = modules.find(module => module.argument === identity.module)!;
-      report("unresolved-identity", `Identity base '${base}' is not defined in the module set`, owner, identity.source);
-    }
-  }
-  const visiting = new Set<string>();
-  const visited = new Set<string>();
-  const checkIdentityCycle = (identity: CompiledIdentity, chain: readonly string[] = []) => {
-    const id = `${identity.module}:${identity.name}`;
-    if (visiting.has(id)) {
-      report("identity-cycle", `Identity inheritance cycle: ${[...chain, id].join(" -> ")}`, modules.find(module => module.argument === identity.module)!, identity.source);
-      return;
-    }
-    if (visited.has(id)) return;
-    visiting.add(id);
-    for (const baseId of identity.bases) {
-      const base = identityById.get(baseId);
-      if (base) checkIdentityCycle(base, [...chain, id]);
-    }
-    visiting.delete(id);
-    visited.add(id);
-  };
-  for (const identity of identities) checkIdentityCycle(identity);
+  const identities = createIdentityCompiler({
+    modules, submodulesFor,
+    enabledFeatures: options.enabledFeatures,
+    featureRequirementsEnabled,
+    resolveQName, canonicalModule, report,
+  });
   walkMountPoints(roots);
   return { roots, operations, identities, diagnostics, modules, submodules, mountPoints };
 }

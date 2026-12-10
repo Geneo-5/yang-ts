@@ -5762,6 +5762,56 @@ var YangEngine = (() => {
     return { familyIndexOf, findSymbol };
   }
 
+  // src/yang/identities.ts
+  function createIdentityCompiler(deps) {
+    const { modules, submodulesFor, enabledFeatures, featureRequirementsEnabled, resolveQName: resolveQName2, canonicalModule, report } = deps;
+    const identities = [];
+    for (const module of modules) {
+      for (const source of [module, ...submodulesFor(module)]) {
+        for (const statement of childrenOf(source, "identity")) {
+          const requirements = childrenOf(statement, "if-feature").map((feature) => ({ module: module.argument, expression: feature.argument ?? "", source: feature }));
+          if (enabledFeatures && !featureRequirementsEnabled(requirements)) continue;
+          const bases = [];
+          for (const base of childrenOf(statement, "base")) {
+            const resolved = resolveQName2(source, base.argument ?? "", modules);
+            if (!resolved) {
+              report("unresolved-identity", `Identity base '${base.argument ?? ""}' could not be resolved`, module, base);
+              continue;
+            }
+            bases.push(`${canonicalModule(resolved.module).argument}:${resolved.name}`);
+          }
+          identities.push({ name: statement.argument ?? "", module: module.argument, namespace: childOf(module, "namespace")?.argument ?? "", bases, source: statement });
+        }
+      }
+    }
+    const identityById = new Map(identities.map((identity) => [`${identity.module}:${identity.name}`, identity]));
+    for (const identity of identities) for (const base of identity.bases) {
+      if (!identityById.has(base)) {
+        const owner = modules.find((module) => module.argument === identity.module);
+        report("unresolved-identity", `Identity base '${base}' is not defined in the module set`, owner, identity.source);
+      }
+    }
+    const visiting = /* @__PURE__ */ new Set();
+    const visited = /* @__PURE__ */ new Set();
+    const checkIdentityCycle = (identity, chain = []) => {
+      const id = `${identity.module}:${identity.name}`;
+      if (visiting.has(id)) {
+        report("identity-cycle", `Identity inheritance cycle: ${[...chain, id].join(" -> ")}`, modules.find((module) => module.argument === identity.module), identity.source);
+        return;
+      }
+      if (visited.has(id)) return;
+      visiting.add(id);
+      for (const baseId of identity.bases) {
+        const base = identityById.get(baseId);
+        if (base) checkIdentityCycle(base, [...chain, id]);
+      }
+      visiting.delete(id);
+      visited.add(id);
+    };
+    for (const identity of identities) checkIdentityCycle(identity);
+    return identities;
+  }
+
   // src/yang/compiler.ts
   function documentOf(schema, documentName) {
     return schema.modules.find((module) => module.argument === documentName) ?? schema.submodules.find((submodule) => submodule.argument === documentName);
@@ -6050,50 +6100,15 @@ var YangEngine = (() => {
       checkDuplicates(targetNodes, augment.module);
     }
     applyDeviations({ modules, roots, operations, submodulesFor, qnamePath, resolveType: resolveType2, report });
-    const identities = [];
-    for (const module of modules) {
-      for (const source of [module, ...submodulesFor(module)]) {
-        for (const statement of childrenOf(source, "identity")) {
-          const requirements = childrenOf(statement, "if-feature").map((feature) => ({ module: module.argument, expression: feature.argument ?? "", source: feature }));
-          if (options.enabledFeatures && !featureRequirementsEnabled(requirements)) continue;
-          const bases = [];
-          for (const base of childrenOf(statement, "base")) {
-            const resolved = resolveQName(source, base.argument ?? "", modules);
-            if (!resolved) {
-              report("unresolved-identity", `Identity base '${base.argument ?? ""}' could not be resolved`, module, base);
-              continue;
-            }
-            bases.push(`${canonicalModule(resolved.module).argument}:${resolved.name}`);
-          }
-          identities.push({ name: statement.argument ?? "", module: module.argument, namespace: childOf(module, "namespace")?.argument ?? "", bases, source: statement });
-        }
-      }
-    }
-    const identityById = new Map(identities.map((identity) => [`${identity.module}:${identity.name}`, identity]));
-    for (const identity of identities) for (const base of identity.bases) {
-      if (!identityById.has(base)) {
-        const owner = modules.find((module) => module.argument === identity.module);
-        report("unresolved-identity", `Identity base '${base}' is not defined in the module set`, owner, identity.source);
-      }
-    }
-    const visiting = /* @__PURE__ */ new Set();
-    const visited = /* @__PURE__ */ new Set();
-    const checkIdentityCycle = (identity, chain = []) => {
-      const id = `${identity.module}:${identity.name}`;
-      if (visiting.has(id)) {
-        report("identity-cycle", `Identity inheritance cycle: ${[...chain, id].join(" -> ")}`, modules.find((module) => module.argument === identity.module), identity.source);
-        return;
-      }
-      if (visited.has(id)) return;
-      visiting.add(id);
-      for (const baseId of identity.bases) {
-        const base = identityById.get(baseId);
-        if (base) checkIdentityCycle(base, [...chain, id]);
-      }
-      visiting.delete(id);
-      visited.add(id);
-    };
-    for (const identity of identities) checkIdentityCycle(identity);
+    const identities = createIdentityCompiler({
+      modules,
+      submodulesFor,
+      enabledFeatures: options.enabledFeatures,
+      featureRequirementsEnabled,
+      resolveQName,
+      canonicalModule,
+      report
+    });
     walkMountPoints(roots);
     return { roots, operations, identities, diagnostics, modules, submodules, mountPoints };
   }
