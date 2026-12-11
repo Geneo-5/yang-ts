@@ -8,10 +8,20 @@ import { YangProvider, useYangSchema } from "../src/react/provider.js";
 import type { CompiledYangSchema } from "../src/yang/compiler.js";
 import type { YangSchemaState } from "../src/react/provider.js";
 
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+(
+  globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
 
-const FAKE_SCHEMA = { roots: [], modules: [], diagnostics: [] } as unknown as CompiledYangSchema;
-const OTHER_SCHEMA = { roots: [{ name: "other" }], modules: [], diagnostics: [] } as unknown as CompiledYangSchema;
+const FAKE_SCHEMA = {
+  roots: [],
+  modules: [],
+  diagnostics: [],
+} as unknown as CompiledYangSchema;
+const OTHER_SCHEMA = {
+  roots: [{ name: "other" }],
+  modules: [],
+  diagnostics: [],
+} as unknown as CompiledYangSchema;
 
 interface Probe {
   states: YangSchemaState[];
@@ -28,22 +38,50 @@ function mount(element: ReactElement): Probe {
   const container = document.createElement("div");
   document.body.appendChild(container);
   const root: Root = createRoot(container);
-  act(() => { root.render(createElement(element.type as never, element.props as never, createElement(Probe))); });
+  act(() => {
+    root.render(
+      createElement(
+        element.type as never,
+        element.props as never,
+        createElement(Probe),
+      ),
+    );
+  });
   return {
     states,
     rerender(next: ReactElement) {
-      act(() => { root.render(createElement(next.type as never, next.props as never, createElement(Probe))); });
+      act(() => {
+        root.render(
+          createElement(
+            next.type as never,
+            next.props as never,
+            createElement(Probe),
+          ),
+        );
+      });
     },
-    unmount() { act(() => { root.unmount(); }); container.remove(); },
+    unmount() {
+      act(() => {
+        root.unmount();
+      });
+      container.remove();
+    },
   };
 }
 
-function provider(props: { schema?: CompiledYangSchema; compile?: () => Promise<CompiledYangSchema> }): ReactElement {
+function provider(props: {
+  schema?: CompiledYangSchema;
+  compile?: () => Promise<CompiledYangSchema>;
+}): ReactElement {
   return createElement(YangProvider, props, createElement("span"));
 }
 
 async function settle(ms = 40): Promise<void> {
-  await act(async () => { await new Promise(resolve => { setTimeout(resolve, ms); }); });
+  await act(async () => {
+    await new Promise((resolve) => {
+      setTimeout(resolve, ms);
+    });
+  });
 }
 
 describe("YangProvider (§208)", () => {
@@ -61,30 +99,47 @@ describe("YangProvider (§208)", () => {
   });
 
   it("compiles in an effect and rides the resolved schema", async () => {
-    const view = mount(provider({ compile: () => Promise.resolve(FAKE_SCHEMA) }));
+    const view = mount(
+      provider({ compile: () => Promise.resolve(FAKE_SCHEMA) }),
+    );
     expect(view.states[0]).toEqual({ status: "loading" });
     await settle();
-    expect(view.states[view.states.length - 1]).toEqual({ status: "ready", schema: FAKE_SCHEMA });
+    expect(view.states[view.states.length - 1]).toEqual({
+      status: "ready",
+      schema: FAKE_SCHEMA,
+    });
     view.unmount();
   });
 
   it("rides compile failures as error text, never an Error object", async () => {
-    const view = mount(provider({ compile: () => Promise.reject(new Error("boom")) }));
+    const view = mount(
+      provider({ compile: () => Promise.reject(new Error("boom")) }),
+    );
     await settle();
-    expect(view.states[view.states.length - 1]).toEqual({ status: "error", error: "boom" });
+    expect(view.states[view.states.length - 1]).toEqual({
+      status: "error",
+      error: "boom",
+    });
     view.unmount();
   });
 
   it("rides non-Error rejections as their string form", async () => {
-    const view = mount(provider({ compile: () => Promise.reject("plain failure") }));
+    const view = mount(
+      provider({ compile: () => Promise.reject("plain failure") }),
+    );
     await settle();
-    expect(view.states[view.states.length - 1]).toEqual({ status: "error", error: "plain failure" });
+    expect(view.states[view.states.length - 1]).toEqual({
+      status: "error",
+      error: "plain failure",
+    });
     view.unmount();
   });
 
   it("drops stale compile results when the factory changes", async () => {
     let resolveFirst: (schema: CompiledYangSchema) => void = () => {};
-    const first = new Promise<CompiledYangSchema>(resolve => { resolveFirst = resolve; });
+    const first = new Promise<CompiledYangSchema>((resolve) => {
+      resolveFirst = resolve;
+    });
     let factory = () => first;
     const container = document.createElement("div");
     document.body.appendChild(container);
@@ -95,15 +150,28 @@ describe("YangProvider (§208)", () => {
       return createElement("div");
     };
     const render = (): void => {
-      act(() => { root.render(createElement(YangProvider, { compile: factory }, createElement(Probe))); });
+      act(() => {
+        root.render(
+          createElement(
+            YangProvider,
+            { compile: factory },
+            createElement(Probe),
+          ),
+        );
+      });
     };
     render();
     factory = () => Promise.resolve(OTHER_SCHEMA);
     render(); // factory identity change → second compile starts, first is stale
     resolveFirst(FAKE_SCHEMA); // stale resolution must be dropped
     await settle();
-    expect(states[states.length - 1]).toEqual({ status: "ready", schema: OTHER_SCHEMA });
-    act(() => { root.unmount(); });
+    expect(states[states.length - 1]).toEqual({
+      status: "ready",
+      schema: OTHER_SCHEMA,
+    });
+    act(() => {
+      root.unmount();
+    });
     container.remove();
   });
 
@@ -124,16 +192,26 @@ describe("YangProvider (§208)", () => {
     const container = document.createElement("div");
     document.body.appendChild(container);
     const root = createRoot(container);
-    act(() => { root.render(createElement(Probe)); });
-    expect(states[states.length - 1]).toEqual({ status: "error", error: "useYangSchema requires a <YangProvider> ancestor" });
-    act(() => { root.unmount(); });
+    act(() => {
+      root.render(createElement(Probe));
+    });
+    expect(states[states.length - 1]).toEqual({
+      status: "error",
+      error: "useYangSchema requires a <YangProvider> ancestor",
+    });
+    act(() => {
+      root.unmount();
+    });
     container.remove();
   });
 
   it("re-exposes a changed schema prop from the effect", () => {
     const view = mount(provider({ schema: FAKE_SCHEMA }));
     view.rerender(provider({ schema: OTHER_SCHEMA }));
-    expect(view.states[view.states.length - 1]).toEqual({ status: "ready", schema: OTHER_SCHEMA });
+    expect(view.states[view.states.length - 1]).toEqual({
+      status: "ready",
+      schema: OTHER_SCHEMA,
+    });
     view.unmount();
   });
 
@@ -149,7 +227,15 @@ describe("YangProvider (§208)", () => {
     const cached = Promise.resolve(FAKE_SCHEMA);
     let factory = () => cached;
     const render = (): void => {
-      act(() => { root.render(createElement(YangProvider, { compile: factory }, createElement(Probe))); });
+      act(() => {
+        root.render(
+          createElement(
+            YangProvider,
+            { compile: factory },
+            createElement(Probe),
+          ),
+        );
+      });
     };
     render();
     await settle();
@@ -158,7 +244,9 @@ describe("YangProvider (§208)", () => {
     render();
     await settle();
     expect(states[states.length - 1]).toBe(before); // referentially stable
-    act(() => { root.unmount(); });
+    act(() => {
+      root.unmount();
+    });
     container.remove();
   });
 
@@ -167,9 +255,18 @@ describe("YangProvider (§208)", () => {
     const container = document.createElement("div");
     document.body.appendChild(container);
     const root = createRoot(container);
-    const compile = () => new Promise<CompiledYangSchema>((_resolve, reject) => { rejectCompile = reject; });
-    act(() => { root.render(createElement(YangProvider, { compile }, createElement("div"))); });
-    act(() => { root.unmount(); });
+    const compile = () =>
+      new Promise<CompiledYangSchema>((_resolve, reject) => {
+        rejectCompile = reject;
+      });
+    act(() => {
+      root.render(
+        createElement(YangProvider, { compile }, createElement("div")),
+      );
+    });
+    act(() => {
+      root.unmount();
+    });
     rejectCompile(new Error("late failure")); // must not setState or throw
     await settle();
     container.remove();
@@ -179,9 +276,13 @@ describe("YangProvider (§208)", () => {
     const container = document.createElement("div");
     document.body.appendChild(container);
     const root = createRoot(container);
-    act(() => { root.render(createElement(YangProvider, { schema: FAKE_SCHEMA })); });
+    act(() => {
+      root.render(createElement(YangProvider, { schema: FAKE_SCHEMA }));
+    });
     expect(container.innerHTML).toBe("");
-    act(() => { root.unmount(); });
+    act(() => {
+      root.unmount();
+    });
     container.remove();
   });
 });
