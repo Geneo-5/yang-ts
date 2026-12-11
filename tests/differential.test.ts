@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { compileYangXPath, qualifyYangXPathNodeTests } from "../src/internal.js";
+import {
+  compileYangXPath,
+  qualifyYangXPathNodeTests,
+} from "../src/internal.js";
 import { parseXml, serializeNode } from "./dom.js";
 
 const NAMESPACE = "urn:example:if";
@@ -20,7 +23,8 @@ function pick<T>(rng: () => number, items: readonly T[]): T {
   return items[Math.floor(rng() * items.length) % items.length]!;
 }
 
-const document = parseXml(`<interfaces xmlns="${NAMESPACE}" xmlns:old="urn:example:old">
+const document =
+  parseXml(`<interfaces xmlns="${NAMESPACE}" xmlns:old="urn:example:old">
   <interface><name>eth0</name><speed>100</speed><mtu>1500</mtu><enabled>true</enabled></interface>
   <interface><name>eth1</name><speed>10</speed><mtu>900</mtu><enabled>false</enabled></interface>
   <interface><name>wifi0</name><speed>10</speed><mtu>1500</mtu><enabled>true</enabled></interface>
@@ -46,11 +50,11 @@ const STEPS: Step[] = [
 
 /** Bracketed predicates only — each is valid directly after any step. */
 const PREDICATE_PAIRS: Array<(prefixed: boolean) => string> = [
-  prefixed => `[${prefixed ? "if:name" : "name"}='eth0']`,
-  prefixed => `[${prefixed ? "if:enabled" : "enabled"}='true']`,
+  (prefixed) => `[${prefixed ? "if:name" : "name"}='eth0']`,
+  (prefixed) => `[${prefixed ? "if:enabled" : "enabled"}='true']`,
   () => `[position() < 3]`,
-  prefixed => `[contains(${prefixed ? "if:name" : "name"}, 'and-or-div')]`,
-  prefixed => `[string(${prefixed ? "if:speed" : "speed"})='10']`,
+  (prefixed) => `[contains(${prefixed ? "if:name" : "name"}, 'and-or-div')]`,
+  (prefixed) => `[string(${prefixed ? "if:speed" : "speed"})='10']`,
 ];
 
 /** Abstract location path: rendered in both spellings, so '/' only joins steps. */
@@ -60,42 +64,72 @@ interface AbstractPath {
   predicate?: (prefixed: boolean) => string;
 }
 
-function generateAbstractPath(rng: () => number, remainingDepth: number): AbstractPath {
+function generateAbstractPath(
+  rng: () => number,
+  remainingDepth: number,
+): AbstractPath {
   const path: AbstractPath = { step: pick(rng, STEPS) };
-  if (rng() < 0.6 && remainingDepth > 0) path.child = generateAbstractPath(rng, remainingDepth - 1);
-  if (rng() < 0.55) path.predicate = pick(rng, PREDICATE_PAIRS);
+  if (rng() < 0.6 && remainingDepth > 0) {
+    path.child = generateAbstractPath(rng, remainingDepth - 1);
+  }
+  if (rng() < 0.55) {
+    path.predicate = pick(rng, PREDICATE_PAIRS);
+  }
   return path;
 }
 
-function renderPath(path: AbstractPath, prefixed: boolean, parts: string[] = []): string {
+function renderPath(
+  path: AbstractPath,
+  prefixed: boolean,
+  parts: string[] = [],
+): string {
   parts.push(prefixed ? path.step.prefixed : path.step.bare);
-  if (path.predicate) parts.push(path.predicate(prefixed));
-  if (path.child) parts.push("/");
-  if (path.child) return renderPath(path.child, prefixed, parts);
+  if (path.predicate) {
+    parts.push(path.predicate(prefixed));
+  }
+  if (path.child) {
+    parts.push("/");
+  }
+  if (path.child) {
+    return renderPath(path.child, prefixed, parts);
+  }
   return parts.join("");
 }
 
 /** Generate an XPath expression plus the equivalent explicitly prefixed spelling. */
-function generateExpressionPair(rng: () => number): { bare: string; prefixed: string } {
+function generateExpressionPair(rng: () => number): {
+  bare: string;
+  prefixed: string;
+} {
   // Same abstract path, same wrapper: the pair differs only in spelling.
   const abstract = generateAbstractPath(rng, 2);
   const wrapCase = Math.floor(rng() * 5);
-  return { bare: wrapAsExpression(wrapCase, renderPath(abstract, false)), prefixed: wrapAsExpression(wrapCase, renderPath(abstract, true)) };
+  return {
+    bare: wrapAsExpression(wrapCase, renderPath(abstract, false)),
+    prefixed: wrapAsExpression(wrapCase, renderPath(abstract, true)),
+  };
 }
 
 function wrapAsExpression(caseIndex: number, path: string): string {
   switch (caseIndex % 5) {
-    case 0: return `count(${path})`;
-    case 1: return `string(${path})`;
-    case 2: return `${path} = 'eth0'`;
-    case 3: return `not(${path})`;
-    default: return path;
+    case 0:
+      return `count(${path})`;
+    case 1:
+      return `string(${path})`;
+    case 2:
+      return `${path} = 'eth0'`;
+    case 3:
+      return `not(${path})`;
+    default:
+      return path;
   }
 }
 
 /** Node-set identity independent of document order conventions: serialize each node. */
 function stamp(node: Node): string {
-  if (node.nodeType === 2) return `@${node.nodeName}=${node.nodeValue}`;
+  if (node.nodeType === 2) {
+    return `@${node.nodeName}=${node.nodeValue}`;
+  }
   return serializeNode(node);
 }
 
@@ -107,25 +141,42 @@ interface Outcome {
   string?: string;
 }
 
-function outcomeOf(expression: string, importedNamespaces: Readonly<Record<string, string>> = {}): Outcome {
+function outcomeOf(
+  expression: string,
+  importedNamespaces: Readonly<Record<string, string>> = {},
+): Outcome {
   let compiled;
   try {
     compiled = compileYangXPath(expression, NAMESPACE, importedNamespaces);
   } catch (error) {
-    return { compileError: error instanceof Error ? error.message : String(error) };
+    return {
+      compileError: error instanceof Error ? error.message : String(error),
+    };
   }
   const outcome: Outcome = {};
   // Sampled expressions may legitimately be scalar-typed; select() then
   // throws a conversion message. Each accessor is compared individually so a
   // divergent spelling shows up in the exact accessor where it diverges.
-  try { outcome.select = compiled.select({ node: contextNode }).map(stamp); }
-  catch (error) { outcome.select = error instanceof Error ? error.message : String(error); }
-  try { outcome.boolean = compiled.evaluateBoolean({ node: contextNode }); }
-  catch (error) { outcome.boolean = error instanceof Error ? error.message : String(error); }
-  try { outcome.number = String(compiled.evaluateNumber({ node: contextNode })); }
-  catch (error) { outcome.number = error instanceof Error ? error.message : String(error); }
-  try { outcome.string = compiled.evaluateString({ node: contextNode }); }
-  catch (error) { outcome.string = error instanceof Error ? error.message : String(error); }
+  try {
+    outcome.select = compiled.select({ node: contextNode }).map(stamp);
+  } catch (error) {
+    outcome.select = error instanceof Error ? error.message : String(error);
+  }
+  try {
+    outcome.boolean = compiled.evaluateBoolean({ node: contextNode });
+  } catch (error) {
+    outcome.boolean = error instanceof Error ? error.message : String(error);
+  }
+  try {
+    outcome.number = String(compiled.evaluateNumber({ node: contextNode }));
+  } catch (error) {
+    outcome.number = error instanceof Error ? error.message : String(error);
+  }
+  try {
+    outcome.string = compiled.evaluateString({ node: contextNode });
+  } catch (error) {
+    outcome.string = error instanceof Error ? error.message : String(error);
+  }
   return outcome;
 }
 
@@ -174,8 +225,10 @@ describe("XPath rewrite differential fuzz corpus (qualifyYangXPathNodeTests)", (
     for (const [expression, forbidden] of cases) {
       const qualified = qualifyYangXPathNodeTests(expression, AUTO_PREFIX);
       expect(qualified).not.toContain(forbidden);
-      expect(compileYangXPath(expression, NAMESPACE, { if: NAMESPACE }).qualifiedSource)
-        .toBe(qualifyYangXPathNodeTests(expression, AUTO_PREFIX));
+      expect(
+        compileYangXPath(expression, NAMESPACE, { if: NAMESPACE })
+          .qualifiedSource,
+      ).toBe(qualifyYangXPathNodeTests(expression, AUTO_PREFIX));
     }
   });
 
@@ -186,7 +239,11 @@ describe("XPath rewrite differential fuzz corpus (qualifyYangXPathNodeTests)", (
     const compiled = compileYangXPath(expression, NAMESPACE);
     expect(compiled.qualifiedSource).not.toContain(`${AUTO_PREFIX}:name =`);
     expect(compiled.evaluateBoolean({ node: contextNode })).toBe(false);
-    const prefixed = compileYangXPath("if:name = 'oops __yang_ns:name'", NAMESPACE, { if: NAMESPACE });
+    const prefixed = compileYangXPath(
+      "if:name = 'oops __yang_ns:name'",
+      NAMESPACE,
+      { if: NAMESPACE },
+    );
     expect(prefixed.evaluateBoolean({ node: contextNode })).toBe(false);
     expect(serializeNode(document)).toContain("eth1");
   });
