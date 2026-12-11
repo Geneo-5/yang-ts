@@ -47,12 +47,23 @@ const servers = [];
 if (raw.trim()) {
   for (const pair of raw.split(",")) {
     const at = pair.indexOf("=");
-    if (at < 1) throw new Error(`INTEROP_BROWSER_SERVERS entry needs name=origin, got "${pair}"`);
-    servers.push({ name: pair.slice(0, at).trim(), target: pair.slice(at + 1).trim().replace(/\/$/, "") });
+    if (at < 1)
+      throw new Error(
+        `INTEROP_BROWSER_SERVERS entry needs name=origin, got "${pair}"`,
+      );
+    servers.push({
+      name: pair.slice(0, at).trim(),
+      target: pair
+        .slice(at + 1)
+        .trim()
+        .replace(/\/$/, ""),
+    });
   }
 }
 if (servers.length === 0) {
-  console.error('set INTEROP_BROWSER_SERVERS="name=http://page-facing-origin,..." (one entry per proxied server)');
+  console.error(
+    'set INTEROP_BROWSER_SERVERS="name=http://page-facing-origin,..." (one entry per proxied server)',
+  );
   process.exit(2);
 }
 
@@ -61,7 +72,8 @@ const NOT_PROXIED = ["jetconf", "clixon"];
 const named = new Set(servers.map((s) => s.name));
 const skips = NOT_PROXIED.filter((n) => !named.has(n)).map((n) => ({
   name: n,
-  reason: "not proxied (HTTP/2 only, nginx lacks http_v2_module — Node layer proven instead)",
+  reason:
+    "not proxied (HTTP/2 only, nginx lacks http_v2_module — Node layer proven instead)",
 }));
 
 const PAGE = `<!doctype html>
@@ -103,9 +115,20 @@ try {
   browser = await chromium.launch();
   for (const { name, target } of servers) {
     const page = await browser.newPage();
-    const row = { name, target, answered: false, discovery: null, cors: null, get: null, edit: null, error: null };
+    const row = {
+      name,
+      target,
+      answered: false,
+      discovery: null,
+      cors: null,
+      get: null,
+      edit: null,
+      error: null,
+    };
     try {
-      await page.goto(`${pageOrigin}/?target=${encodeURIComponent(target)}`, { waitUntil: "domcontentloaded" });
+      await page.goto(`${pageOrigin}/?target=${encodeURIComponent(target)}`, {
+        waitUntil: "domcontentloaded",
+      });
       await page.waitForFunction(
         () => {
           const t = document.querySelector("#out")?.textContent ?? "";
@@ -142,9 +165,13 @@ for (const row of matrix) {
 for (const skip of skips) {
   console.log(`SKIP        ${skip.name.padEnd(10)} ${skip.reason}`);
 }
-console.log("\nbrowser-matrix (recorded, never assumed — Stage 12 browser layer):");
+console.log(
+  "\nbrowser-matrix (recorded, never assumed — Stage 12 browser layer):",
+);
 console.log(JSON.stringify({ servers: matrix, skips }, null, 2));
 
 const tested = matrix.filter((r) => !r.skipped);
-const complete = tested.every((r) => r.answered && r.get !== null && r.edit !== null);
+const complete = tested.every(
+  (r) => r.answered && r.get !== null && r.edit !== null,
+);
 process.exit(complete ? 0 : 1);
