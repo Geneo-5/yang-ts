@@ -12,12 +12,23 @@
  * the YANG rule forbids — a multi-interval or unparsable restriction layer
  * omits them entirely, never a widening attribute.
  */
-import type { FormChoice, FormField, FormModel, FormOption } from "./form-model.js";
+import type {
+  FormChoice,
+  FormField,
+  FormModel,
+  FormOption,
+} from "./form-model.js";
 import { compileXsdPattern } from "../types/xsd-pattern.js";
 
 export type YangWidget =
-  | "switch" | "presence" | "radio-group" | "select" | "checkbox-group"
-  | "number" | "text" | "unsupported";
+  | "switch"
+  | "presence"
+  | "radio-group"
+  | "select"
+  | "checkbox-group"
+  | "number"
+  | "text"
+  | "unsupported";
 
 export interface YangFieldSpecOptions {
   /** Enum/case count at or below which a radio-group wins over a select (default 4). */
@@ -60,25 +71,64 @@ export interface YangFieldSpec {
   reason?: string;
 }
 
-const NUMBER_WIDGET_TYPES = new Set(["int8", "int16", "int32", "uint8", "uint16", "uint32"]);
+const NUMBER_WIDGET_TYPES = new Set([
+  "int8",
+  "int16",
+  "int32",
+  "uint8",
+  "uint16",
+  "uint32",
+]);
 const TEXT_INPUTMODE_TYPES: Record<string, "numeric" | "decimal"> = {
-  int64: "numeric", uint64: "numeric", decimal64: "decimal",
+  int64: "numeric",
+  uint64: "numeric",
+  decimal64: "decimal",
 };
-const TEXT_TYPES = new Set(["string", "binary", "union", "leafref", "identityref", "instance-identifier"]);
+const TEXT_TYPES = new Set([
+  "string",
+  "binary",
+  "union",
+  "leafref",
+  "identityref",
+  "instance-identifier",
+]);
 const MAX_DOM_BOUND = BigInt("9007199254740991"); // 2^53 - 1: beyond it a DOM attribute corrupts
 
 function builtinBounds(type: string): readonly [bigint, bigint] | undefined {
-  const signed: Record<string, number> = { int8: 8, int16: 16, int32: 32, int64: 64 };
-  const unsigned: Record<string, number> = { uint8: 8, uint16: 16, uint32: 32, uint64: 64 };
-  if (signed[type]) { const bits = BigInt(signed[type]!); return [-(1n << (bits - 1n)), (1n << (bits - 1n)) - 1n]; }
-  if (unsigned[type]) { const bits = BigInt(unsigned[type]!); return [0n, (1n << bits) - 1n]; }
+  const signed: Record<string, number> = {
+    int8: 8,
+    int16: 16,
+    int32: 32,
+    int64: 64,
+  };
+  const unsigned: Record<string, number> = {
+    uint8: 8,
+    uint16: 16,
+    uint32: 32,
+    uint64: 64,
+  };
+  if (signed[type]) {
+    const bits = BigInt(signed[type]!);
+    return [-(1n << (bits - 1n)), (1n << (bits - 1n)) - 1n];
+  }
+  if (unsigned[type]) {
+    const bits = BigInt(unsigned[type]!);
+    return [0n, (1n << bits) - 1n];
+  }
   return undefined;
 }
 
 /** Parse one range endpoint against the builtin bounds (`min`/`max` resolve to them). */
-function parseRangeEndpoint(endpoint: string, builtin: readonly [bigint, bigint]): bigint | undefined {
-  if (endpoint === "min") return builtin[0];
-  if (endpoint === "max") return builtin[1];
+function parseRangeEndpoint(
+  endpoint: string,
+  builtin: readonly [bigint, bigint],
+): bigint | undefined {
+  if (endpoint === "min") {
+    return builtin[0];
+  }
+  if (endpoint === "max") {
+    return builtin[1];
+  }
   return /^[+-]?\d+$/.test(endpoint) ? BigInt(endpoint) : undefined;
 }
 
@@ -88,74 +138,117 @@ function parseRangeEndpoint(endpoint: string, builtin: readonly [bigint, bigint]
  * multi-interval, unparsable or inverted layer omits the bounds entirely —
  * a DOM min/max admits exactly [min, max], so guessing would widen.
  */
-function effectiveNumericBounds(field: FormField): { min: number; max: number } | undefined {
+function effectiveNumericBounds(
+  field: FormField,
+): { min: number; max: number } | undefined {
   const builtin = builtinBounds(field.yangType);
-  if (!builtin) return undefined;
+  if (!builtin) {
+    return undefined;
+  }
   const ranges = field.restrictions.ranges;
   let minimum = builtin[0];
   let maximum = builtin[1];
   for (const expression of ranges) {
     const intervals = expression.split("|");
-    if (intervals.length !== 1) return undefined; // multi-interval → no DOM bounds
+    if (intervals.length !== 1) {
+      return undefined;
+    } // multi-interval → no DOM bounds
     const halves = intervals[0]!.trim().split("..");
-    if (halves.length !== 2) return undefined;     // not a single interval → no DOM bounds
+    if (halves.length !== 2) {
+      return undefined;
+    } // not a single interval → no DOM bounds
     const low = parseRangeEndpoint(halves[0]!.trim(), builtin);
     const high = parseRangeEndpoint(halves[1]!.trim(), builtin);
-    if (low === undefined || high === undefined) return undefined; // unparsable → no DOM bounds
+    if (low === undefined || high === undefined) {
+      return undefined;
+    } // unparsable → no DOM bounds
     minimum = low > minimum ? low : minimum;
     maximum = high < maximum ? high : maximum;
   }
-  if (minimum > maximum) return undefined; // empty intersection → no DOM bounds
+  if (minimum > maximum) {
+    return undefined;
+  } // empty intersection → no DOM bounds
   return { min: Number(minimum), max: Number(maximum) };
 }
 
 /** Effective [min, max] for a string's length: same intersection rule, base 0..2^64-1. */
-function effectiveLengthBounds(field: FormField): { min: number; max: number } | undefined {
+function effectiveLengthBounds(
+  field: FormField,
+): { min: number; max: number } | undefined {
   const lengths = field.restrictions.lengths;
-  if (!lengths.length) return undefined; // no attribute — the builtin string admits any length
+  if (!lengths.length) {
+    return undefined;
+  } // no attribute — the builtin string admits any length
   let minimum = 0n;
   let maximum = (1n << 64n) - 1n;
   for (const expression of lengths) {
     const intervals = expression.split("|");
-    if (intervals.length !== 1) return undefined;
+    if (intervals.length !== 1) {
+      return undefined;
+    }
     const halves = intervals[0]!.trim().split("..");
-    if (halves.length !== 2) return undefined;
+    if (halves.length !== 2) {
+      return undefined;
+    }
     const lowText = halves[0]!.trim();
     const highText = halves[1]!.trim();
     const low = /^\d+$/.test(lowText) ? BigInt(lowText) : undefined;
     const high = /^\d+$/.test(highText) ? BigInt(highText) : undefined;
-    if (low === undefined || high === undefined) return undefined;
+    if (low === undefined || high === undefined) {
+      return undefined;
+    }
     minimum = low > minimum ? low : minimum;
     maximum = high < maximum ? high : maximum;
   }
-  if (minimum > maximum) return undefined;
-  if (minimum > MAX_DOM_BOUND || maximum > MAX_DOM_BOUND) return undefined; // beyond 2^53 → omit, never corrupt
+  if (minimum > maximum) {
+    return undefined;
+  }
+  if (minimum > MAX_DOM_BOUND || maximum > MAX_DOM_BOUND) {
+    return undefined;
+  } // beyond 2^53 → omit, never corrupt
   return { min: Number(minimum), max: Number(maximum) };
 }
 
 /** The DOM pattern rides only with exactly one non-inverted, translatable pattern (JS-regex vs XSD-regex). */
 function domPattern(field: FormField): string | undefined {
   const patterns = field.restrictions.patterns;
-  if (patterns.length !== 1) return undefined;
+  if (patterns.length !== 1) {
+    return undefined;
+  }
   const only = patterns[0]!;
-  if (only.invertMatch) return undefined;
+  if (only.invertMatch) {
+    return undefined;
+  }
   const compiled = compileXsdPattern(only.expression);
-  if (!compiled) return undefined;
+  if (!compiled) {
+    return undefined;
+  }
   const source = compiled.source; // "^(?:<translated>)$" by construction
-  if (!source.startsWith("^(?:") || !source.endsWith(")$")) return undefined;
+  if (!source.startsWith("^(?:") || !source.endsWith(")$")) {
+    return undefined;
+  }
   return source.slice(4, -2);
 }
 
 /** Bits ride in RFC 6991 position order (explicit or declaration order), not option-declaration order. */
 function orderedBits(field: FormField): readonly FormOption[] {
-  const positions = new Map(field.restrictions.bits.map(bit => [bit.name, bit.position] as const));
+  const positions = new Map(
+    field.restrictions.bits.map((bit) => [bit.name, bit.position] as const),
+  );
   return field.options
-    .map((option, index) => ({ option, position: positions.get(option.value) ?? index }))
+    .map((option, index) => ({
+      option,
+      position: positions.get(option.value) ?? index,
+    }))
     .sort((left, right) => left.position - right.position)
-    .map(entry => entry.option);
+    .map((entry) => entry.option);
 }
 
-function choiceSpec(model: FormModel, choice: FormChoice, radioThreshold: number): YangFieldSpec {
+function choiceSpec(
+  model: FormModel,
+  choice: FormChoice,
+  radioThreshold: number,
+): YangFieldSpec {
   return {
     path: choice.path,
     target: "choice",
@@ -181,11 +274,19 @@ function fieldSpec(field: FormField, radioThreshold: number): YangFieldSpec {
     yangType: field.yangType,
   };
   if (field.unresolvedType || !field.yangType) {
-    return { ...base, widget: "unsupported", reason: "type could not be resolved from the supplied modules" };
+    return {
+      ...base,
+      widget: "unsupported",
+      reason: "type could not be resolved from the supplied modules",
+    };
   }
   const type = field.yangType;
-  if (type === "boolean") return { ...base, widget: "switch" };
-  if (type === "empty") return { ...base, widget: "presence" };
+  if (type === "boolean") {
+    return { ...base, widget: "switch" };
+  }
+  if (type === "empty") {
+    return { ...base, widget: "presence" };
+  }
   if (type === "enumeration") {
     return {
       ...base,
@@ -199,7 +300,9 @@ function fieldSpec(field: FormField, radioThreshold: number): YangFieldSpec {
   if (NUMBER_WIDGET_TYPES.has(type)) {
     const bounds = effectiveNumericBounds(field);
     return {
-      ...base, widget: "number", step: 1,
+      ...base,
+      widget: "number",
+      step: 1,
       ...(bounds ? { min: bounds.min, max: bounds.max } : {}),
     };
   }
@@ -210,7 +313,8 @@ function fieldSpec(field: FormField, radioThreshold: number): YangFieldSpec {
     const length = effectiveLengthBounds(field);
     const pattern = domPattern(field);
     return {
-      ...base, widget: "text",
+      ...base,
+      widget: "text",
       ...(pattern ? { pattern } : {}),
       ...(length ? { minLength: length.min, maxLength: length.max } : {}),
     };
@@ -220,7 +324,11 @@ function fieldSpec(field: FormField, radioThreshold: number): YangFieldSpec {
     // leafref, identityref and instance-identifier are plain text.
     return { ...base, widget: "text" };
   }
-  return { ...base, widget: "unsupported", reason: `unsupported YANG type '${type}'` };
+  return {
+    ...base,
+    widget: "unsupported",
+    reason: `unsupported YANG type '${type}'`,
+  };
 }
 
 /**
@@ -229,11 +337,19 @@ function fieldSpec(field: FormField, radioThreshold: number): YangFieldSpec {
  * `FormField` yields the field spec; anything else returns `undefined` —
  * never a guessed verdict.
  */
-export function yangFieldSpec(model: FormModel, path: string, options: YangFieldSpecOptions = {}): YangFieldSpec | undefined {
+export function yangFieldSpec(
+  model: FormModel,
+  path: string,
+  options: YangFieldSpecOptions = {},
+): YangFieldSpec | undefined {
   const radioThreshold = options.radioThreshold ?? 4;
-  const choice = model.choices.find(candidate => candidate.path === path);
-  if (choice) return choiceSpec(model, choice, radioThreshold);
-  const field = model.fields.find(candidate => candidate.path === path);
-  if (!field) return undefined;
+  const choice = model.choices.find((candidate) => candidate.path === path);
+  if (choice) {
+    return choiceSpec(model, choice, radioThreshold);
+  }
+  const field = model.fields.find((candidate) => candidate.path === path);
+  if (!field) {
+    return undefined;
+  }
   return fieldSpec(field, radioThreshold);
 }
