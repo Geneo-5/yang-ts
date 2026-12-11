@@ -19,14 +19,18 @@
 import type { RestconfDataRequest, RestconfRpcRequest } from "./paths.js";
 
 /** A request either builder produces (data CRUD/HEAD or RPC POST). */
-export type RestconfExecutableRequest = RestconfDataRequest | RestconfRpcRequest;
+export type RestconfExecutableRequest =
+  RestconfDataRequest | RestconfRpcRequest;
 
 /** Extra headers: static record or a per-request provider callback. */
 export type RestconfHeaderSource =
   | Readonly<Record<string, string>>
-  | ((request: { method: string; path: string }) =>
-    | Readonly<Record<string, string>>
-    | Promise<Readonly<Record<string, string>>>);
+  | ((request: {
+      method: string;
+      path: string;
+    }) =>
+      | Readonly<Record<string, string>>
+      | Promise<Readonly<Record<string, string>>>);
 
 export interface RestconfClientOptions {
   /**
@@ -78,17 +82,29 @@ export type SubscribedNotificationError =
   | "replay-unsupported";
 
 const SUBSCRIPTION_ERROR_IDS: ReadonlySet<string> = new Set([
-  "dscp-unavailable", "encoding-unsupported", "filter-unsupported",
-  "insufficient-resources", "no-such-subscription", "replay-unsupported",
+  "dscp-unavailable",
+  "encoding-unsupported",
+  "filter-unsupported",
+  "insufficient-resources",
+  "no-such-subscription",
+  "replay-unsupported",
 ]);
 
 /** Derive the typed identity from an RFC 8650 §3.3 `error-app-tag` (`<module>:<identity>`). */
-function subscriptionErrorOf(appTag: string | undefined): SubscribedNotificationError | undefined {
-  if (!appTag) return undefined;
+function subscriptionErrorOf(
+  appTag: string | undefined,
+): SubscribedNotificationError | undefined {
+  if (!appTag) {
+    return undefined;
+  }
   const match = /^ietf-subscribed-notifications:(.+)$/.exec(appTag);
-  if (!match) return undefined;
+  if (!match) {
+    return undefined;
+  }
   const identity = match[1]!;
-  return SUBSCRIPTION_ERROR_IDS.has(identity) ? identity as SubscribedNotificationError : undefined;
+  return SUBSCRIPTION_ERROR_IDS.has(identity)
+    ? (identity as SubscribedNotificationError)
+    : undefined;
 }
 
 /** Per-call sending overrides: conditional headers (`If-Match`, …), a signal replacing the base one, and a timeout (§203). */
@@ -101,7 +117,10 @@ export interface RestconfSendOptions {
 
 export interface RestconfClient {
   /** Execute one builder-produced request through the injected fetch. */
-  send(request: RestconfExecutableRequest, extras?: RestconfSendOptions): Promise<RestconfClientResponse>;
+  send(
+    request: RestconfExecutableRequest,
+    extras?: RestconfSendOptions,
+  ): Promise<RestconfClientResponse>;
 }
 
 /**
@@ -114,9 +133,9 @@ export class RestconfNetworkError extends Error {
   constructor(cause: unknown) {
     super(
       "RESTCONF request failed without an HTTP response — the browser hides the real status. " +
-      "Check CORS: the server must send Access-Control-Allow-Origin for this origin, list the " +
-      "method and the Accept/Content-Type headers in Access-Control-Allow-Methods/-Headers, and " +
-      "answer any OPTIONS preflight; also verify the URL and the network.",
+        "Check CORS: the server must send Access-Control-Allow-Origin for this origin, list the " +
+        "method and the Accept/Content-Type headers in Access-Control-Allow-Methods/-Headers, and " +
+        "answer any OPTIONS preflight; also verify the URL and the network.",
     );
     this.name = "RestconfNetworkError";
     this.cause = cause;
@@ -183,7 +202,11 @@ export class RestconfListingUnsupportedError extends RestconfRequestError {
       errorMessages?: readonly string[] | undefined;
     } = {},
   ) {
-    super(status, `RESTCONF listing read rejected '${parameter}' — an optional capability (RFC 8040 §5.1)`, details);
+    super(
+      status,
+      `RESTCONF listing read rejected '${parameter}' — an optional capability (RFC 8040 §5.1)`,
+      details,
+    );
     this.name = "RestconfListingUnsupportedError";
     this.parameter = parameter;
   }
@@ -198,8 +221,14 @@ interface RawRpcError {
 }
 
 const textOf = (value: unknown): string | undefined => {
-  if (typeof value === "string") return value;
-  if (value && typeof value === "object" && typeof (value as Record<string, unknown>)["#text"] === "string") {
+  if (typeof value === "string") {
+    return value;
+  }
+  if (
+    value &&
+    typeof value === "object" &&
+    typeof (value as Record<string, unknown>)["#text"] === "string"
+  ) {
     return (value as Record<string, string>)["#text"];
   }
   return undefined;
@@ -208,24 +237,48 @@ const textOf = (value: unknown): string | undefined => {
 const ERROR_KEYS = ["ietf-restconf:errors", "errors"];
 const errorPlaceholders: readonly string[] = [];
 
-async function typedError(response: { status: number; statusText: string }, body: unknown): Promise<RestconfRequestError> {
-  const payload = body && typeof body === "object" && !Array.isArray(body) ? (body as Record<string, unknown>) : undefined;
-  const wrapper = payload ? ERROR_KEYS.map(key => payload[key]).find(entry => entry && typeof entry === "object") as Record<string, unknown> | undefined : undefined;
-  const list = wrapper && Array.isArray(wrapper.error) ? wrapper.error as RawRpcError[] : [];
+async function typedError(
+  response: { status: number; statusText: string },
+  body: unknown,
+): Promise<RestconfRequestError> {
+  const payload =
+    body && typeof body === "object" && !Array.isArray(body)
+      ? (body as Record<string, unknown>)
+      : undefined;
+  const wrapper = payload
+    ? (ERROR_KEYS.map((key) => payload[key]).find(
+        (entry) => entry && typeof entry === "object",
+      ) as Record<string, unknown> | undefined)
+    : undefined;
+  const list =
+    wrapper && Array.isArray(wrapper.error)
+      ? (wrapper.error as RawRpcError[])
+      : [];
   const first = list[0];
   if (!first) {
-    return new RestconfRequestError(response.status, `RESTCONF request failed with ${response.status} ${response.statusText}`);
+    return new RestconfRequestError(
+      response.status,
+      `RESTCONF request failed with ${response.status} ${response.statusText}`,
+    );
   }
   const messages = list
-    .map(entry => textOf(entry["error-message"]))
-    .filter((message): message is string => message !== undefined && message !== "");
-  return new RestconfRequestError(response.status, `RESTCONF request failed with ${response.status} (${textOf(first["error-tag"]) ?? response.statusText})`, {
-    errorType: textOf(first["error-type"]),
-    errorTag: textOf(first["error-tag"]),
-    errorPath: textOf(first["error-path"]),
-    errorAppTag: textOf(first["error-app-tag"]),
-    ...(messages.length > 0 ? { errorMessages: messages } : { errorMessages: errorPlaceholders }),
-  });
+    .map((entry) => textOf(entry["error-message"]))
+    .filter(
+      (message): message is string => message !== undefined && message !== "",
+    );
+  return new RestconfRequestError(
+    response.status,
+    `RESTCONF request failed with ${response.status} (${textOf(first["error-tag"]) ?? response.statusText})`,
+    {
+      errorType: textOf(first["error-type"]),
+      errorTag: textOf(first["error-tag"]),
+      errorPath: textOf(first["error-path"]),
+      errorAppTag: textOf(first["error-app-tag"]),
+      ...(messages.length > 0
+        ? { errorMessages: messages }
+        : { errorMessages: errorPlaceholders }),
+    },
+  );
 }
 
 /** 10.4.9.6 — upgrade a tagged listing read's 400 invalid-value into the typed listing-unsupported error. */
@@ -235,7 +288,9 @@ function listingUnsupportedError(
   error: RestconfRequestError,
 ): RestconfListingUnsupportedError | undefined {
   const listing = "listing" in request ? request.listing : undefined;
-  if (!listing || status !== 400 || error.errorTag !== "invalid-value") return undefined;
+  if (!listing || status !== 400 || error.errorTag !== "invalid-value") {
+    return undefined;
+  }
   return new RestconfListingUnsupportedError(status, listing.parameter, {
     errorType: error.errorType,
     errorTag: error.errorTag,
@@ -250,25 +305,42 @@ function listingUnsupportedError(
  * request-builder paths attach to); a request `path` must be usable as a
  * root-relative suffix.
  */
-export function createRestconfClient(options: RestconfClientOptions): RestconfClient {
+export function createRestconfClient(
+  options: RestconfClientOptions,
+): RestconfClient {
   const fetchImpl = options.fetchImpl ?? globalThis.fetch?.bind(globalThis);
-  if (!fetchImpl) throw new Error("No fetch implementation available: pass fetchImpl in RestconfClientOptions");
+  if (!fetchImpl) {
+    throw new Error(
+      "No fetch implementation available: pass fetchImpl in RestconfClientOptions",
+    );
+  }
   const base = options.baseUrl.replace(/\/+$/, "");
   const closure = options.signal;
   const headerSource = options.headers;
   const retryAttempts = Math.max(1, options.retry?.attempts ?? 1);
   const retryBackoff = Math.max(0, options.retry?.backoffMs ?? 0);
-  const wait = (ms: number): Promise<void> => new Promise(resolve => { setTimeout(resolve, ms); });
+  const wait = (ms: number): Promise<void> =>
+    new Promise((resolve) => {
+      setTimeout(resolve, ms);
+    });
 
   return {
-    async send(request: RestconfExecutableRequest, extras: RestconfSendOptions = {}): Promise<RestconfClientResponse> {
+    async send(
+      request: RestconfExecutableRequest,
+      extras: RestconfSendOptions = {},
+    ): Promise<RestconfClientResponse> {
       const idempotent = request.method === "GET" || request.method === "HEAD";
       const maxAttempts = idempotent ? retryAttempts : 1;
       const finishSignal = extras.signal ?? closure;
-      const extra = typeof headerSource === "function"
-        ? await headerSource({ method: request.method, path: request.path })
-        : headerSource;
-      const headers = { ...request.headers, ...(extra ?? {}), ...extras.headers };
+      const extra =
+        typeof headerSource === "function"
+          ? await headerSource({ method: request.method, path: request.path })
+          : headerSource;
+      const headers = {
+        ...request.headers,
+        ...(extra ?? {}),
+        ...extras.headers,
+      };
       const url = `${base}${request.path}`;
 
       let attempt = 1;
@@ -282,20 +354,32 @@ export function createRestconfClient(options: RestconfClientOptions): RestconfCl
           if (extras.timeoutMs !== undefined) {
             timeoutController = new AbortController();
             if (finishSignal) {
-              forwardCallerAbort = () => timeoutController!.abort(finishSignal.reason);
-              finishSignal.addEventListener("abort", forwardCallerAbort, { once: true });
+              forwardCallerAbort = () =>
+                timeoutController!.abort(finishSignal.reason);
+              finishSignal.addEventListener("abort", forwardCallerAbort, {
+                once: true,
+              });
             }
             signal = timeoutController.signal;
             timer = setTimeout(() => {
               timedOut = true;
-              timeoutController!.abort(new DOMException("The RESTCONF request timed out.", "TimeoutError"));
+              timeoutController!.abort(
+                new DOMException(
+                  "The RESTCONF request timed out.",
+                  "TimeoutError",
+                ),
+              );
             }, extras.timeoutMs);
           }
           const response = await fetchImpl(url, {
             method: request.method,
             headers,
-            ...(request.body === undefined ? {} : { body: JSON.stringify(request.body) }),
-            ...(options.credentials ? { credentials: options.credentials } : {}),
+            ...(request.body === undefined
+              ? {}
+              : { body: JSON.stringify(request.body) }),
+            ...(options.credentials
+              ? { credentials: options.credentials }
+              : {}),
             ...(signal ? { signal } : {}),
           });
           // §203: idempotent 5xx calls retry while attempts remain.
@@ -305,10 +389,18 @@ export function createRestconfClient(options: RestconfClientOptions): RestconfCl
             continue;
           }
           if (response.status === 204) {
-            return { status: 204, headers: response.headers, json: async () => undefined };
+            return {
+              status: 204,
+              headers: response.headers,
+              json: async () => undefined,
+            };
           }
           if (response.ok) {
-            return { status: response.status, headers: response.headers, json: () => response.json() };
+            return {
+              status: response.status,
+              headers: response.headers,
+              json: () => response.json(),
+            };
           }
           let body: unknown;
           try {
@@ -317,13 +409,23 @@ export function createRestconfClient(options: RestconfClientOptions): RestconfCl
             body = undefined;
           }
           const error = await typedError(response, body);
-          const upgraded = listingUnsupportedError(request, response.status, error);
-          if (upgraded) throw upgraded;
+          const upgraded = listingUnsupportedError(
+            request,
+            response.status,
+            error,
+          );
+          if (upgraded) {
+            throw upgraded;
+          }
           throw error;
         } catch (error) {
-          if (error instanceof RestconfRequestError) throw error; // final: a server answer, never retried
+          if (error instanceof RestconfRequestError) {
+            throw error;
+          } // final: a server answer, never retried
           // Cancellation wins over every other classification, including CORS.
-          if (finishSignal?.aborted) throw finishSignal.reason ?? error;
+          if (finishSignal?.aborted) {
+            throw finishSignal.reason ?? error;
+          }
           if (timedOut || error instanceof TypeError) {
             // Transport-class failure (timeout or no HTTP response): a timed-out
             // or idempotent request may retry while attempts remain; a POST/PUT
@@ -333,13 +435,19 @@ export function createRestconfClient(options: RestconfClientOptions): RestconfCl
               attempt++;
               continue;
             }
-            if (error instanceof TypeError) throw new RestconfNetworkError(error);
+            if (error instanceof TypeError) {
+              throw new RestconfNetworkError(error);
+            }
             throw error;
           }
           throw error;
         } finally {
-          if (timer !== undefined) clearTimeout(timer);
-          if (forwardCallerAbort && finishSignal) finishSignal.removeEventListener("abort", forwardCallerAbort);
+          if (timer !== undefined) {
+            clearTimeout(timer);
+          }
+          if (forwardCallerAbort && finishSignal) {
+            finishSignal.removeEventListener("abort", forwardCallerAbort);
+          }
         }
       }
     },
