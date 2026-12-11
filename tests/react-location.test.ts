@@ -11,13 +11,19 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { createElement, type ReactElement } from "react";
 import {
-  compileYangModules, nodeToRestconfDataPath, parseRestconfDataPath, parseYang, resolveModuleSet,
+  compileYangModules,
+  nodeToRestconfDataPath,
+  parseRestconfDataPath,
+  parseYang,
+  resolveModuleSet,
 } from "../src/index.js";
 import type { YangPathSegment } from "../src/index.js";
 import { useYangLocation } from "../src/react/index.js";
 import type { CompiledYangSchema } from "../src/yang/compiler.js";
 
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+(
+  globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
 
 const ROUND = `module round { yang-version 1.1; namespace "urn:round"; prefix r;
   container site {
@@ -31,17 +37,74 @@ const ROUND = `module round { yang-version 1.1; namespace "urn:round"; prefix r;
 
 async function compileRound(): Promise<CompiledYangSchema> {
   return compileYangModules(
-    await resolveModuleSet([parseYang(ROUND)], { async loadModule() { return undefined; } }),
+    await resolveModuleSet([parseYang(ROUND)], {
+      async loadModule() {
+        return undefined;
+      },
+    }),
   );
 }
 
 const CORPUS: readonly YangPathSegment[][] = [
-  [{ module: "round", name: "site" }, { module: "round", name: "device", keys: [{ name: "name", value: "a/b" }, { name: "slot", value: 7 }] }],
-  [{ module: "round", name: "site" }, { module: "round", name: "device", keys: [{ name: "name", value: "x,y" }, { name: "slot", value: 1 }] }],
-  [{ module: "round", name: "site" }, { module: "round", name: "device", keys: [{ name: "name", value: "100%" }, { name: "slot", value: 2 }] }],
-  [{ module: "round", name: "site" }, { module: "round", name: "device", keys: [{ name: "name", value: "it's" }, { name: "slot", value: 3 }] }],
-  [{ module: "round", name: "site" }, { module: "round", name: "device", keys: [{ name: "name", value: 'say "hi"' }, { name: "slot", value: 4 }] }],
-  [{ module: "round", name: "site" }, { module: "round", name: "notes", leafListValue: "a/b,c%" }],
+  [
+    { module: "round", name: "site" },
+    {
+      module: "round",
+      name: "device",
+      keys: [
+        { name: "name", value: "a/b" },
+        { name: "slot", value: 7 },
+      ],
+    },
+  ],
+  [
+    { module: "round", name: "site" },
+    {
+      module: "round",
+      name: "device",
+      keys: [
+        { name: "name", value: "x,y" },
+        { name: "slot", value: 1 },
+      ],
+    },
+  ],
+  [
+    { module: "round", name: "site" },
+    {
+      module: "round",
+      name: "device",
+      keys: [
+        { name: "name", value: "100%" },
+        { name: "slot", value: 2 },
+      ],
+    },
+  ],
+  [
+    { module: "round", name: "site" },
+    {
+      module: "round",
+      name: "device",
+      keys: [
+        { name: "name", value: "it's" },
+        { name: "slot", value: 3 },
+      ],
+    },
+  ],
+  [
+    { module: "round", name: "site" },
+    {
+      module: "round",
+      name: "device",
+      keys: [
+        { name: "name", value: 'say "hi"' },
+        { name: "slot", value: 4 },
+      ],
+    },
+  ],
+  [
+    { module: "round", name: "site" },
+    { module: "round", name: "notes", leafListValue: "a/b,c%" },
+  ],
 ];
 
 /** State = the remainder after <root>/data/ — origin and root live in the runtime config. */
@@ -55,7 +118,9 @@ interface ProbeProps {
 }
 
 function Probe(props: ProbeProps): ReactElement {
-  const state = useYangLocation(props.mode === undefined ? undefined : { mode: props.mode });
+  const state = useYangLocation(
+    props.mode === undefined ? undefined : { mode: props.mode },
+  );
   props.onState?.(state);
   return createElement("output", null, state.path ?? "");
 }
@@ -67,7 +132,14 @@ let latest: ReturnType<typeof useYangLocation> | undefined;
 function mount(mode?: "hash" | "search") {
   latest = undefined;
   act(() => {
-    root.render(createElement(Probe, { mode, onState: s => { latest = s; } }));
+    root.render(
+      createElement(Probe, {
+        mode,
+        onState: (s) => {
+          latest = s;
+        },
+      }),
+    );
   });
 }
 
@@ -122,7 +194,9 @@ describe("useYangLocation (roadmap 10.5.4)", () => {
       const state = stateOf(segments);
       act(() => latest!.setPath(state));
       expect(latest?.path).toBe(state);
-      expect(parseRestconfDataPath(`/restconf/data/${latest!.path}`, schema)).toEqual(segments);
+      expect(
+        parseRestconfDataPath(`/restconf/data/${latest!.path}`, schema),
+      ).toEqual(segments);
     }
   });
 
@@ -146,10 +220,16 @@ describe("useYangLocation (roadmap 10.5.4)", () => {
     for (const segments of CORPUS) {
       const state = stateOf(segments);
       act(() => latest!.setPath(state));
-      expect(parseRestconfDataPath(`/restconf/data/${latest!.path}`, schema)).toEqual(segments);
+      expect(
+        parseRestconfDataPath(`/restconf/data/${latest!.path}`, schema),
+      ).toEqual(segments);
     }
     act(() => {
-      window.history.pushState(null, "", "/?yang-path=round%3Asite%2Fdevice%3Dext%2C9&theme=light");
+      window.history.pushState(
+        null,
+        "",
+        "/?yang-path=round%3Asite%2Fdevice%3Dext%2C9&theme=light",
+      );
       window.dispatchEvent(new PopStateEvent("popstate"));
     });
     expect(latest?.path).toBe("round:site/device=ext,9");
