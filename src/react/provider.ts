@@ -2,8 +2,13 @@
 
 /** §208 — React context exposing the engine's compiled schema as plain, serializable state. */
 import {
-  createContext, createElement, useContext, useEffect, useState,
-  type ReactElement, type ReactNode,
+  createContext,
+  createElement,
+  useContext,
+  useEffect,
+  useState,
+  type ReactElement,
+  type ReactNode,
 } from "react";
 import type { CompiledYangSchema } from "../yang/compiler.js";
 
@@ -37,30 +42,58 @@ const YangSchemaContext = createContext<YangSchemaState | undefined>(undefined);
 export function YangProvider(props: YangProviderProps): ReactElement {
   const { schema, compile, children } = props;
   const [state, setState] = useState<YangSchemaState>(() =>
-    schema
-      ? { status: "ready", schema }
-      : { status: "loading" });
+    schema ? { status: "ready", schema } : { status: "loading" },
+  );
   useEffect(() => {
     if (schema) {
-      setState(previous =>
+      setState((previous) =>
         previous.status === "ready" && previous.schema === schema
           ? previous
-          : { status: "ready", schema });
+          : { status: "ready", schema },
+      );
       return;
     }
-    if (!compile) return; // no source: stay loading (the caller decides)
+    if (!compile) {
+      return;
+    } // no source: stay loading (the caller decides)
     let cancelled = false;
     compile().then(
-      resolved => { if (!cancelled) setState(previous => previous.status === "ready" && previous.schema === resolved ? previous : { status: "ready", schema: resolved }); },
-      error => { if (!cancelled) setState({ status: "error", error: error instanceof Error ? error.message : String(error) }); },
+      (resolved) => {
+        if (!cancelled) {
+          setState((previous) =>
+            previous.status === "ready" && previous.schema === resolved
+              ? previous
+              : { status: "ready", schema: resolved },
+          );
+        }
+      },
+      (error) => {
+        if (!cancelled) {
+          setState({
+            status: "error",
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
+      },
     );
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+    };
   }, [schema, compile]);
-  return createElement(YangSchemaContext.Provider, { value: state }, children ?? null);
+  return createElement(
+    YangSchemaContext.Provider,
+    { value: state },
+    children ?? null,
+  );
 }
 
 /** Current schema state; using hooks outside a provider reports an explicit error state. */
 export function useYangSchema(): YangSchemaState {
   const value = useContext(YangSchemaContext);
-  return value ?? { status: "error", error: "useYangSchema requires a <YangProvider> ancestor" };
+  return (
+    value ?? {
+      status: "error",
+      error: "useYangSchema requires a <YangProvider> ancestor",
+    }
+  );
 }
