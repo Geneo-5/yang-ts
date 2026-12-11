@@ -39,15 +39,32 @@ export interface YangWorkerSchemaPayload {
   deadlineMs?: number;
 }
 
-export type YangWorkerRequest = YangCompileRequest | YangWorkerSchemaPayload | YangValidateJsonRequest | { kind: "cancel"; id: number };
+export type YangWorkerRequest =
+  | YangCompileRequest
+  | YangWorkerSchemaPayload
+  | YangValidateJsonRequest
+  | { kind: "cancel"; id: number };
 
 /** Successful reply for request `id`. */
-export interface YangWorkerResultReply { id: number; type: "result"; value: unknown }
+export interface YangWorkerResultReply {
+  id: number;
+  type: "result";
+  value: unknown;
+}
 /** Failed reply: name/message only (Error objects do not clone usefully). */
-export interface YangWorkerErrorReply { id: number; type: "error"; name: string; message: string }
+export interface YangWorkerErrorReply {
+  id: number;
+  type: "error";
+  name: string;
+  message: string;
+}
 /** The task was cancelled before completion (or after a `cancel`). */
-export interface YangWorkerCancelledReply { id: number; type: "cancelled" }
-export type YangWorkerReply = YangWorkerResultReply | YangWorkerErrorReply | YangWorkerCancelledReply;
+export interface YangWorkerCancelledReply {
+  id: number;
+  type: "cancelled";
+}
+export type YangWorkerReply =
+  YangWorkerResultReply | YangWorkerErrorReply | YangWorkerCancelledReply;
 
 /** Compile diagnostics surface as a result, never an error: they are data. */
 export interface YangCompileResult {
@@ -56,4 +73,11 @@ export interface YangCompileResult {
 }
 
 /** Names the engine worker understands — check with `isYangWorkerRequest` in custom hosts. */
-export const YANG_WORKER_REQUEST_KINDS = ["compile", "validate", "candidates", "form-model", "validate-json", "cancel"] as const;
+export const YANG_WORKER_REQUEST_KINDS = [
+  "compile",
+  "validate",
+  "candidates",
+  "form-model",
+  "validate-json",
+  "cancel",
+] as const;
