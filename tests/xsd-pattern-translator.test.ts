@@ -171,14 +171,22 @@ describe("XSD pattern translator (Stage 7b P2)", () => {
 
   it("keeps JavaScript-only escapes pending (\\b \\x \\u)", () => {
     for (const pattern of ["\\b", "\\x41", "\\u0041"]) {
-      expect(compileXsdPattern(pattern), `pattern ${JSON.stringify(pattern)} must stay pending`).toBeUndefined();
+      expect(
+        compileXsdPattern(pattern),
+        `pattern ${JSON.stringify(pattern)} must stay pending`,
+      ).toBeUndefined();
     }
   });
 
   it("keeps backreferences, lookarounds, subtraction and empty classes pending", () => {
     for (const pattern of ["\\1", "(?=a)", "[]", "[^]", "\\D", "\\S"]) {
-      if (pattern === "\\D" || pattern === "\\S") continue; // complements outside classes compile
-      expect(compileXsdPattern(pattern), `pattern ${JSON.stringify(pattern)} must stay pending`).toBeUndefined();
+      if (pattern === "\\D" || pattern === "\\S") {
+        continue;
+      } // complements outside classes compile
+      expect(
+        compileXsdPattern(pattern),
+        `pattern ${JSON.stringify(pattern)} must stay pending`,
+      ).toBeUndefined();
     }
   });
 
@@ -219,8 +227,16 @@ describe("XSD pattern translator (Stage 7b P2)", () => {
     // Demand check 2026-12-06: no fixture or host-loaded module uses a block
     // escape, and JavaScript rejects block names — both forms stay pending,
     // out of class and inside one, never approximated by a range.
-    for (const pattern of ["\\p{IsBasicLatin}", "\\P{IsBasicLatin}", "[\\p{IsBasicLatin}]", "[\\P{IsBasicLatin}]"]) {
-      expect(compileXsdPattern(pattern), `pattern ${JSON.stringify(pattern)} must stay pending`).toBeUndefined();
+    for (const pattern of [
+      "\\p{IsBasicLatin}",
+      "\\P{IsBasicLatin}",
+      "[\\p{IsBasicLatin}]",
+      "[\\P{IsBasicLatin}]",
+    ]) {
+      expect(
+        compileXsdPattern(pattern),
+        `pattern ${JSON.stringify(pattern)} must stay pending`,
+      ).toBeUndefined();
     }
   });
 
