@@ -7,15 +7,29 @@
  */
 import { describe, expect, it } from "vitest";
 import {
-  compileYangModules, parseYang, resolveModuleSet, createFormModel, validateFormValue,
+  compileYangModules,
+  parseYang,
+  resolveModuleSet,
+  createFormModel,
+  validateFormValue,
   formValuesToRestconfBody,
 } from "../src/index.js";
 import { findSchemaNodeByPath } from "../src/xpath/accessible-tree.js";
 import type { CompiledYangSchema } from "../src/yang/compiler.js";
 
-const compile = async (modules: readonly string[], options?: Parameters<typeof compileYangModules>[1]): Promise<CompiledYangSchema> =>
+const compile = async (
+  modules: readonly string[],
+  options?: Parameters<typeof compileYangModules>[1],
+): Promise<CompiledYangSchema> =>
   compileYangModules(
-    await resolveModuleSet(modules.map(text => parseYang(text)), { async loadModule() { return undefined; } }),
+    await resolveModuleSet(
+      modules.map((text) => parseYang(text)),
+      {
+        async loadModule() {
+          return undefined;
+        },
+      },
+    ),
     options,
   );
 
@@ -29,10 +43,17 @@ describe("form model on CompiledYangSchema (§87)", () => {
         augment /b:service { leaf tls { type boolean; } } }`,
     ]);
     const model = createFormModel(schema, { module: "base" });
-    const paths = model.fields.map(field => field.path);
+    const paths = model.fields.map((field) => field.path);
     // uses: grouping leaves expand as fields; augment: the second module's leaf joins.
-    expect(paths).toEqual(["/service/user", "/service/secret", "/service/port", "/service/tls"]);
-    expect(model.fields.find(field => field.path === "/service/tls")?.module).toBe("extra");
+    expect(paths).toEqual([
+      "/service/user",
+      "/service/secret",
+      "/service/port",
+      "/service/tls",
+    ]);
+    expect(
+      model.fields.find((field) => field.path === "/service/tls")?.module,
+    ).toBe("extra");
     // deviations: deviate-replace type and deviate-add mandatory reshape fields.
     const deviated = await compile([
       `module target { yang-version 1.1; namespace "urn:ft"; prefix t;
@@ -57,7 +78,10 @@ describe("form model on CompiledYangSchema (§87)", () => {
     expect(field.unresolvedType).toBe(false);
     expect(field.help).toContain("Percentage 0..100.");
     expect(validateFormValue(field, "42").status).toBe("valid");
-    expect(validateFormValue(field, "101")).toMatchObject({ status: "invalid", errors: [{ code: "constraint.range" }] });
+    expect(validateFormValue(field, "101")).toMatchObject({
+      status: "invalid",
+      errors: [{ code: "constraint.range" }],
+    });
   });
 
   it("models choice exclusivity: case leaves are not required and cases record their mandatory fields", async () => {
@@ -74,13 +98,19 @@ describe("form model on CompiledYangSchema (§87)", () => {
         } }`,
     ]);
     const model = createFormModel(schema);
-    const tcpPort = model.fields.find(field => field.path === "/conn/port" && field.caseName === "tcp")!;
-    const tlsPort = model.fields.find(field => field.path === "/conn/port" && field.caseName === "tls")!;
+    const tcpPort = model.fields.find(
+      (field) => field.path === "/conn/port" && field.caseName === "tcp",
+    )!;
+    const tlsPort = model.fields.find(
+      (field) => field.path === "/conn/port" && field.caseName === "tls",
+    )!;
     expect(tcpPort.required).toBe(false);
     expect(tcpPort.casePath).toBe("/conn/transport");
     // §87: mandatory-in-case stays required-by-the-case, not unconditionally.
     expect(validateFormValue(tcpPort, undefined).status).toBe("valid");
-    const choice = model.choices.find(item => item.path === "/conn/transport")!;
+    const choice = model.choices.find(
+      (item) => item.path === "/conn/transport",
+    )!;
     expect(choice.required).toBe(true);
     expect(choice.defaultCase).toBe("tcp");
     expect(choice.cases).toEqual([
@@ -89,7 +119,9 @@ describe("form model on CompiledYangSchema (§87)", () => {
     ]);
     expect(tlsPort.casePath).toBe("/conn/transport");
     // §87: outside a choice, mandatory stays required.
-    const outside = model.fields.find(field => field.path === "/conn/outside")!;
+    const outside = model.fields.find(
+      (field) => field.path === "/conn/outside",
+    )!;
     expect(outside.required).toBe(true);
     expect(validateFormValue(outside, undefined).status).toBe("invalid");
     // Case fields keep a schema node addressable for cross-reference checks.
@@ -103,19 +135,33 @@ describe("form model on CompiledYangSchema (§87)", () => {
         rpc ping { input { leaf count { type uint8; } } output { leaf pong { type boolean; } } } }`,
     ]);
     const model = createFormModel(schema);
-    const kinds = model.operations.map(operation => ({ kind: operation.kind, name: operation.name }));
+    const kinds = model.operations.map((operation) => ({
+      kind: operation.kind,
+      name: operation.name,
+    }));
     expect(kinds).toEqual([
-      { kind: "rpc", name: "ping" }, { kind: "action", name: "drain" },
+      { kind: "rpc", name: "ping" },
+      { kind: "action", name: "drain" },
     ]);
-    const drain = model.operations.find(operation => operation.name === "drain")!;
-    expect(drain.inputFields.map(field => field.path)).toEqual(["/sink/drain/input/force"]);
+    const drain = model.operations.find(
+      (operation) => operation.name === "drain",
+    )!;
+    expect(drain.inputFields.map((field) => field.path)).toEqual([
+      "/sink/drain/input/force",
+    ]);
     expect(drain.inputFields[0]!.scope).toBe("action-input");
-    expect(drain.outputFields.map(field => field.path)).toEqual(["/sink/drain/output/drained"]);
+    expect(drain.outputFields.map((field) => field.path)).toEqual([
+      "/sink/drain/output/drained",
+    ]);
     expect(drain.hasInput).toBe(true);
     expect(drain.hasOutput).toBe(true);
     // rpc fields also live on model.fields (the pre-§87 contract for callers).
-    expect(model.fields.map(field => field.path)).toContain("/ping/input/count");
-    expect(model.fields.map(field => field.path)).toContain("/sink/drain/input/force");
+    expect(model.fields.map((field) => field.path)).toContain(
+      "/ping/input/count",
+    );
+    expect(model.fields.map((field) => field.path)).toContain(
+      "/sink/drain/input/force",
+    );
   });
 
   it("passes notifications through untouched (operations exclude them)", async () => {
@@ -130,38 +176,58 @@ describe("form model on CompiledYangSchema (§87)", () => {
   });
 
   it("drops feature-gated enum/bit options and feature-gated nodes per the compiler's feature set (§48)", async () => {
-    const gated = await compile([
-      `module opt { yang-version 1.1; namespace "urn:tg"; prefix g;
+    const gated = await compile(
+      [
+        `module opt { yang-version 1.1; namespace "urn:tg"; prefix g;
         feature premium;
         container rack {
           leaf mode { type enumeration { enum auto; enum legacy { if-feature premium; } } }
           leaf mask { type bits { bit plain; bit fancy { if-feature premium; } } }
           leaf extra { type string; if-feature premium; }
         } }`,
-    ], { enabledFeatures: new Set() });
+      ],
+      { enabledFeatures: new Set() },
+    );
     const model = createFormModel(gated, { module: "opt" });
-    expect(model.fields.map(field => field.path)).toEqual(["/rack/mode", "/rack/mask"]);
-    const mode = model.fields.find(field => field.path === "/rack/mode")!;
+    expect(model.fields.map((field) => field.path)).toEqual([
+      "/rack/mode",
+      "/rack/mask",
+    ]);
+    const mode = model.fields.find((field) => field.path === "/rack/mode")!;
     // §48: the gated enum value disappears from the options.
-    expect(mode.options.map(option => option.value)).toEqual(["auto"]);
-    expect(validateFormValue(mode, "legacy")).toMatchObject({ status: "invalid", errors: [{ code: "type.enum" }] });
-    const mask = model.fields.find(field => field.path === "/rack/mask")!;
-    expect(mask.options.map(option => option.value)).toEqual(["plain"]);
+    expect(mode.options.map((option) => option.value)).toEqual(["auto"]);
+    expect(validateFormValue(mode, "legacy")).toMatchObject({
+      status: "invalid",
+      errors: [{ code: "type.enum" }],
+    });
+    const mask = model.fields.find((field) => field.path === "/rack/mask")!;
+    expect(mask.options.map((option) => option.value)).toEqual(["plain"]);
     // When the feature is granted, the gated value returns.
-    const granted = await compile([
-      `module opt2 { yang-version 1.1; namespace "urn:tg2"; prefix g;
+    const granted = await compile(
+      [
+        `module opt2 { yang-version 1.1; namespace "urn:tg2"; prefix g;
         feature premium;
         container rack { leaf mode { type enumeration { enum auto; enum legacy { if-feature premium; } } } } }`,
-    ], { enabledFeatures: new Set(["opt2:premium"]) });
+      ],
+      { enabledFeatures: new Set(["opt2:premium"]) },
+    );
     const enabled = createFormModel(granted, { module: "opt2" }).fields[0]!;
-    expect(enabled.options.map(option => option.value)).toEqual(["auto", "legacy"]);
+    expect(enabled.options.map((option) => option.value)).toEqual([
+      "auto",
+      "legacy",
+    ]);
     // Compiled without a feature set, every feature is available (value stays).
-    const unrestricted = createFormModel(await compile([
-      `module opt3 { yang-version 1.1; namespace "urn:tg3"; prefix g;
+    const unrestricted = createFormModel(
+      await compile([
+        `module opt3 { yang-version 1.1; namespace "urn:tg3"; prefix g;
         feature premium;
         container rack { leaf mode { type enumeration { enum auto; enum legacy { if-feature premium; } } } } }`,
-    ]), { module: "opt3" });
-    expect(unrestricted.fields[0]!.options.map(option => option.value)).toEqual(["auto", "legacy"]);
+      ]),
+      { module: "opt3" },
+    );
+    expect(
+      unrestricted.fields[0]!.options.map((option) => option.value),
+    ).toEqual(["auto", "legacy"]);
   });
 
   it("keys RESTCONF top-level resources per module through topModules", async () => {
@@ -180,7 +246,7 @@ describe("form model on CompiledYangSchema (§87)", () => {
     });
     // An explicit module option scopes the model to one module.
     const scoped = createFormModel(schema, { module: "two" });
-    expect(scoped.fields.map(field => field.path)).toEqual(["/beta/hit"]);
+    expect(scoped.fields.map((field) => field.path)).toEqual(["/beta/hit"]);
     expect(scoped.topModules).toBeUndefined();
   });
 });
