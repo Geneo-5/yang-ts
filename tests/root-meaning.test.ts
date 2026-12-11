@@ -6,8 +6,11 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  createRestconfClient, createRestconfModuleLoader, createRestconfNotificationStream,
-  parseYang, resolveModuleSet,
+  createRestconfClient,
+  createRestconfModuleLoader,
+  createRestconfNotificationStream,
+  parseYang,
+  resolveModuleSet,
 } from "../src/index.js";
 import { createRestconfGetRequest } from "../src/index.js";
 
@@ -21,19 +24,35 @@ const BREAD = `module bread { yang-version 1.1;
   leaf crust { type string; }
 }`;
 
-interface Call { url: string }
+interface Call {
+  url: string;
+}
 
-function fakeFetch(library: unknown, schemaSources: Record<string, string | undefined>, calls: Call[]) {
+function fakeFetch(
+  library: unknown,
+  schemaSources: Record<string, string | undefined>,
+  calls: Call[],
+) {
   const impl = async (url: string | URL): Promise<Response> => {
     const urlText = String(url);
     calls.push({ url: urlText });
     if (urlText.includes("modules-state") || urlText.includes("yang-library")) {
-      return { ok: true, status: 200, json: async () => library } as unknown as Response;
+      return {
+        ok: true,
+        status: 200,
+        json: async () => library,
+      } as unknown as Response;
     }
     for (const [fragment, source] of Object.entries(schemaSources)) {
       if (urlText.includes(fragment)) {
-        if (source === undefined) return { ok: false, status: 404 } as unknown as Response;
-        return { ok: true, status: 200, text: async () => source } as unknown as Response;
+        if (source === undefined) {
+          return { ok: false, status: 404 } as unknown as Response;
+        }
+        return {
+          ok: true,
+          status: 200,
+          text: async () => source,
+        } as unknown as Response;
       }
     }
     return { ok: false, status: 404 } as unknown as Response;
@@ -43,7 +62,14 @@ function fakeFetch(library: unknown, schemaSources: Record<string, string | unde
 
 const LIBRARY = {
   "ietf-yang-library:modules-state": {
-    module: [{ name: "oven", revision: "2020-01-01", "conformance-type": "implement", location: "https://host/schemas/oven.yang" }],
+    module: [
+      {
+        name: "oven",
+        revision: "2020-01-01",
+        "conformance-type": "implement",
+        location: "https://host/schemas/oven.yang",
+      },
+    ],
   },
 };
 
@@ -59,7 +85,13 @@ describe("one meaning for baseUrl and the RESTCONF root (10.1.2)", () => {
     });
     const set = await resolveModuleSet([parseYang(BREAD)], loader);
     expect(set.diagnostics).toEqual([]);
-    expect(calls.some(call => call.url === "https://host/api/restconf/data/ietf-yang-library:modules-state")).toBe(true);
+    expect(
+      calls.some(
+        (call) =>
+          call.url ===
+          "https://host/api/restconf/data/ietf-yang-library:modules-state",
+      ),
+    ).toBe(true);
   });
 
   it("loader: a baseUrl ending with the default root keeps working (deprecated, warns once)", async () => {
@@ -71,7 +103,13 @@ describe("one meaning for baseUrl and the RESTCONF root (10.1.2)", () => {
     });
     const set = await resolveModuleSet([parseYang(BREAD)], loader);
     expect(set.diagnostics).toEqual([]);
-    expect(calls.some(call => call.url === "https://host/restconf/data/ietf-yang-library:modules-state")).toBe(true);
+    expect(
+      calls.some(
+        (call) =>
+          call.url ===
+          "https://host/restconf/data/ietf-yang-library:modules-state",
+      ),
+    ).toBe(true);
     expect(warn).toHaveBeenCalledTimes(1);
     expect(warn.mock.calls[0]![0]).toMatch(/deprecat/i);
   });
@@ -85,14 +123,26 @@ describe("one meaning for baseUrl and the RESTCONF root (10.1.2)", () => {
     });
     const set = await resolveModuleSet([parseYang(BREAD)], loader);
     expect(set.diagnostics).toEqual([]);
-    expect(calls.some(call => call.url === "https://host/restconf/api/restconf/data/ietf-yang-library:modules-state")).toBe(true);
+    expect(
+      calls.some(
+        (call) =>
+          call.url ===
+          "https://host/restconf/api/restconf/data/ietf-yang-library:modules-state",
+      ),
+    ).toBe(true);
   });
 
   it("loader: schema fallback follows the server root in the new form", async () => {
     const calls: Call[] = [];
     const library = {
       "ietf-yang-library:modules-state": {
-        module: [{ name: "oven", revision: "2020-01-01", "conformance-type": "implement" }],
+        module: [
+          {
+            name: "oven",
+            revision: "2020-01-01",
+            "conformance-type": "implement",
+          },
+        ],
       },
     };
     const loader = createRestconfModuleLoader({
@@ -102,7 +152,12 @@ describe("one meaning for baseUrl and the RESTCONF root (10.1.2)", () => {
     });
     const set = await resolveModuleSet([parseYang(BREAD)], loader);
     expect(set.diagnostics).toEqual([]);
-    expect(calls.some(call => call.url === "https://host/yang?module=oven&revision=2020-01-01")).toBe(true);
+    expect(
+      calls.some(
+        (call) =>
+          call.url === "https://host/yang?module=oven&revision=2020-01-01",
+      ),
+    ).toBe(true);
   });
 
   it("stream: non-default root discovers under that root", async () => {
@@ -110,10 +165,20 @@ describe("one meaning for baseUrl and the RESTCONF root (10.1.2)", () => {
     const fetchImpl = (async (url: string | URL): Promise<Response> => {
       discoveryUrls.push(String(url));
       return {
-        ok: true, status: 200,
+        ok: true,
+        status: 200,
         json: async () => ({
           "ietf-restconf-monitoring:restconf-state": {
-            streams: { stream: [{ name: "NETCONF", access: [{ encoding: "json", location: "/streams/netconf-json" }] }] },
+            streams: {
+              stream: [
+                {
+                  name: "NETCONF",
+                  access: [
+                    { encoding: "json", location: "/streams/netconf-json" },
+                  ],
+                },
+              ],
+            },
           },
         }),
       } as unknown as Response;
@@ -122,7 +187,12 @@ describe("one meaning for baseUrl and the RESTCONF root (10.1.2)", () => {
       baseUrl: "https://host",
       restconfRoot: "/api/restconf",
       fetchImpl,
-      createEventSource: () => ({ close() { /* noop */ } }) as unknown as EventSource,
+      createEventSource: () =>
+        ({
+          close() {
+            /* noop */
+          },
+        }) as unknown as EventSource,
     });
     await subscription.ready;
     expect(discoveryUrls).toEqual([
@@ -135,7 +205,12 @@ describe("one meaning for baseUrl and the RESTCONF root (10.1.2)", () => {
     const urls: string[] = [];
     const fetchImpl = (async (url: string | URL): Promise<Response> => {
       urls.push(String(url));
-      return { ok: true, status: 200, headers: new Headers(), json: async () => ({}) } as unknown as Response;
+      return {
+        ok: true,
+        status: 200,
+        headers: new Headers(),
+        json: async () => ({}),
+      } as unknown as Response;
     }) as unknown as typeof fetch;
     const client = createRestconfClient({ baseUrl: "https://host", fetchImpl });
     await client.send(createRestconfGetRequest([], "/api/restconf"));
