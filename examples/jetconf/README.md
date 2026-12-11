@@ -3,8 +3,9 @@
 A real RESTCONF server — **CZ-NIC jetconf 0.3.6** with the **jukebox** backend —
 and a small static site that talks to it through the yang-ts engine. It exists to
 show what the engine can do against a live server: discovery, compile of the
-embedded model, entry writes staged then committed, entry reads from the running
-datastore.
+embedded model, entry reads from the running datastore, per-entry writes staged
+then committed (album, song, playlist, playlist song) and the `play` RPC — form
+fields generated from the compiled form model.
 
 This is a **demo**, not part of CI. Images are built and verified by hand; they
 are not exercised by the gate.
@@ -37,7 +38,8 @@ docker run -d --name yang-ts-demo-jetconf -p 18081:80 yang-ts-demo-jetconf
 
 The site compiles the pinned `example-jukebox@2016-08-15.yang` model in the
 browser (it is not served by the server — see gaps) and drives the server:
-discovery → compile → add an artist → check → delete → conf-commit.
+discovery → compile → read an artist → stage an album / song / playlist /
+playlist song → invoke the `play` RPC → conf-commit.
 
 ## What is recorded (Jetconf 0.3.6 gaps)
 
@@ -48,6 +50,17 @@ discovery → compile → add an artist → check → delete → conf-commit.
 - `.well-known/host-meta` answers 404 — discovery falls back to `/restconf`.
 - `conf-start` answers 400 `operation-not-supported` — writes commit via
   `jetconf:conf-commit` only.
+- Container-level writes are unsupported (transport operation-not-supported) —
+  `player/gap` cannot be patched; writes happen per entry.
+- Album-level `DELETE` wedges `conf-commit` (staging sticks, commit answers
+  400 `instance-required` / `SemanticError: None`) — recovery is a container
+  restart, which reloads the seed data. Entry deletes are therefore not offered
+  in the demo.
+- Instance-identifier predicates use single-quoted values
+  (`artist[name='Foo Fighters']`) — values containing a single quote would break
+  the predicate (recorded, not exercised).
+- The `play` RPC indexes playlist songs 0-based and resolves each song's `id`
+  via instance-identifier; it answers 204 (empty body) on success.
 
 ## Maintenance
 
