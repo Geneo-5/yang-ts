@@ -20,7 +20,9 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..");
 const server = process.argv[2];
 if (!["jetconf", "clixon", "freeconf", "rousette"].includes(server)) {
-  console.error("usage: node scripts/build-demo-site.mjs <jetconf|clixon|freeconf|rousette>");
+  console.error(
+    "usage: node scripts/build-demo-site.mjs <jetconf|clixon|freeconf|rousette>",
+  );
   process.exit(2);
 }
 
@@ -35,10 +37,35 @@ async function ensureModel() {
   await mkdir(yangDir, { recursive: true });
   if (server === "jetconf") {
     const target = path.join(yangDir, "example-jukebox@2016-08-15.yang");
-    try { await access(target); return; } catch { /* fetch below */ }
+    try {
+      await access(target);
+      return;
+    } catch {
+      /* fetch below */
+    }
     const tmp = path.join(yangDir, ".jukebox.tar.gz");
-    execFileSync("curl", ["-fsSL", "-o", tmp, `https://codeload.github.com/CZ-NIC/jukebox-jetconf/tar.gz/${JUKEBOX_COMMIT}`], { stdio: "inherit" });
-    execFileSync("tar", ["-xzf", tmp, "-C", yangDir, "--strip-components=2", `jukebox-jetconf-${JUKEBOX_COMMIT}/yang-modules/example-jukebox@2016-08-15.yang`], { stdio: "inherit" });
+    execFileSync(
+      "curl",
+      [
+        "-fsSL",
+        "-o",
+        tmp,
+        `https://codeload.github.com/CZ-NIC/jukebox-jetconf/tar.gz/${JUKEBOX_COMMIT}`,
+      ],
+      { stdio: "inherit" },
+    );
+    execFileSync(
+      "tar",
+      [
+        "-xzf",
+        tmp,
+        "-C",
+        yangDir,
+        "--strip-components=2",
+        `jukebox-jetconf-${JUKEBOX_COMMIT}/yang-modules/example-jukebox@2016-08-15.yang`,
+      ],
+      { stdio: "inherit" },
+    );
     const { unlink } = await import("node:fs/promises");
     await unlink(tmp);
   } else if (server === "clixon") {
@@ -46,23 +73,50 @@ async function ensureModel() {
     // (clixon-config + its import closure) so the site can compile it.
     const target = path.join(yangDir, "clixon-config@2026-06-01.yang");
     const manifest = path.join(yangDir, "library.ts");
-    try { await access(target); await access(manifest); return; } catch { /* fetch below */ }
+    try {
+      await access(target);
+      await access(manifest);
+      return;
+    } catch {
+      /* fetch below */
+    }
     const tmp = path.join(yangDir, ".clixon.deb");
-    execFileSync("curl", ["-fsSL", "-o", tmp, CLIXON_DEB], { stdio: "inherit" });
-    execFileSync("dpkg-deb", ["-x", tmp, path.join(yangDir, ".deb-root")], { stdio: "inherit" });
+    execFileSync("curl", ["-fsSL", "-o", tmp, CLIXON_DEB], {
+      stdio: "inherit",
+    });
+    execFileSync("dpkg-deb", ["-x", tmp, path.join(yangDir, ".deb-root")], {
+      stdio: "inherit",
+    });
     const { readdir, copyFile: copyOne } = await import("node:fs/promises");
     const libDir = path.join(yangDir, ".deb-root", "usr/local/share/clixon");
-    const files = (await readdir(libDir)).filter(file => file.endsWith(".yang")).sort();
-    for (const file of files) await copyOne(path.join(libDir, file), path.join(yangDir, file));
-    const { rm, unlink, writeFile: writeManifest } = await import("node:fs/promises");
+    const files = (await readdir(libDir))
+      .filter((file) => file.endsWith(".yang"))
+      .sort();
+    for (const file of files)
+      await copyOne(path.join(libDir, file), path.join(yangDir, file));
+    const {
+      rm,
+      unlink,
+      writeFile: writeManifest,
+    } = await import("node:fs/promises");
     await rm(path.join(yangDir, ".deb-root"), { recursive: true, force: true });
     await unlink(tmp);
     // Manifest mapping module argument -> bundled text, consumed by the site.
-    const imports = files.map((file, index) => `import m${index} from "./${file}";`).join("\n");
-    const entries = files.map((file, index) => `  "${file.split("@")[0]}": m${index},`).join("\n");
-    await writeManifest(path.join(yangDir, "library.ts"), `${imports}\n\nexport const LIBRARY: Record<string, string> = {\n${entries}\n};\n`);
+    const imports = files
+      .map((file, index) => `import m${index} from "./${file}";`)
+      .join("\n");
+    const entries = files
+      .map((file, index) => `  "${file.split("@")[0]}": m${index},`)
+      .join("\n");
+    await writeManifest(
+      path.join(yangDir, "library.ts"),
+      `${imports}\n\nexport const LIBRARY: Record<string, string> = {\n${entries}\n};\n`,
+    );
   } else if (server === "rousette") {
-    await copyFile(path.join(root, "examples", "oven.yang"), path.join(yangDir, "oven.yang"));
+    await copyFile(
+      path.join(root, "examples", "oven.yang"),
+      path.join(yangDir, "oven.yang"),
+    );
   }
   // freeconf: no model — the car model is embedded in the Go binary.
 }
@@ -88,4 +142,6 @@ const index = await readFile(path.join(siteDir, "index.html"), "utf8");
 await writeFile(path.join(distDir, "index.html"), index);
 
 const bundle = await readFile(path.join(distDir, "bundle.js"), "utf8");
-console.log(`Wrote examples/${server}/site/dist/ (bundle ${(bundle.length / 1024).toFixed(0)} kB)`);
+console.log(
+  `Wrote examples/${server}/site/dist/ (bundle ${(bundle.length / 1024).toFixed(0)} kB)`,
+);
