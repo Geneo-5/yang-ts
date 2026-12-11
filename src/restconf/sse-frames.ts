@@ -18,7 +18,9 @@ export interface SseFrameParser {
   push(text: string): void;
 }
 
-export function createSseFrameParser(handlers: SseFrameHandlers): SseFrameParser {
+export function createSseFrameParser(
+  handlers: SseFrameHandlers,
+): SseFrameParser {
   let buffer = "";
 
   const dispatch = (raw: string): void => {
@@ -26,21 +28,35 @@ export function createSseFrameParser(handlers: SseFrameHandlers): SseFrameParser
     let frameId: string | undefined;
     let retry: number | undefined;
     for (const line of raw.split(/\r?\n/)) {
-      if (line === "" || line.startsWith(":")) continue;
+      if (line === "" || line.startsWith(":")) {
+        continue;
+      }
       const colon = line.indexOf(":");
       const field = colon === -1 ? line : line.slice(0, colon);
       let value = colon === -1 ? "" : line.slice(colon + 1);
-      if (value.startsWith(" ")) value = value.slice(1);
-      if (field === "data") dataLines.push(value);
-      else if (field === "id") frameId = value;
-      else if (field === "retry") {
+      if (value.startsWith(" ")) {
+        value = value.slice(1);
+      }
+      if (field === "data") {
+        dataLines.push(value);
+      } else if (field === "id") {
+        frameId = value;
+      } else if (field === "retry") {
         const parsed = Number.parseInt(value, 10);
-        if (Number.isFinite(parsed) && parsed >= 0) retry = parsed;
+        if (Number.isFinite(parsed) && parsed >= 0) {
+          retry = parsed;
+        }
       }
     }
-    if (frameId !== undefined) handlers.onId?.(frameId);
-    if (retry !== undefined) handlers.onRetry?.(retry);
-    if (dataLines.length === 0) return;
+    if (frameId !== undefined) {
+      handlers.onId?.(frameId);
+    }
+    if (retry !== undefined) {
+      handlers.onRetry?.(retry);
+    }
+    if (dataLines.length === 0) {
+      return;
+    }
     handlers.onData(dataLines.join("\n"));
   };
 
@@ -49,7 +65,9 @@ export function createSseFrameParser(handlers: SseFrameHandlers): SseFrameParser
       buffer += text;
       const parts = buffer.split(/\r?\n\r?\n/);
       buffer = parts.pop() ?? "";
-      for (const frame of parts) dispatch(frame);
+      for (const frame of parts) {
+        dispatch(frame);
+      }
     },
   };
 }
