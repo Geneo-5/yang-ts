@@ -7,14 +7,17 @@ Audience: any agent working in this repository. Human-facing equivalents live in
 The CI file (`.github/workflows/ci.yml`) is the source of truth; if it gains a check, this list gains it too.
 
 1. `npm run typecheck` — src and tests (`tsc --noEmit` + `tsc -p tsconfig.tests.json --noEmit`).
-2. `npm run lint` — ESLint (typescript-eslint + eslint-plugin-react-hooks). Unused vars/imports are **errors**.
-3. `npm test` — full suite (build via `pretest`; the real-browser suite needs Chromium — `npx playwright install chromium` — and announces its own skip otherwise).
-4. `npm run test:coverage` — same suite with v8 coverage; thresholds in `vitest.config.ts` fail the gate below their floor.
-5. `npm run next-static:e2e` — Next.js static-export build, server-free audit and browser E2E.
-6. `npm run next-static:e2e:basepath` — the same under a non-root `basePath`.
-7. `npm audit` — zero known vulnerabilities; a finding is triaged, never ignored.
+2. `npm run format:check` — Prettier (house style, `doc/STYLE.md`); must be clean.
+3. `npm run lint` — ESLint (typescript-eslint + eslint-plugin-react-hooks + the house-style rules). Unused vars/imports are **errors**.
+4. `npm test` — full suite (build via `pretest`; the real-browser suite needs Chromium — `npx playwright install chromium` — and announces its own skip otherwise).
+5. `npm run test:coverage` — same suite with v8 coverage; thresholds in `vitest.config.ts` fail the gate below their floor.
+6. `npm run next-static:e2e` — Next.js static-export build, server-free audit and browser E2E.
+7. `npm run next-static:e2e:basepath` — the same under a non-root `basePath`.
+8. `npm audit` — zero known vulnerabilities; a finding is triaged, never ignored.
 
 Do not commit or push unless every check passes. If one fails, fix or triage it first — never push past a red check.
+
+House style lives in `doc/STYLE.md` (Prettier at 80 columns, break after the control-flow keyword, markdown deliberately out of `format:check`). Read it before reformatting; a file that just went through Prettier or an ESLint fixer gets a scoped complexity check before it is committed.
 
 ## Locks that ride the gate
 

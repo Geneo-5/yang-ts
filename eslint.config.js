@@ -1,6 +1,7 @@
 import reactHooks from "eslint-plugin-react-hooks";
 import complexity from "eslint-plugin-complexity";
 import tseslint from "typescript-eslint";
+import noSingleLineControlFlow from "./eslint-rules/no-single-line-control-flow.mjs";
 
 export default tseslint.config(
   {
@@ -17,7 +18,13 @@ export default tseslint.config(
   ...tseslint.configs.recommended,
   {
     files: ["src/**/*.ts", "tests/**/*.ts"],
-    plugins: { "react-hooks": reactHooks, complexity },
+    plugins: {
+      "react-hooks": reactHooks,
+      complexity,
+      local: {
+        rules: { "no-single-line-control-flow": noSingleLineControlFlow },
+      },
+    },
     rules: {
       // Error-level: these catch real bugs and are enforced in CI.
       "react-hooks/rules-of-hooks": "error",
@@ -30,12 +37,18 @@ export default tseslint.config(
       "@typescript-eslint/no-unused-vars": "error",
       // Strict equality everywhere; `null` comparisons stay allowed (the
       // codebase uses `x == null` to cover both null and undefined).
-      "eqeqeq": ["error", "always", { null: "ignore" }],
+      eqeqeq: ["error", "always", { null: "ignore" }],
       // No `any` anywhere — tests included (ROADMAP Stage 11 backlog).
       "@typescript-eslint/no-explicit-any": "error",
+      // House style (doc/STYLE.md): every control-flow construct carries a
+      // block, and no control-flow body rides the header line. curly:all bans
+      // bare bodies; the local rule names the actual house rule and fires even
+      // on block-bodied one-liners.
+      curly: ["error", "all"],
+      "local/no-single-line-control-flow": "error",
       // Tests: ceiling kept at 20 by user decision 2026-12-10 (metadata-validation
       // and prepare-mounts were split to fit); tighten at the end of the roadmap.
-      "complexity": ["error", { max: 20 }],
+      complexity: ["error", { max: 20 }],
     },
   },
   {
@@ -48,7 +61,7 @@ export default tseslint.config(
       // exception (compileYangModules, makeNode, validateType, tokenize,
       // walkFields, canonicalFormOf, validateFormValue, visit). Tighten only at
       // the end of the roadmap.
-      "complexity": ["error", { max: 35 }],
+      complexity: ["error", { max: 35 }],
     },
   },
 );

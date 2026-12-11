@@ -1,0 +1,17 @@
+dist/
+coverage/
+node_modules/
+.next/
+examples/next-static/.next/
+examples/next-static/out/
+examples/standalone.html
+package-lock.json
+tests/interop/certs/out/
+tests/interop/clixon-data/
+.vibe/
+*.swp
+eslint.probe.config.mjs
+# Markdown is intentionally out of format:check: prose records are
+# byte-sensitive (doc/roadmap/*.md carries a byte-for-byte archive claim) and
+# emphasis/indent churn would break it. House style targets code.
+*.md
