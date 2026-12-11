@@ -82,6 +82,34 @@ the page stays inert. Serve the export yourself (for example
 [../doc/NEXTJS.md](../doc/NEXTJS.md) for deployment constraints and the reduced
 Next 15 CI leg.
 
+## Demo servers
+
+One folder per RESTCONF server: a docker image (server + Caddy) plus a small
+React static site that talks to the live server through the yang-ts engine.
+These are **demos, not CI** — images are built and verified by hand, never
+exercised by the gate. Transport is plain HTTP (a browser cannot do mTLS);
+Caddy serves the page and proxies `/restconf`. Models are delivered at build
+time from pinned upstream artifacts — never vendored into the repo.
+
+| Folder | Server | Host port | What the site shows |
+| --- | --- | --- | --- |
+| `jetconf/` | CZ-NIC jetconf 0.3.6 + jukebox backend | 18081 | Discovery → compile embedded jukebox → add artist → conf-commit → check → delete |
+| `clixon/` | clicon/clixon 7.9.0 | 18082 | Discovery → compile embedded library → bootstrap PUT → leaf read/edit (`CLICON_CLI_TAB_MODE`) |
+| `freeconf/` | freeconf/restconf (car demo) | 18083 | Discovery → car GET → live PATCH on `speed` (model embedded in the Go binary — compile honestly unavailable) |
+| `rousette/` | CESNET/rousette (oven.yang) | 18084 | *(not started — LAST, after the others and the roadmap are finished)* |
+
+Build and run any demo from the repo root:
+
+```bash
+node scripts/build-demo-site.mjs <server>   # jetconf | clixon | freeconf | rousette
+docker build -t yang-ts-demo-<server> examples/<server>
+docker run -d --name yang-ts-demo-<server> -p <port>:80 yang-ts-demo-<server>
+# open http://127.0.0.1:<port>
+```
+
+See each folder's README for the transport divergence, the recorded gaps, and
+the maintenance notes.
+
 ## Quick map
 
 | File | What it is | How to run / test |
@@ -91,3 +119,4 @@ Next 15 CI leg.
 | `standalone.html` | Generated self-contained demo | Double-click; `npx vitest run tests/real-browser.test.ts` |
 | `standalone.template.html` | Source of `standalone.html` | Edit, then `npm run build` |
 | `next-static/` | Next.js static-export console | `npm run next-static:serve` / `:e2e` |
+| `jetconf/` `clixon/` `freeconf/` `rousette/` | RESTCONF demo images + sites | See "Demo servers" above |
