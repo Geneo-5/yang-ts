@@ -14,7 +14,10 @@
  */
 import { readdir, mkdir, writeFile } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
-import { parseYangRuntimeConfig, YangRuntimeConfigError } from "../next/runtime-config.js";
+import {
+  parseYangRuntimeConfig,
+  YangRuntimeConfigError,
+} from "../next/runtime-config.js";
 
 export class InitError extends Error {
   constructor(message: string) {
@@ -46,7 +49,9 @@ export function canonicalOrigin(value: string): string {
   try {
     return parseYangRuntimeConfig({ restconfOrigin: value }).restconfOrigin!;
   } catch (error) {
-    if (error instanceof YangRuntimeConfigError) throw new InitError(`--connect-src: ${error.message}`);
+    if (error instanceof YangRuntimeConfigError) {
+      throw new InitError(`--connect-src: ${error.message}`);
+    }
     throw error;
   }
 }
@@ -145,27 +150,38 @@ const TSCONFIG = `{
 `;
 
 function packageJson(dir: string): string {
-  const name = basename(dir).toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "") || "yang-console";
-  return `${JSON.stringify({
-    name,
-    version: "0.1.0",
-    private: true,
-    scripts: {
-      build: "next build",
-      dev: "next dev",
-      precompile: "yang-browser-engine precompile ./yang/*.yang --out public",
-      "check-export": "yang-browser-engine check-export out",
+  const name =
+    basename(dir)
+      .toLowerCase()
+      .replace(/[^a-z0-9._-]+/g, "-")
+      .replace(/^-+|-+$/g, "") || "yang-console";
+  return `${JSON.stringify(
+    {
+      name,
+      version: "0.1.0",
+      private: true,
+      scripts: {
+        build: "next build",
+        dev: "next dev",
+        precompile: "yang-browser-engine precompile ./yang/*.yang --out public",
+        "check-export": "yang-browser-engine check-export out",
+      },
+      dependencies: {
+        next: "^16",
+        react: "^19",
+        "react-dom": "^19",
+        "yang-browser-engine": "^0.1.0",
+      },
     },
-    dependencies: {
-      "next": "^16",
-      "react": "^19",
-      "react-dom": "^19",
-      "yang-browser-engine": "^0.1.0",
-    },
-  }, null, 2)}\n`;
+    null,
+    2,
+  )}\n`;
 }
 
-export async function initNext(dir: string, options: InitNextOptions = {}): Promise<InitNextResult> {
+export async function initNext(
+  dir: string,
+  options: InitNextOptions = {},
+): Promise<InitNextResult> {
   const root = resolve(dir);
   const origins = (options.connectSrc ?? []).map(canonicalOrigin);
   const csp = buildCsp(origins);
@@ -174,10 +190,14 @@ export async function initNext(dir: string, options: InitNextOptions = {}): Prom
   try {
     entries = await readdir(root);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+      throw error;
+    }
   }
   if (entries.length > 0) {
-    throw new InitError(`directory '${root}' is not empty — refusing to overwrite`);
+    throw new InitError(
+      `directory '${root}' is not empty — refusing to overwrite`,
+    );
   }
 
   const files: { path: string; content: string }[] = [
@@ -199,5 +219,5 @@ export async function initNext(dir: string, options: InitNextOptions = {}): Prom
     await mkdir(join(full, ".."), { recursive: true });
     await writeFile(full, file.content);
   }
-  return { files: files.map(file => file.path), csp };
+  return { files: files.map((file) => file.path), csp };
 }
