@@ -9,18 +9,27 @@
  * scheme or origin — no double slash; an empty basePath gives `/<path>`. An
  * absolute `http(s)://` or protocol-relative URL passes through untouched.
  */
-export function yangAssetUrl(path: string, options?: { basePath?: string | undefined }): string {
+export function yangAssetUrl(
+  path: string,
+  options?: { basePath?: string | undefined },
+): string {
   // Absolute or protocol-relative URLs are already fully qualified — never prefix them.
-  if (/^https?:\/\//i.test(path) || path.startsWith("//")) return path;
+  if (/^https?:\/\//i.test(path) || path.startsWith("//")) {
+    return path;
+  }
   const basePath = options?.basePath ?? inlinedBasePath();
   const base = basePath.replace(/^\/+|\/+$/g, "");
   const rel = path.replace(/^\/+|\/+$/g, "");
-  if (base === "") return `/${rel}`;
+  if (base === "") {
+    return `/${rel}`;
+  }
   return rel === "" ? `/${base}/` : `/${base}/${rel}`;
 }
 
 /** The build-time inline; absent off-Next hosts (and behind the guard everywhere else). */
 function inlinedBasePath(): string {
-  if (typeof process === "undefined") return "";
+  if (typeof process === "undefined") {
+    return "";
+  }
   return process.env.NEXT_PUBLIC_BASE_PATH ?? "";
 }
