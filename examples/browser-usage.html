@@ -1,29 +1,59 @@
 <!doctype html>
 <html lang="en">
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>YANG browser parser example</title>
   <body>
     <h1>Sysrepo oven: build an RPC request</h1>
-    <p>This demo reads the oven YANG file in the browser, validates the RPC input, and previews a RESTCONF request. It does not send it. This page needs ES modules over HTTP: serve the repository root with any static server (<code>npx serve</code>, the VS Code Live Server extension, …) and open it at <code>/examples/browser-usage.html</code>. The engine is imported from the bundled <code>dist/browser.js</code> (built by <code>npm run build</code>) — <code>dist/index.js</code> keeps Node-only bare specifiers and cannot run in a browser. To open the demo straight from the file system (double-click or <code>file:</code> URL), use <code>standalone.html</code> next to it — it bundles the engine and the schema inline.</p>
+    <p>
+      This demo reads the oven YANG file in the browser, validates the RPC
+      input, and previews a RESTCONF request. It does not send it. This page
+      needs ES modules over HTTP: serve the repository root with any static
+      server (<code>npx serve</code>, the VS Code Live Server extension, …) and
+      open it at <code>/examples/browser-usage.html</code>. The engine is
+      imported from the bundled <code>dist/browser.js</code> (built by
+      <code>npm run build</code>) — <code>dist/index.js</code> keeps Node-only
+      bare specifiers and cannot run in a browser. To open the demo straight
+      from the file system (double-click or <code>file:</code> URL), use
+      <code>standalone.html</code> next to it — it bundles the engine and the
+      schema inline.
+    </p>
     <label for="time">Insert-food timing</label>
     <select id="time"></select>
     <pre id="result" aria-live="polite"></pre>
     <script type="module">
-      import { createFormModel, createRestconfRpcRequest, parseYang, validateFormValue } from "../dist/browser.js";
+      import {
+        createFormModel,
+        createRestconfRpcRequest,
+        parseYang,
+        validateFormValue,
+      } from "../dist/browser.js";
 
       const result = document.querySelector("#result");
       // Surface every failure in the page: a silent blank page is the worst outcome.
-      const fail = message => { result.textContent = message; };
+      const fail = (message) => {
+        result.textContent = message;
+      };
       try {
-        if (location.protocol === "file:") throw new Error("This page needs modules over HTTP — use examples/standalone.html when opening from the file system (see the note above).");
+        if (location.protocol === "file:")
+          throw new Error(
+            "This page needs modules over HTTP — use examples/standalone.html when opening from the file system (see the note above).",
+          );
         const response = await fetch("./oven.yang");
-        if (!response.ok) throw new Error(`Could not load oven.yang (${response.status} ${response.statusText})`);
+        if (!response.ok)
+          throw new Error(
+            `Could not load oven.yang (${response.status} ${response.statusText})`,
+          );
         const module = parseYang(await response.text());
         const form = createFormModel(module);
-        const operation = form.operations.find(item => item.name === "insert-food");
-        const field = form.fields.find(item => item.path === "/insert-food/input/time");
-        if (!operation || !field || field.control !== "enum") throw new Error("Expected insert-food RPC with an enum input");
+        const operation = form.operations.find(
+          (item) => item.name === "insert-food",
+        );
+        const field = form.fields.find(
+          (item) => item.path === "/insert-food/input/time",
+        );
+        if (!operation || !field || field.control !== "enum")
+          throw new Error("Expected insert-food RPC with an enum input");
 
         const select = document.querySelector("#time");
         for (const option of field.options) {
@@ -35,10 +65,15 @@
         }
         select.addEventListener("change", () => {
           const validation = validateFormValue(field, select.value);
-          result.textContent = validation.status === "valid"
-            ? JSON.stringify(createRestconfRpcRequest(operation, { time: select.value }), null, 2)
-            : validation.errors.map(error => error.message).join("\n")
-              || `Validation needs more schema/context: ${validation.pending.map(item => `${item.kind}: ${item.expression}`).join("; ")}`;
+          result.textContent =
+            validation.status === "valid"
+              ? JSON.stringify(
+                  createRestconfRpcRequest(operation, { time: select.value }),
+                  null,
+                  2,
+                )
+              : validation.errors.map((error) => error.message).join("\n") ||
+                `Validation needs more schema/context: ${validation.pending.map((item) => `${item.kind}: ${item.expression}`).join("; ")}`;
         });
         select.dispatchEvent(new Event("change"));
       } catch (error) {
