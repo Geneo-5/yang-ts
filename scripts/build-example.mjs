@@ -28,12 +28,18 @@ const engine = outputFiles[0].text;
 let html = await readFile(template, "utf8");
 // Use replacement functions: a plain string would interpret $&/$' sequences
 // present in the generated code.
-html = html.replace("/*__ENGINE__*/", () => engine).replace("/*__YANG__*/", () => embeddedYang);
+html = html
+  .replace("/*__ENGINE__*/", () => engine)
+  .replace("/*__YANG__*/", () => embeddedYang);
 if (html.includes("/*__ENGINE__*/") || html.includes("/*__YANG__*/")) {
-  throw new Error("Failed to inject the engine bundle or the YANG source into the template");
+  throw new Error(
+    "Failed to inject the engine bundle or the YANG source into the template",
+  );
 }
 await writeFile(output, html);
-console.log(`Wrote ${path.relative(root, output)} (${(html.length / 1024).toFixed(0)} kB)`);
+console.log(
+  `Wrote ${path.relative(root, output)} (${(html.length / 1024).toFixed(0)} kB)`,
+);
 
 // The ES-module example (examples/browser-usage.html) imports the engine over
 // HTTP. dist/index.js keeps bare specifiers (e.g. the CJS "xpath" package) that
@@ -49,4 +55,6 @@ const { outputFiles: browserFiles } = await build({
 const browserOutput = path.join(root, "dist", "browser.js");
 await mkdir(path.dirname(browserOutput), { recursive: true });
 await writeFile(browserOutput, browserFiles[0].text);
-console.log(`Wrote ${path.relative(root, browserOutput)} (${(browserFiles[0].text.length / 1024).toFixed(0)} kB)`);
+console.log(
+  `Wrote ${path.relative(root, browserOutput)} (${(browserFiles[0].text.length / 1024).toFixed(0)} kB)`,
+);
