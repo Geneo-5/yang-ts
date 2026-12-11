@@ -9,9 +9,19 @@
 import type { YangModule, YangStatement } from "./ast.js";
 
 /** One enclosing grouping level of a scope chain, with its declaring document for prefix resolution. */
-export interface ScopeLevel { statement: YangStatement; document: YangModule }
-export interface SymbolEntry { statement: YangStatement; document: YangModule; scope: readonly ScopeLevel[] }
-export interface FamilyIndex { typedefs: Map<string, SymbolEntry>; groupings: Map<string, SymbolEntry> }
+export interface ScopeLevel {
+  statement: YangStatement;
+  document: YangModule;
+}
+export interface SymbolEntry {
+  statement: YangStatement;
+  document: YangModule;
+  scope: readonly ScopeLevel[];
+}
+export interface FamilyIndex {
+  typedefs: Map<string, SymbolEntry>;
+  groupings: Map<string, SymbolEntry>;
+}
 
 export interface FamilyIndexDeps {
   parentModuleFor: (context: YangModule) => YangModule;
@@ -21,7 +31,12 @@ export interface FamilyIndexDeps {
 
 export interface FamilyIndexAccess {
   familyIndexOf: (module: YangModule) => FamilyIndex;
-  findSymbol: (kind: "typedef" | "grouping", scope: readonly ScopeLevel[], module: YangModule, name: string) => SymbolEntry | undefined;
+  findSymbol: (
+    kind: "typedef" | "grouping",
+    scope: readonly ScopeLevel[],
+    module: YangModule,
+    name: string,
+  ) => SymbolEntry | undefined;
 }
 
 export function createFamilyIndex(deps: FamilyIndexDeps): FamilyIndexAccess {
@@ -37,8 +52,20 @@ export function createFamilyIndex(deps: FamilyIndexDeps): FamilyIndexAccess {
       index = { typedefs: new Map(), groupings: new Map() };
       for (const source of [parent, ...submodulesFor(parent)]) {
         for (const child of source.children) {
-          if (child.keyword === "typedef" && child.argument) index.typedefs.set(child.argument, { statement: child, document: source, scope: [] });
-          if (child.keyword === "grouping" && child.argument) index.groupings.set(child.argument, { statement: child, document: source, scope: [] });
+          if (child.keyword === "typedef" && child.argument) {
+            index.typedefs.set(child.argument, {
+              statement: child,
+              document: source,
+              scope: [],
+            });
+          }
+          if (child.keyword === "grouping" && child.argument) {
+            index.groupings.set(child.argument, {
+              statement: child,
+              document: source,
+              scope: [],
+            });
+          }
         }
       }
       familyIndexes.set(key, index);
@@ -51,12 +78,27 @@ export function createFamilyIndex(deps: FamilyIndexDeps): FamilyIndexAccess {
    * shadows outer and shadows top-level; a module's own prefix and its
    * imports resolve in the declaring document.
    */
-  const findSymbol = (kind: "typedef" | "grouping", scope: readonly ScopeLevel[], module: YangModule, name: string): SymbolEntry | undefined => {
+  const findSymbol = (
+    kind: "typedef" | "grouping",
+    scope: readonly ScopeLevel[],
+    module: YangModule,
+    name: string,
+  ): SymbolEntry | undefined => {
     for (let index = scope.length - 1; index >= 0; index--) {
-      const found = scope[index]!.statement.children.find(child => child.keyword === kind && child.argument === name);
-      if (found) return { statement: found, document: scope[index]!.document, scope: scope.slice(0, index + 1) };
+      const found = scope[index]!.statement.children.find(
+        (child) => child.keyword === kind && child.argument === name,
+      );
+      if (found) {
+        return {
+          statement: found,
+          document: scope[index]!.document,
+          scope: scope.slice(0, index + 1),
+        };
+      }
     }
-    return familyIndexOf(module)[kind === "typedef" ? "typedefs" : "groupings"].get(name);
+    return familyIndexOf(module)[
+      kind === "typedef" ? "typedefs" : "groupings"
+    ].get(name);
   };
   return { familyIndexOf, findSymbol };
 }
