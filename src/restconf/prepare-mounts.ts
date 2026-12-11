@@ -27,14 +27,37 @@
  * content-id); an inline mount serves only a single-instance mount point:
  * several instances may carry different schemas, so those answer unavailable.
  */
-import { readSchemaMounts, type SchemaMountEntry, type SchemaMountsResult } from "./schema-mounts.js";
-import { discoverMountPointInstances, type DiscoveredMountInstance } from "./mount-instances.js";
-import { readMountedYangLibrary, type MountedYangLibrary } from "./mount-library.js";
-import { compileMountedSchema, createMountedSchemaCache, type MountedSchemaCache } from "./mounted-schema.js";
-import { nodeToRestconfDatastorePath, type RestconfDatastore } from "./paths.js";
+import {
+  readSchemaMounts,
+  type SchemaMountEntry,
+  type SchemaMountsResult,
+} from "./schema-mounts.js";
+import {
+  discoverMountPointInstances,
+  type DiscoveredMountInstance,
+} from "./mount-instances.js";
+import {
+  readMountedYangLibrary,
+  type MountedYangLibrary,
+} from "./mount-library.js";
+import {
+  compileMountedSchema,
+  createMountedSchemaCache,
+  type MountedSchemaCache,
+} from "./mounted-schema.js";
+import {
+  nodeToRestconfDatastorePath,
+  type RestconfDatastore,
+} from "./paths.js";
 import type { RestconfClient } from "./client.js";
-import type { CompiledSchemaNode, CompiledYangSchema } from "../yang/compiler.js";
-import type { MountedSchemaProvider, MountedSchemaResult } from "../validation/validate-instance.js";
+import type {
+  CompiledSchemaNode,
+  CompiledYangSchema,
+} from "../yang/compiler.js";
+import type {
+  MountedSchemaProvider,
+  MountedSchemaResult,
+} from "../validation/validate-instance.js";
 
 export type PreparedInstanceStatus = "compiled" | "void" | "unavailable";
 
@@ -103,23 +126,45 @@ class BudgetExceededError extends Error {}
 class LibraryReadError extends Error {}
 
 function checkOptions(options: PrepareSchemaMountsOptions): void {
-  if (options.signal?.aborted) throw options.signal.reason ?? new DOMException("The preparation was aborted.", "AbortError");
-  if (options.maxInstances !== undefined && (!Number.isInteger(options.maxInstances) || options.maxInstances < 1)) {
+  if (options.signal?.aborted) {
+    throw (
+      options.signal.reason ??
+      new DOMException("The preparation was aborted.", "AbortError")
+    );
+  }
+  if (
+    options.maxInstances !== undefined &&
+    (!Number.isInteger(options.maxInstances) || options.maxInstances < 1)
+  ) {
     throw new Error("maxInstances must be a positive integer");
   }
 }
 
-async function readLibrary(path: NonNullable<DiscoveredMountInstance["path"]>, entry: SchemaMountEntry, mountPoint: CompiledSchemaNode, context: PreparationContext): Promise<MountedYangLibrary | undefined> {
+async function readLibrary(
+  path: NonNullable<DiscoveredMountInstance["path"]>,
+  entry: SchemaMountEntry,
+  mountPoint: CompiledSchemaNode,
+  context: PreparationContext,
+): Promise<MountedYangLibrary | undefined> {
   if (entry.kind === "shared-schema") {
     const anchored = context.anchorByMountPoint.get(mountPoint);
-    if (anchored) return anchored;
+    if (anchored) {
+      return anchored;
+    }
   }
   const { options } = context;
-  if (options.maxInstances !== undefined && context.reads >= options.maxInstances) throw new BudgetExceededError();
+  if (
+    options.maxInstances !== undefined &&
+    context.reads >= options.maxInstances
+  ) {
+    throw new BudgetExceededError();
+  }
   let library: MountedYangLibrary | undefined;
   try {
     library = await readMountedYangLibrary(options.client, path, {
-      ...(options.libraryResource ? { libraryResource: options.libraryResource } : {}),
+      ...(options.libraryResource
+        ? { libraryResource: options.libraryResource }
+        : {}),
       ...(options.datastore ? { datastore: options.datastore } : {}),
       ...(options.signal ? { signal: options.signal } : {}),
     });
@@ -128,30 +173,61 @@ async function readLibrary(path: NonNullable<DiscoveredMountInstance["path"]>, e
     throw new LibraryReadError(String(error));
   }
   context.reads++;
-  if (library && entry.kind === "shared-schema") context.anchorByMountPoint.set(mountPoint, library);
+  if (library && entry.kind === "shared-schema") {
+    context.anchorByMountPoint.set(mountPoint, library);
+  }
   return library;
 }
 
-async function processInstance(instance: DiscoveredMountInstance, entry: SchemaMountEntry | undefined, context: PreparationContext): Promise<Outcome> {
+async function processInstance(
+  instance: DiscoveredMountInstance,
+  entry: SchemaMountEntry | undefined,
+  context: PreparationContext,
+): Promise<Outcome> {
   if (!entry) {
-    return { instance, status: "void", reason: `no /schema-mounts entry for '${instance.key}'` };
+    return {
+      instance,
+      status: "void",
+      reason: `no /schema-mounts entry for '${instance.key}'`,
+    };
   }
   if (!instance.path) {
-    return { instance, status: "unavailable", reason: instance.reason ?? `list '${instance.mountPoint.path}' has no readable keys` };
+    return {
+      instance,
+      status: "unavailable",
+      reason:
+        instance.reason ??
+        `list '${instance.mountPoint.path}' has no readable keys`,
+    };
   }
 
   let library: MountedYangLibrary | undefined;
   try {
-    library = await readLibrary(instance.path, entry, instance.mountPoint, context);
+    library = await readLibrary(
+      instance.path,
+      entry,
+      instance.mountPoint,
+      context,
+    );
   } catch (error) {
     if (error instanceof BudgetExceededError) {
-      return { instance, status: "unavailable", reason: `instance budget (${context.options.maxInstances}) exceeded; not read` };
+      return {
+        instance,
+        status: "unavailable",
+        reason: `instance budget (${context.options.maxInstances}) exceeded; not read`,
+      };
     }
-    if (error instanceof LibraryReadError) return { instance, status: "unavailable", reason: error.message };
+    if (error instanceof LibraryReadError) {
+      return { instance, status: "unavailable", reason: error.message };
+    }
     throw error;
   }
   if (!library) {
-    return { instance, status: "unavailable", reason: `instance '${instance.key}' carries no YANG Library data` };
+    return {
+      instance,
+      status: "unavailable",
+      reason: `instance '${instance.key}' carries no YANG Library data`,
+    };
   }
 
   const compilation = await compileMountedSchema(library.inventory, {
@@ -160,49 +236,80 @@ async function processInstance(instance: DiscoveredMountInstance, entry: SchemaM
     ...(library.id ? { id: library.id } : {}),
     instancePath: instance.path,
     cache: context.cache,
-    ...(context.options.fetchImpl ? { fetchImpl: context.options.fetchImpl } : {}),
+    ...(context.options.fetchImpl
+      ? { fetchImpl: context.options.fetchImpl }
+      : {}),
     ...(context.options.signal ? { signal: context.options.signal } : {}),
   });
-  if (compilation.status === "unavailable") return { instance, status: "unavailable", reason: compilation.reason };
+  if (compilation.status === "unavailable") {
+    return { instance, status: "unavailable", reason: compilation.reason };
+  }
 
   const result: MountedSchemaResult = { schema: compilation.schema };
-  if (entry.config !== undefined) result.config = entry.config;
+  if (entry.config !== undefined) {
+    result.config = entry.config;
+  }
   if (entry.kind === "shared-schema") {
-    if (entry.parentReferences && entry.parentReferences.length > 0) result.parentReferences = entry.parentReferences;
-    if (Object.keys(context.namespaces).length > 0) result.parentReferenceNamespaces = context.namespaces;
+    if (entry.parentReferences && entry.parentReferences.length > 0) {
+      result.parentReferences = entry.parentReferences;
+    }
+    if (Object.keys(context.namespaces).length > 0) {
+      result.parentReferenceNamespaces = context.namespaces;
+    }
   }
   return { instance, status: "compiled", result };
 }
 
-function buildServeMap(outcomes: Outcome[], mounts: SchemaMountsResult, totalByMountPoint: Map<CompiledSchemaNode, number>): Map<CompiledSchemaNode, MountedSchemaResult | undefined> {
+function buildServeMap(
+  outcomes: Outcome[],
+  mounts: SchemaMountsResult,
+  totalByMountPoint: Map<CompiledSchemaNode, number>,
+): Map<CompiledSchemaNode, MountedSchemaResult | undefined> {
   const compiledByMountPoint = new Map<CompiledSchemaNode, Outcome[]>();
   for (const outcome of outcomes) {
-    if (outcome.status !== "compiled") continue;
+    if (outcome.status !== "compiled") {
+      continue;
+    }
     const list = compiledByMountPoint.get(outcome.instance.mountPoint) ?? [];
     list.push(outcome);
     compiledByMountPoint.set(outcome.instance.mountPoint, list);
   }
   const serve = new Map<CompiledSchemaNode, MountedSchemaResult | undefined>();
   for (const outcome of outcomes) {
-    if (outcome.status === "void") serve.set(outcome.instance.mountPoint, undefined);
+    if (outcome.status === "void") {
+      serve.set(outcome.instance.mountPoint, undefined);
+    }
   }
   for (const [mountPoint, list] of compiledByMountPoint) {
     const entry = mounts.entries[list[0]!.instance.key]!;
     const total = totalByMountPoint.get(mountPoint) ?? list.length;
-    if (entry.kind === "shared-schema" || total === 1) serve.set(mountPoint, list[0]!.result!);
+    if (entry.kind === "shared-schema" || total === 1) {
+      serve.set(mountPoint, list[0]!.result!);
+    }
   }
   return serve;
 }
 
-function buildReport(outcomes: Outcome[], mounts: SchemaMountsResult, totalByMountPoint: Map<CompiledSchemaNode, number>): PreparedMountInstance[] {
-  return outcomes.map(outcome => {
-    const base = { key: outcome.instance.key, mountPoint: outcome.instance.mountPoint };
+function buildReport(
+  outcomes: Outcome[],
+  mounts: SchemaMountsResult,
+  totalByMountPoint: Map<CompiledSchemaNode, number>,
+): PreparedMountInstance[] {
+  return outcomes.map((outcome) => {
+    const base = {
+      key: outcome.instance.key,
+      mountPoint: outcome.instance.mountPoint,
+    };
     if (outcome.status !== "compiled") {
-      return outcome.reason ? { ...base, status: outcome.status, reason: outcome.reason } : { ...base, status: outcome.status };
+      return outcome.reason
+        ? { ...base, status: outcome.status, reason: outcome.reason }
+        : { ...base, status: outcome.status };
     }
     const entry = mounts.entries[outcome.instance.key]!;
     const total = totalByMountPoint.get(outcome.instance.mountPoint) ?? 1;
-    if (entry.kind === "shared-schema" || total === 1) return { ...base, status: "compiled" };
+    if (entry.kind === "shared-schema" || total === 1) {
+      return { ...base, status: "compiled" };
+    }
     return {
       ...base,
       status: "unavailable",
@@ -211,7 +318,9 @@ function buildReport(outcomes: Outcome[], mounts: SchemaMountsResult, totalByMou
   });
 }
 
-export async function prepareSchemaMounts(options: PrepareSchemaMountsOptions): Promise<PreparedSchemaMounts> {
+export async function prepareSchemaMounts(
+  options: PrepareSchemaMountsOptions,
+): Promise<PreparedSchemaMounts> {
   checkOptions(options);
 
   const mountsPath = options.datastore
@@ -221,14 +330,20 @@ export async function prepareSchemaMounts(options: PrepareSchemaMountsOptions): 
     ...(mountsPath ? { path: mountsPath } : {}),
     ...(options.signal ? { signal: options.signal } : {}),
   });
-  const instances = discoverMountPointInstances(options.schema, options.document);
+  const instances = discoverMountPointInstances(
+    options.schema,
+    options.document,
+  );
   const cache = options.cache ?? createMountedSchemaCache();
 
   // The inline refusal counts EVERY instance of the mount point — a
   // budget-cut or failed instance makes the mount point unsafe to serve.
   const totalByMountPoint = new Map<CompiledSchemaNode, number>();
   for (const instance of instances) {
-    totalByMountPoint.set(instance.mountPoint, (totalByMountPoint.get(instance.mountPoint) ?? 0) + 1);
+    totalByMountPoint.set(
+      instance.mountPoint,
+      (totalByMountPoint.get(instance.mountPoint) ?? 0) + 1,
+    );
   }
 
   const context: PreparationContext = {
@@ -241,7 +356,9 @@ export async function prepareSchemaMounts(options: PrepareSchemaMountsOptions): 
 
   const outcomes: Outcome[] = [];
   for (const instance of instances) {
-    outcomes.push(await processInstance(instance, mounts.entries[instance.key], context));
+    outcomes.push(
+      await processInstance(instance, mounts.entries[instance.key], context),
+    );
   }
 
   const serve = buildServeMap(outcomes, mounts, totalByMountPoint);
@@ -249,7 +366,9 @@ export async function prepareSchemaMounts(options: PrepareSchemaMountsOptions): 
 
   const provider: MountedSchemaProvider = {
     resolveMountedSchema(mountPoint) {
-      if (serve.has(mountPoint)) return serve.get(mountPoint);
+      if (serve.has(mountPoint)) {
+        return serve.get(mountPoint);
+      }
       // Not prepared here (a nested mount point discovered by the jail
       // recursion, or an inline multi-instance mount point): answer a thenable
       // so the synchronous validator maps it to pending.schema-mount-unavailable.
