@@ -1,0 +1,5 @@
+services:
+  freeconf:
+    build: .
+    ports:
+      - "18083:80"
