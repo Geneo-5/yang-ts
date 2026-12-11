@@ -3,27 +3,52 @@
 /** §208 — headless hooks over the form model, validation and RESTCONF resources. */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { CompiledYangSchema } from "../yang/compiler.js";
-import type { InstanceValidationOptions, InstanceValidationResult } from "../validation/validate-instance.js";
+import type {
+  InstanceValidationOptions,
+  InstanceValidationResult,
+} from "../validation/validate-instance.js";
 import { validateDataTree } from "../validation/validate-instance.js";
-import type { CandidateOptions, CandidateResult } from "../validation/candidates.js";
+import type {
+  CandidateOptions,
+  CandidateResult,
+} from "../validation/candidates.js";
 import { evaluateCandidates } from "../validation/candidates.js";
 import {
-  createFormModel, validateFormValue,
-  type FormField, type FormModel, type FormModelOptions, type FormValidationResult,
+  createFormModel,
+  validateFormValue,
+  type FormField,
+  type FormModel,
+  type FormModelOptions,
+  type FormValidationResult,
 } from "../forms/form-model.js";
-import type { YangPathSegment, RestconfQueryParameters } from "../restconf/paths.js";
-import { createRestconfGetRequest, readRestconfData } from "../restconf/paths.js";
-import type { RestconfClient, RestconfSendOptions } from "../restconf/client.js";
+import type {
+  YangPathSegment,
+  RestconfQueryParameters,
+} from "../restconf/paths.js";
+import {
+  createRestconfGetRequest,
+  readRestconfData,
+} from "../restconf/paths.js";
+import type {
+  RestconfClient,
+  RestconfSendOptions,
+} from "../restconf/client.js";
 import { useYangSchema } from "./provider.js";
 
 /** Form metadata of the current schema; `undefined` while loading/errored. */
-export function useFormModel(options: FormModelOptions = {}): FormModel | undefined {
+export function useFormModel(
+  options: FormModelOptions = {},
+): FormModel | undefined {
   const state = useYangSchema();
   const { module, modules } = options;
   return useMemo(
-    () => state.status === "ready"
-      ? createFormModel(state.schema, { ...(module !== undefined ? { module } : {}), ...(modules ? { modules } : {}) })
-      : undefined,
+    () =>
+      state.status === "ready"
+        ? createFormModel(state.schema, {
+            ...(module !== undefined ? { module } : {}),
+            ...(modules ? { modules } : {}),
+          })
+        : undefined,
     [state, module, modules],
   );
 }
@@ -35,7 +60,7 @@ export function useFieldValidation(
   crossReference?: Parameters<typeof validateFormValue>[2],
 ): FormValidationResult | undefined {
   return useMemo(
-    () => field ? validateFormValue(field, value, crossReference) : undefined,
+    () => (field ? validateFormValue(field, value, crossReference) : undefined),
     [field, value, crossReference],
   );
 }
@@ -48,14 +73,15 @@ export function useDataValidation(
   const state = useYangSchema();
   const { includeState, mounts, signal, deadlineMs } = options;
   return useMemo(
-    () => state.status === "ready" && instance
-      ? validateDataTree(state.schema, instance, {
-          ...(includeState !== undefined ? { includeState } : {}),
-          ...(mounts ? { mounts } : {}),
-          ...(signal ? { signal } : {}),
-          ...(deadlineMs !== undefined ? { deadlineMs } : {}),
-        })
-      : undefined,
+    () =>
+      state.status === "ready" && instance
+        ? validateDataTree(state.schema, instance, {
+            ...(includeState !== undefined ? { includeState } : {}),
+            ...(mounts ? { mounts } : {}),
+            ...(signal ? { signal } : {}),
+            ...(deadlineMs !== undefined ? { deadlineMs } : {}),
+          })
+        : undefined,
     [state, instance, includeState, mounts, signal, deadlineMs],
   );
 }
@@ -69,13 +95,14 @@ export function useCandidates(
   const state = useYangSchema();
   const { bitsSelection, signal, deadlineMs } = options;
   return useMemo(
-    () => state.status === "ready" && instance && path !== undefined
-      ? evaluateCandidates(state.schema, instance, path, {
-          ...(bitsSelection ? { bitsSelection } : {}),
-          ...(signal ? { signal } : {}),
-          ...(deadlineMs !== undefined ? { deadlineMs } : {}),
-        })
-      : undefined,
+    () =>
+      state.status === "ready" && instance && path !== undefined
+        ? evaluateCandidates(state.schema, instance, path, {
+            ...(bitsSelection ? { bitsSelection } : {}),
+            ...(signal ? { signal } : {}),
+            ...(deadlineMs !== undefined ? { deadlineMs } : {}),
+          })
+        : undefined,
     [state, instance, path, bitsSelection, signal, deadlineMs],
   );
 }
@@ -128,45 +155,70 @@ export function useRestconfResource(
   // The raw answer lives in state; `data` is derived from it with useMemo so a
   // changed `select`/`resource` re-derives without refetching.
   const [raw, setRaw] = useState<RawRead | undefined>(undefined);
-  const [failure, setFailure] = useState<{ message: string; httpStatus: number | undefined } | undefined>(undefined);
+  const [failure, setFailure] = useState<
+    { message: string; httpStatus: number | undefined } | undefined
+  >(undefined);
   const pathKey = JSON.stringify(path);
   // The whole send options ride the key: a changed timeout must re-fire the request.
-  const sendKey = JSON.stringify({ headers: options.send?.headers, timeoutMs: options.send?.timeoutMs });
+  const sendKey = JSON.stringify({
+    headers: options.send?.headers,
+    timeoutMs: options.send?.timeoutMs,
+  });
   // The query rides a serialized key too: a fresh literal with identical content must
   // not rebuild the request (and re-fire the effect) on every render.
   const queryKey = JSON.stringify(options.query ?? null);
   const request = useMemo(
-    () => createRestconfGetRequest(
-      JSON.parse(pathKey),
-      options.restconfRoot,
-      queryKey === "null" ? undefined : JSON.parse(queryKey) as RestconfQueryParameters,
-    ),
+    () =>
+      createRestconfGetRequest(
+        JSON.parse(pathKey),
+        options.restconfRoot,
+        queryKey === "null"
+          ? undefined
+          : (JSON.parse(queryKey) as RestconfQueryParameters),
+      ),
     [pathKey, options.restconfRoot, queryKey],
   );
   useEffect(() => {
-    if (!client) return;
+    if (!client) {
+      return;
+    }
     const controller = new AbortController();
-    client.send(request, {
-      ...(options.send?.headers !== undefined ? { headers: options.send.headers } : {}),
-      ...(options.send?.timeoutMs !== undefined ? { timeoutMs: options.send.timeoutMs } : {}),
-      signal: controller.signal,
-    }).then(async response => {
-      const body = await response.json();
-      if (controller.signal.aborted) return;
-      setFailure(undefined);
-      setRaw({
-        body, status: response.status,
-        etag: response.headers.get("etag") ?? undefined,
-        lastModified: response.headers.get("last-modified") ?? undefined,
+    client
+      .send(request, {
+        ...(options.send?.headers !== undefined
+          ? { headers: options.send.headers }
+          : {}),
+        ...(options.send?.timeoutMs !== undefined
+          ? { timeoutMs: options.send.timeoutMs }
+          : {}),
+        signal: controller.signal,
+      })
+      .then(async (response) => {
+        const body = await response.json();
+        if (controller.signal.aborted) {
+          return;
+        }
+        setFailure(undefined);
+        setRaw({
+          body,
+          status: response.status,
+          etag: response.headers.get("etag") ?? undefined,
+          lastModified: response.headers.get("last-modified") ?? undefined,
+        });
+      })
+      .catch((error) => {
+        if (
+          controller.signal.aborted ||
+          (error as Error)?.name === "AbortError"
+        ) {
+          return;
+        }
+        setRaw(undefined);
+        setFailure({
+          message: error instanceof Error ? error.message : String(error),
+          httpStatus: (error as { status?: number }).status,
+        });
       });
-    }).catch(error => {
-      if (controller.signal.aborted || (error as Error)?.name === "AbortError") return;
-      setRaw(undefined);
-      setFailure({
-        message: error instanceof Error ? error.message : String(error),
-        httpStatus: (error as { status?: number }).status,
-      });
-    });
     return () => {
       controller.abort();
     };
@@ -176,19 +228,54 @@ export function useRestconfResource(
   }, [client, request, sendKey, nonce]);
   const { select, resource } = options;
   const data = useMemo(() => {
-    if (raw === undefined) return undefined;
-    return select ? select(raw.body) : (resource ? readRestconfData(raw.body, resource.module, resource.name) : raw.body);
+    if (raw === undefined) {
+      return undefined;
+    }
+    return select
+      ? select(raw.body)
+      : resource
+        ? readRestconfData(raw.body, resource.module, resource.name)
+        : raw.body;
   }, [raw, select, resource]);
-  const refetch = useCallback(() => setNonce(value => value + 1), []);
+  const refetch = useCallback(() => setNonce((value) => value + 1), []);
   if (failure !== undefined) {
-    return { status: "error", data: undefined, error: failure.message, httpStatus: failure.httpStatus, etag: undefined, lastModified: undefined, refetch };
+    return {
+      status: "error",
+      data: undefined,
+      error: failure.message,
+      httpStatus: failure.httpStatus,
+      etag: undefined,
+      lastModified: undefined,
+      refetch,
+    };
   }
   if (raw === undefined) {
-    return { status: "loading", data: undefined, error: undefined, httpStatus: undefined, etag: undefined, lastModified: undefined, refetch };
+    return {
+      status: "loading",
+      data: undefined,
+      error: undefined,
+      httpStatus: undefined,
+      etag: undefined,
+      lastModified: undefined,
+      refetch,
+    };
   }
-  return { status: "ready", data, error: undefined, httpStatus: raw.status, etag: raw.etag, lastModified: raw.lastModified, refetch };
+  return {
+    status: "ready",
+    data,
+    error: undefined,
+    httpStatus: raw.status,
+    etag: raw.etag,
+    lastModified: raw.lastModified,
+    refetch,
+  };
 }
 
 /** Re-export the schema context so a single React entry covers §208/§209. */
-export { YangProvider, useYangSchema, type YangSchemaState, type YangProviderProps } from "./provider.js";
+export {
+  YangProvider,
+  useYangSchema,
+  type YangSchemaState,
+  type YangProviderProps,
+} from "./provider.js";
 export type { CompiledYangSchema };
