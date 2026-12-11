@@ -56,7 +56,14 @@ const EXT = `submodule ext { yang-version 1.1;
 }`;
 
 async function compile(texts: string[]) {
-  const set = await resolveModuleSet(texts.map(source => parseYang(source)), { async loadModule() { return undefined; } });
+  const set = await resolveModuleSet(
+    texts.map((source) => parseYang(source)),
+    {
+      async loadModule() {
+        return undefined;
+      },
+    },
+  );
   const schema = compileYangModules(set);
   expect(schema.diagnostics).toEqual([]);
   return schema;
@@ -67,13 +74,21 @@ function asLoaded(schema: ReturnType<typeof compileYangModules>): unknown {
   return JSON.parse(JSON.stringify(serializeCompiledSchema(schema)));
 }
 
-function expectFormatError(payload: unknown, code: CompiledSchemaFormatError["code"], messagePart?: string) {
+function expectFormatError(
+  payload: unknown,
+  code: CompiledSchemaFormatError["code"],
+  messagePart?: string,
+) {
   try {
     deserializeCompiledSchema(payload);
   } catch (error) {
     expect(error).toBeInstanceOf(CompiledSchemaFormatError);
     expect((error as CompiledSchemaFormatError).code).toBe(code);
-    if (messagePart) expect((error as CompiledSchemaFormatError).message).toContain(messagePart);
+    if (messagePart) {
+      expect((error as CompiledSchemaFormatError).message).toContain(
+        messagePart,
+      );
+    }
     return;
   }
   throw new Error(`expected a ${code} deserialization error`);
@@ -86,7 +101,11 @@ describe("compiled schema serialization", () => {
     expect(COMPILED_SCHEMA_VERSION).toBe(1);
     expect(payload.version).toBe(COMPILED_SCHEMA_VERSION);
     expect(payload.format).toBe(COMPILED_SCHEMA_FORMAT);
-    const again = JSON.parse(JSON.stringify(serializeCompiledSchema(deserializeCompiledSchema(asLoaded(schema)))));
+    const again = JSON.parse(
+      JSON.stringify(
+        serializeCompiledSchema(deserializeCompiledSchema(asLoaded(schema))),
+      ),
+    );
     expect(again).toEqual(payload);
   });
 
@@ -94,29 +113,46 @@ describe("compiled schema serialization", () => {
     const schema = await compile([FACTORY]);
     const revived = deserializeCompiledSchema(asLoaded(schema));
     expect(revived).toEqual(schema);
-    const unit = revived.roots[0]!.children.find(node => node.name === "unit")!;
-    const rate = unit.children.find(node => node.name === "rate")!;
+    const unit = revived.roots[0]!.children.find(
+      (node) => node.name === "unit",
+    )!;
+    const rate = unit.children.find((node) => node.name === "rate")!;
     expect(rate.source.location.line).toBeGreaterThan(0);
     expect(unit.keys).toEqual(["id"]);
-    expect(unit.children.map(child => child.name)).toContain("mode");
-    expect(revived.operations.map(operation => `${operation.kind}:${operation.name}`)).toEqual(["rpc:drain", "notification:alarm"]);
-    expect(revived.identities.map(identity => identity.name)).toEqual(["pump-kind", "pump-speed"]);
+    expect(unit.children.map((child) => child.name)).toContain("mode");
+    expect(
+      revived.operations.map(
+        (operation) => `${operation.kind}:${operation.name}`,
+      ),
+    ).toEqual(["rpc:drain", "notification:alarm"]);
+    expect(revived.identities.map((identity) => identity.name)).toEqual([
+      "pump-kind",
+      "pump-speed",
+    ]);
   });
 
   it("survives cross-document compilation: submodule augment and per-document namespaces", async () => {
     const set = await resolveModuleSet([parseYang(BASE)], {
-      async loadModule() { return undefined; },
-      async loadSubmodule(name) { return name === "ext" ? parseYang(EXT) : undefined; },
+      async loadModule() {
+        return undefined;
+      },
+      async loadSubmodule(name) {
+        return name === "ext" ? parseYang(EXT) : undefined;
+      },
     });
     const schema = compileYangModules(set);
     expect(schema.diagnostics).toEqual([]);
     const revived = deserializeCompiledSchema(asLoaded(schema));
     expect(revived).toEqual(schema);
-    const extra = revived.roots[0]!.children.find(node => node.name === "extra")!;
+    const extra = revived.roots[0]!.children.find(
+      (node) => node.name === "extra",
+    )!;
     expect(extra.declaredIn).toBe("ext");
     // RFC 7950 6.4.1: the submodule's expressions (its own prefixes) resolve
     // exactly as before the round trip.
-    expect(documentNamespace(revived, "ext")).toBe(documentNamespace(schema, "ext"));
+    expect(documentNamespace(revived, "ext")).toBe(
+      documentNamespace(schema, "ext"),
+    );
   });
 
   it("lets every engine consumer operate on the revived schema", async () => {
@@ -125,29 +161,42 @@ describe("compiled schema serialization", () => {
     // Range violation: rate 150 is outside its inherited pct range.
     const outOfRange = parseXml(
       `<line xmlns="urn:factory"><control><enabled>true</enabled></control>` +
-      `<transport>tcp</transport><unit><id>u1</id><rate>150</rate></unit></line>`,
+        `<transport>tcp</transport><unit><id>u1</id><rate>150</rate></unit></line>`,
     );
     expect(validateDataTree(revived, outOfRange).status).toBe("invalid");
     // must failure: rate 0 satisfies the range but breaks `../rate > 0`...
     const mustFailure = parseXml(
       `<line xmlns="urn:factory"><control><enabled>true</enabled></control>` +
-      `<transport>tcp</transport><unit><id>u1</id><rate>0</rate></unit></line>`,
+        `<transport>tcp</transport><unit><id>u1</id><rate>0</rate></unit></line>`,
     );
     const result = validateDataTree(revived, mustFailure);
     expect(result.status).toBe("invalid");
     expect(result.issues.length).toBeGreaterThan(0);
     // ...and the must evaluation itself is reachable with its source statement.
-    const rateElement = mustFailure.getElementsByTagNameNS("urn:factory", "rate")[0]!;
-    const evaluations = createConstraintEvaluator(revived).evaluateNode(rateElement);
-    const must = evaluations.find(evaluation => evaluation.kind === "must")!;
+    const rateElement = mustFailure.getElementsByTagNameNS(
+      "urn:factory",
+      "rate",
+    )[0]!;
+    const evaluations =
+      createConstraintEvaluator(revived).evaluateNode(rateElement);
+    const must = evaluations.find((evaluation) => evaluation.kind === "must")!;
     expect(must.status).toBe("unmet");
     expect(must.expression).toBe("../rate > 0");
-    const originalMust = createConstraintEvaluator(schema).evaluateNode(rateElement).find(evaluation => evaluation.kind === "must")!;
+    const originalMust = createConstraintEvaluator(schema)
+      .evaluateNode(rateElement)
+      .find((evaluation) => evaluation.kind === "must")!;
     expect(must.status).toBe(originalMust.status);
     expect(must.source).toEqual(originalMust.source);
     // Candidates and enumeration domains also run on the revived graph.
-    const candidates = evaluateCandidates(revived, mustFailure, "/line/transport");
-    expect(candidates.candidates.map(candidate => candidate.status)).toEqual(["allowed", "allowed"]);
+    const candidates = evaluateCandidates(
+      revived,
+      mustFailure,
+      "/line/transport",
+    );
+    expect(candidates.candidates.map((candidate) => candidate.status)).toEqual([
+      "allowed",
+      "allowed",
+    ]);
   });
 
   it("refuses payloads that are not the format, the version, or the shape", async () => {
@@ -158,27 +207,51 @@ describe("compiled schema serialization", () => {
     expectFormatError(42, "format");
     expectFormatError([], "format");
     expectFormatError({}, "format");
-    expectFormatError({ ...payload, format: "someone-else/schema" }, "format", COMPILED_SCHEMA_FORMAT);
-    expectFormatError({ ...payload, version: 999 }, "version", "999");
-    expectFormatError({ format: COMPILED_SCHEMA_FORMAT, version: COMPILED_SCHEMA_VERSION }, "structure");
-    expectFormatError({ ...payload, schema: { ...payload.schema, roots: "nope" } }, "structure");
     expectFormatError(
-      { ...payload, schema: { ...payload.schema, roots: [{ ...payload.schema.roots[0]!, kind: "widget" }] } },
+      { ...payload, format: "someone-else/schema" },
+      "format",
+      COMPILED_SCHEMA_FORMAT,
+    );
+    expectFormatError({ ...payload, version: 999 }, "version", "999");
+    expectFormatError(
+      { format: COMPILED_SCHEMA_FORMAT, version: COMPILED_SCHEMA_VERSION },
+      "structure",
+    );
+    expectFormatError(
+      { ...payload, schema: { ...payload.schema, roots: "nope" } },
       "structure",
     );
     expectFormatError(
       {
         ...payload,
-        schema: { ...payload.schema, roots: [{ ...payload.schema.roots[0]!, children: undefined }] },
+        schema: {
+          ...payload.schema,
+          roots: [{ ...payload.schema.roots[0]!, kind: "widget" }],
+        },
+      },
+      "structure",
+    );
+    expectFormatError(
+      {
+        ...payload,
+        schema: {
+          ...payload.schema,
+          roots: [{ ...payload.schema.roots[0]!, children: undefined }],
+        },
       },
       "structure",
     );
     // Version mismatch names both numbers so callers can react (ROADMAP 191).
     try {
-      deserializeCompiledSchema({ ...payload, version: COMPILED_SCHEMA_VERSION + 1 });
+      deserializeCompiledSchema({
+        ...payload,
+        version: COMPILED_SCHEMA_VERSION + 1,
+      });
       throw new Error("expected a version error");
     } catch (error) {
-      expect((error as CompiledSchemaFormatError).message).toContain(String(COMPILED_SCHEMA_VERSION));
+      expect((error as CompiledSchemaFormatError).message).toContain(
+        String(COMPILED_SCHEMA_VERSION),
+      );
     }
   });
 
@@ -191,7 +264,9 @@ describe("compiled schema serialization", () => {
       throw new Error("expected an unsupported-value error");
     } catch (error) {
       expect(error).toBeInstanceOf(CompiledSchemaFormatError);
-      expect((error as CompiledSchemaFormatError).code).toBe("unsupported-value");
+      expect((error as CompiledSchemaFormatError).code).toBe(
+        "unsupported-value",
+      );
     }
     const withDom = JSON.parse(JSON.stringify(serializeCompiledSchema(schema)));
     withDom.schema.roots[0].dom = parseXml("<x/>");
@@ -200,7 +275,9 @@ describe("compiled schema serialization", () => {
       throw new Error("expected an unsupported-value error for the DOM node");
     } catch (error) {
       expect(error).toBeInstanceOf(CompiledSchemaFormatError);
-      expect((error as CompiledSchemaFormatError).code).toBe("unsupported-value");
+      expect((error as CompiledSchemaFormatError).code).toBe(
+        "unsupported-value",
+      );
     }
   });
 });
