@@ -3,10 +3,13 @@ import { createFormModel, parseYang, validateFormValue } from "../src/index.js";
 
 const field = (text: string, path?: string) => {
   const model = createFormModel(parseYang(text));
-  return path ? model.fields.find(item => item.path === path) ?? model.fields[0]! : model.fields[0]!;
+  return path
+    ? (model.fields.find((item) => item.path === path) ?? model.fields[0]!)
+    : model.fields[0]!;
 };
 
-const settled = (field_: ReturnType<typeof field>, value: unknown) => validateFormValue(field_, value);
+const settled = (field_: ReturnType<typeof field>, value: unknown) =>
+  validateFormValue(field_, value);
 
 describe("RFC 6991 integer boundary corpus", () => {
   const leaf = (type: string) => `module bounds { yang-version 1.1;
@@ -17,24 +20,42 @@ describe("RFC 6991 integer boundary corpus", () => {
   it("accepts exactly the signed width boundaries and rejects one past them", () => {
     expect(settled(field(leaf("int8")), "-128").status).toBe("valid");
     expect(settled(field(leaf("int8")), "127").status).toBe("valid");
-    expect(settled(field(leaf("int8")), "-129").errors[0]?.code).toBe("constraint.range");
-    expect(settled(field(leaf("int8")), "128").errors[0]?.code).toBe("constraint.range");
+    expect(settled(field(leaf("int8")), "-129").errors[0]?.code).toBe(
+      "constraint.range",
+    );
+    expect(settled(field(leaf("int8")), "128").errors[0]?.code).toBe(
+      "constraint.range",
+    );
 
-    expect(settled(field(leaf("int64")), "-9223372036854775808").status).toBe("valid");
-    expect(settled(field(leaf("int64")), "9223372036854775807").status).toBe("valid");
+    expect(settled(field(leaf("int64")), "-9223372036854775808").status).toBe(
+      "valid",
+    );
+    expect(settled(field(leaf("int64")), "9223372036854775807").status).toBe(
+      "valid",
+    );
     // Exact bigint inputs stay exact; JavaScript doubles cannot.
-    expect(settled(field(leaf("int64")), -9223372036854775808n).status).toBe("valid");
-    expect(settled(field(leaf("int64")), 9223372036854775807.5).errors[0]?.code).toBe("type.integer.precision");
+    expect(settled(field(leaf("int64")), -9223372036854775808n).status).toBe(
+      "valid",
+    );
+    expect(
+      settled(field(leaf("int64")), 9223372036854775807.5).errors[0]?.code,
+    ).toBe("type.integer.precision");
   });
 
   it("accepts exactly the unsigned width boundaries", () => {
     expect(settled(field(leaf("uint8")), "255").status).toBe("valid");
     expect(settled(field(leaf("uint8")), "-0").status).toBe("valid");
-    expect(settled(field(leaf("uint8")), "256").errors[0]?.code).toBe("constraint.range");
+    expect(settled(field(leaf("uint8")), "256").errors[0]?.code).toBe(
+      "constraint.range",
+    );
     expect(settled(field(leaf("uint16")), "65535").status).toBe("valid");
     expect(settled(field(leaf("uint32")), "4294967295").status).toBe("valid");
-    expect(settled(field(leaf("uint64")), "18446744073709551615").status).toBe("valid");
-    expect(settled(field(leaf("uint64")), "18446744073709551616").status).toBe("invalid");
+    expect(settled(field(leaf("uint64")), "18446744073709551615").status).toBe(
+      "valid",
+    );
+    expect(settled(field(leaf("uint64")), "18446744073709551616").status).toBe(
+      "invalid",
+    );
     expect(settled(field(leaf("uint64")), "-1").status).toBe("invalid");
   });
 
@@ -64,8 +85,12 @@ describe("RFC 6991 decimal64 boundary corpus", () => {
     const probe = field(text);
     expect(settled(probe, "92233720368547758.07").status).toBe("valid");
     expect(settled(probe, "-92233720368547758.08").status).toBe("valid");
-    expect(settled(probe, "92233720368547758.08").errors[0]?.code).toBe("constraint.decimal64.range");
-    expect(settled(probe, "1.234").errors[0]?.code).toBe("type.decimal64.precision");
+    expect(settled(probe, "92233720368547758.08").errors[0]?.code).toBe(
+      "constraint.decimal64.range",
+    );
+    expect(settled(probe, "1.234").errors[0]?.code).toBe(
+      "type.decimal64.precision",
+    );
   });
 
   it("defines fraction digits through derived typedefs", () => {
@@ -77,7 +102,9 @@ describe("RFC 6991 decimal64 boundary corpus", () => {
     const probe = field(text);
     expect(settled(probe, "150.0").status).toBe("valid");
     expect(settled(probe, "150.1").errors[0]?.code).toBe("constraint.range");
-    expect(settled(probe, "1.25").errors[0]?.code).toBe("type.decimal64.precision");
+    expect(settled(probe, "1.25").errors[0]?.code).toBe(
+      "type.decimal64.precision",
+    );
   });
 });
 
@@ -120,7 +147,9 @@ describe("RFC 7950 string and binary boundary corpus", () => {
     expect(settled(probe, "AA==").status).toBe("valid"); // 1 octet
     expect(settled(probe, "AAA=").status).toBe("valid"); // 2 octets
     expect(settled(probe, "AAAA").status).toBe("valid"); // 3 octets
-    expect(settled(probe, "AAAAAA==").errors[0]?.code).toBe("constraint.length"); // 4 octets
+    expect(settled(probe, "AAAAAA==").errors[0]?.code).toBe(
+      "constraint.length",
+    ); // 4 octets
     expect(settled(probe, "A").errors[0]?.code).toBe("type.binary.base64");
   });
 });
@@ -187,15 +216,29 @@ describe("unparsable interval endpoints", () => {
   });
 
   it("reports unparsable range endpoints at compile time", async () => {
-    const { compileYangModules, resolveModuleSet } = await import("../src/index.js");
+    const { compileYangModules, resolveModuleSet } =
+      await import("../src/index.js");
     const { parseXml } = await import("./dom.js");
     void parseXml;
-    const schema = compileYangModules(await resolveModuleSet([parseYang(`module badrange2 { yang-version 1.1;
+    const schema = compileYangModules(
+      await resolveModuleSet(
+        [
+          parseYang(`module badrange2 { yang-version 1.1;
       namespace "urn:bad2"; prefix b;
       leaf probe { type int16 { range "1..FOX"; } }
       leaf text { type string { length "0..WAT"; } }
-    }`)], { async loadModule() { return undefined; } }));
-    expect(schema.diagnostics.map(item => item.code)).toContain("invalid-type-restriction");
+    }`),
+        ],
+        {
+          async loadModule() {
+            return undefined;
+          },
+        },
+      ),
+    );
+    expect(schema.diagnostics.map((item) => item.code)).toContain(
+      "invalid-type-restriction",
+    );
     expect(schema.diagnostics).toHaveLength(2);
   });
 });
