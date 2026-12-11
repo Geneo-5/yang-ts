@@ -1,11 +1,19 @@
 import { describe, expect, it } from "vitest";
 import { parseXml } from "./dom.js";
-import { compileYangModules, parseYang, resolveModuleSet } from "../src/index.js";
+import {
+  compileYangModules,
+  parseYang,
+  resolveModuleSet,
+} from "../src/index.js";
 import { discoverMountPointInstances } from "../src/restconf/mount-instances.js";
 
 async function compile(source: string) {
   const module = parseYang(source);
-  const moduleSet = await resolveModuleSet([module], { async loadModule() { return undefined; } });
+  const moduleSet = await resolveModuleSet([module], {
+    async loadModule() {
+      return undefined;
+    },
+  });
   return compileYangModules(moduleSet);
 }
 
@@ -19,7 +27,9 @@ describe("mount-point instance discovery (2.9.2)", () => {
         leaf name { type string; }
       }
     }`);
-    const document = parseXml(`<root xmlns="urn:mounted"><name>x</name></root>`);
+    const document = parseXml(
+      `<root xmlns="urn:mounted"><name>x</name></root>`,
+    );
     const found = discoverMountPointInstances(schema, document);
     expect(found).toHaveLength(1);
     expect(found[0]?.key).toBe("mounted:root");
@@ -44,8 +54,12 @@ describe("mount-point instance discovery (2.9.2)", () => {
     </data>`);
     const found = discoverMountPointInstances(schema, wrapped);
     expect(found).toHaveLength(2);
-    expect(found[0]?.path).toEqual([{ name: "root", module: "mounted", keys: [{ name: "id", value: "a" }] }]);
-    expect(found[1]?.path).toEqual([{ name: "root", module: "mounted", keys: [{ name: "id", value: "b" }] }]);
+    expect(found[0]?.path).toEqual([
+      { name: "root", module: "mounted", keys: [{ name: "id", value: "a" }] },
+    ]);
+    expect(found[1]?.path).toEqual([
+      { name: "root", module: "mounted", keys: [{ name: "id", value: "b" }] },
+    ]);
   });
 
   it("carries ancestor segments with their own keys", async () => {
@@ -85,7 +99,9 @@ describe("mount-point instance discovery (2.9.2)", () => {
         mount-point "root";
       }
     }`);
-    const document = parseXml(`<data xmlns="urn:transport"><root xmlns="urn:mounted"/></data>`);
+    const document = parseXml(
+      `<data xmlns="urn:transport"><root xmlns="urn:mounted"/></data>`,
+    );
     const found = discoverMountPointInstances(schema, document);
     expect(found).toHaveLength(1);
     expect(found[0]?.path).toEqual([{ name: "root", module: "mounted" }]);
@@ -190,8 +206,10 @@ describe("mount-point instance discovery (2.9.2)", () => {
       container a { mount-point "a"; }
       container b { mount-point "b"; }
     }`);
-    const document = parseXml(`<data xmlns="urn:transport"><a xmlns="urn:mounted"/><b xmlns="urn:mounted"/></data>`);
+    const document = parseXml(
+      `<data xmlns="urn:transport"><a xmlns="urn:mounted"/><b xmlns="urn:mounted"/></data>`,
+    );
     const found = discoverMountPointInstances(schema, document);
-    expect(found.map(item => item.key)).toEqual(["mounted:a", "mounted:b"]);
+    expect(found.map((item) => item.key)).toEqual(["mounted:a", "mounted:b"]);
   });
 });
