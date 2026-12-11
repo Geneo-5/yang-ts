@@ -44,7 +44,11 @@ const OVEN = `module oven { yang-version 1.1;
 }`;
 
 async function probeModel(): Promise<FormModel> {
-  const set = await resolveModuleSet([parseYang(PROBE)], { async loadModule() { return undefined; } });
+  const set = await resolveModuleSet([parseYang(PROBE)], {
+    async loadModule() {
+      return undefined;
+    },
+  });
   expect(set.diagnostics).toEqual([]);
   return createFormModel(parseYang(PROBE));
 }
@@ -54,7 +58,10 @@ async function ovenModel(): Promise<FormModel> {
 }
 
 const emptyDoc = (): Document =>
-  new DOMParser().parseFromString("<placeholder/>", "application/xml") as unknown as Document;
+  new DOMParser().parseFromString(
+    "<placeholder/>",
+    "application/xml",
+  ) as unknown as Document;
 
 describe("form values → RESTCONF bodies (§195)", () => {
   it("encodes scalars with the RFC 7951 conventions shared with documentToYangJson", async () => {
@@ -104,7 +111,11 @@ describe("form values → RESTCONF bodies (§195)", () => {
 
   it("round trips form values through JSON ↔ document and validates", async () => {
     const model = await probeModel();
-    const set = await resolveModuleSet([parseYang(PROBE)], { async loadModule() { return undefined; } });
+    const set = await resolveModuleSet([parseYang(PROBE)], {
+      async loadModule() {
+        return undefined;
+      },
+    });
     const schema = compileYangModules(set);
     expect(schema.diagnostics).toEqual([]);
     const values = {
@@ -133,27 +144,49 @@ describe("form values → RESTCONF bodies (§195)", () => {
     });
     expect(input).toEqual({ time: 1700, kind: "bagel" });
     const request = createRestconfRpcRequest(operation, input);
-    expect(request.body).toEqual({ "oven:input": { time: 1700, kind: "bagel" } });
+    expect(request.body).toEqual({
+      "oven:input": { time: 1700, kind: "bagel" },
+    });
     expect(request.method).toBe("POST");
   });
 
   it("maps form paths to YangPathSegment paths that match the request builders", async () => {
-    const segments = formPathToYangPathSegments("/top/items[*]/v", "probe", { listKeys: [{ k: "first" }] });
+    const segments = formPathToYangPathSegments("/top/items[*]/v", "probe", {
+      listKeys: [{ k: "first" }],
+    });
     expect(segments).toEqual([
       { name: "top", module: "probe" },
       { name: "items", module: "probe", keys: [{ name: "k", value: "first" }] },
       { name: "v", module: "probe" },
     ]);
-    const listEntry = formPathToYangPathSegments("/top/items[*]", "probe", { listKeys: [{ k: "first" }] });
-    expect(createRestconfGetRequest(listEntry).path).toBe(nodeToRestconfDataPath(segments.slice(0, 2)));
-    const parent = formPathToYangPathSegments("/top/items[*]/", "probe", { listKeys: [{ k: "first" }] });
-    expect(createRestconfGetRequest(parent).path).toBe(createRestconfGetRequest(listEntry).path);
-    const leafList = formPathToYangPathSegments("/top/tags", "probe", { leafListValue: "one" });
-    expect(leafList[leafList.length - 1]).toEqual({ name: "tags", module: "probe", leafListValue: "one" });
+    const listEntry = formPathToYangPathSegments("/top/items[*]", "probe", {
+      listKeys: [{ k: "first" }],
+    });
+    expect(createRestconfGetRequest(listEntry).path).toBe(
+      nodeToRestconfDataPath(segments.slice(0, 2)),
+    );
+    const parent = formPathToYangPathSegments("/top/items[*]/", "probe", {
+      listKeys: [{ k: "first" }],
+    });
+    expect(createRestconfGetRequest(parent).path).toBe(
+      createRestconfGetRequest(listEntry).path,
+    );
+    const leafList = formPathToYangPathSegments("/top/tags", "probe", {
+      leafListValue: "one",
+    });
+    expect(leafList[leafList.length - 1]).toEqual({
+      name: "tags",
+      module: "probe",
+      leafListValue: "one",
+    });
   });
 
   it("refuses list segments whose key values are missing", async () => {
-    expect(() => formPathToYangPathSegments("/top/items[*]/v", "probe", { listKeys: [] })).toThrowError(/items/);
-    expect(() => formPathToYangPathSegments("/top/items[*]/v", "probe")).toThrowError(/items/);
+    expect(() =>
+      formPathToYangPathSegments("/top/items[*]/v", "probe", { listKeys: [] }),
+    ).toThrowError(/items/);
+    expect(() =>
+      formPathToYangPathSegments("/top/items[*]/v", "probe"),
+    ).toThrowError(/items/);
   });
 });
