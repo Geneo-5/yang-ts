@@ -28,32 +28,48 @@ const KNOWN_KEYS = ["restconfOrigin", "restconfRoot", "schemaUrl"] as const;
 
 export function parseYangRuntimeConfig(value: unknown): YangRuntimeConfig {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    throw new YangRuntimeConfigError("runtime config must be a JSON object with optional keys restconfOrigin, restconfRoot, schemaUrl");
+    throw new YangRuntimeConfigError(
+      "runtime config must be a JSON object with optional keys restconfOrigin, restconfRoot, schemaUrl",
+    );
   }
   const record = value as Record<string, unknown>;
   for (const key of Object.keys(record)) {
     if (!(KNOWN_KEYS as readonly string[]).includes(key)) {
-      throw new YangRuntimeConfigError(`unknown runtime config key '${key}' (expected restconfOrigin, restconfRoot, schemaUrl)`);
+      throw new YangRuntimeConfigError(
+        `unknown runtime config key '${key}' (expected restconfOrigin, restconfRoot, schemaUrl)`,
+      );
     }
   }
   const config: YangRuntimeConfig = {};
-  if (record.restconfOrigin !== undefined) config.restconfOrigin = parseOrigin(record.restconfOrigin);
-  if (record.restconfRoot !== undefined) config.restconfRoot = parseRoot(record.restconfRoot);
-  if (record.schemaUrl !== undefined) config.schemaUrl = parseSchemaUrl(record.schemaUrl);
+  if (record.restconfOrigin !== undefined) {
+    config.restconfOrigin = parseOrigin(record.restconfOrigin);
+  }
+  if (record.restconfRoot !== undefined) {
+    config.restconfRoot = parseRoot(record.restconfRoot);
+  }
+  if (record.schemaUrl !== undefined) {
+    config.schemaUrl = parseSchemaUrl(record.schemaUrl);
+  }
   return config;
 }
 
 /** RFC 6454 §6.2: an origin is scheme://host[:port] — checked as canonical by construction. */
 function parseOrigin(value: unknown): string {
-  if (typeof value !== "string") throw new YangRuntimeConfigError("restconfOrigin must be a string");
+  if (typeof value !== "string") {
+    throw new YangRuntimeConfigError("restconfOrigin must be a string");
+  }
   let origin: string;
   try {
     origin = new URL(value).origin;
   } catch {
-    throw new YangRuntimeConfigError(`restconfOrigin must be an origin in canonical form (scheme://host[:port], http or https, no path/query/fragment/user-info): got '${value}'`);
+    throw new YangRuntimeConfigError(
+      `restconfOrigin must be an origin in canonical form (scheme://host[:port], http or https, no path/query/fragment/user-info): got '${value}'`,
+    );
   }
   if (origin !== value || !/^https?:\/\//.test(value)) {
-    throw new YangRuntimeConfigError(`restconfOrigin must be an origin in canonical form (scheme://host[:port], http or https, no path/query/fragment/user-info): got '${value}'`);
+    throw new YangRuntimeConfigError(
+      `restconfOrigin must be an origin in canonical form (scheme://host[:port], http or https, no path/query/fragment/user-info): got '${value}'`,
+    );
   }
   return value;
 }
@@ -61,18 +77,24 @@ function parseOrigin(value: unknown): string {
 /** RFC 8040 §3.1: the API root is an absolute path; discovery normalizes by stripping trailing slashes. */
 function parseRoot(value: unknown): string {
   if (typeof value !== "string" || !value.startsWith("/")) {
-    throw new YangRuntimeConfigError(`restconfRoot must be an absolute path: got '${String(value)}'`);
+    throw new YangRuntimeConfigError(
+      `restconfRoot must be an absolute path: got '${String(value)}'`,
+    );
   }
   const normalized = value.replace(/\/+$/, "");
   if (normalized === "") {
-    throw new YangRuntimeConfigError("restconfRoot cannot be the origin root '/'; the request builders cannot address it");
+    throw new YangRuntimeConfigError(
+      "restconfRoot cannot be the origin root '/'; the request builders cannot address it",
+    );
   }
   return normalized;
 }
 
 /** RFC 3986 §5: a URL reference; relative routes through yangAssetUrl, absolute must be http(s). */
 function parseSchemaUrl(value: unknown): string {
-  if (typeof value !== "string") throw new YangRuntimeConfigError("schemaUrl must be a string");
+  if (typeof value !== "string") {
+    throw new YangRuntimeConfigError("schemaUrl must be a string");
+  }
   let absolute: URL | undefined;
   try {
     absolute = new URL(value);
@@ -81,7 +103,9 @@ function parseSchemaUrl(value: unknown): string {
   }
   if (absolute) {
     if (absolute.protocol !== "http:" && absolute.protocol !== "https:") {
-      throw new YangRuntimeConfigError(`schemaUrl must be http(s) when absolute: got '${value}'`);
+      throw new YangRuntimeConfigError(
+        `schemaUrl must be http(s) when absolute: got '${value}'`,
+      );
     }
     return value;
   }
@@ -117,7 +141,8 @@ export async function loadYangRuntimeConfig(
   options?: YangRuntimeConfigOptions,
 ): Promise<ResolvedYangRuntimeConfig> {
   const fetchImpl = options?.fetchImpl ?? fetch;
-  const target = url ?? yangAssetUrl("yang-config.json", { basePath: options?.basePath });
+  const target =
+    url ?? yangAssetUrl("yang-config.json", { basePath: options?.basePath });
   let response: Response;
   try {
     response = await fetchImpl(target, { cache: "no-cache" });
@@ -128,12 +153,16 @@ export async function loadYangRuntimeConfig(
   if (response.status === 404) {
     const origin = options?.origin ?? browserOrigin();
     if (origin === undefined) {
-      throw new YangRuntimeConfigError("no runtime config and no explicit origin: pass origin or run in a browser");
+      throw new YangRuntimeConfigError(
+        "no runtime config and no explicit origin: pass origin or run in a browser",
+      );
     }
     return { restconfOrigin: origin, restconfRoot: "/restconf" };
   }
   if (!response.ok) {
-    throw new YangRuntimeConfigError(`runtime config fetch failed: HTTP ${response.status}`);
+    throw new YangRuntimeConfigError(
+      `runtime config fetch failed: HTTP ${response.status}`,
+    );
   }
   let parsed: unknown;
   try {
@@ -144,17 +173,23 @@ export async function loadYangRuntimeConfig(
   const file = parseYangRuntimeConfig(parsed);
   const origin = options?.origin ?? file.restconfOrigin ?? browserOrigin();
   if (origin === undefined) {
-    throw new YangRuntimeConfigError("no runtime config origin and no explicit origin: pass origin or run in a browser");
+    throw new YangRuntimeConfigError(
+      "no runtime config origin and no explicit origin: pass origin or run in a browser",
+    );
   }
   const resolved: ResolvedYangRuntimeConfig = {
     restconfOrigin: origin,
     restconfRoot: file.restconfRoot ?? "/restconf",
   };
-  if (file.schemaUrl !== undefined) resolved.schemaUrl = file.schemaUrl;
+  if (file.schemaUrl !== undefined) {
+    resolved.schemaUrl = file.schemaUrl;
+  }
   return resolved;
 }
 
 function browserOrigin(): string | undefined {
-  if (typeof location === "undefined") return undefined;
+  if (typeof location === "undefined") {
+    return undefined;
+  }
   return location.origin;
 }
