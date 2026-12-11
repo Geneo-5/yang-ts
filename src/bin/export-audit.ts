@@ -38,13 +38,19 @@ async function filesUnder(directory: string): Promise<string[]> {
   const result: string[] = [];
   for (const entry of await readdir(directory, { withFileTypes: true })) {
     const file = path.join(directory, entry.name);
-    if (entry.isDirectory()) result.push(...await filesUnder(file));
-    else result.push(file);
+    if (entry.isDirectory()) {
+      result.push(...(await filesUnder(file)));
+    } else {
+      result.push(file);
+    }
   }
   return result;
 }
 
-export async function auditStaticExport(outDir: string, options: ExportAuditOptions = {}): Promise<ExportAuditResult> {
+export async function auditStaticExport(
+  outDir: string,
+  options: ExportAuditOptions = {},
+): Promise<ExportAuditResult> {
   const budget = options.budgetBytes ?? DEFAULT_CHUNK_BUDGET_BYTES;
   const marker = options.marker ?? DEFAULT_ENGINE_MARKER;
   const expectedChunks = options.expectedChunks ?? 1;
@@ -57,40 +63,71 @@ export async function auditStaticExport(outDir: string, options: ExportAuditOpti
     throw new Error(`Static export is missing index.html at ${root}`);
   }
   const files = await filesUnder(root);
-  const forbidden = files.filter(file => /(?:\.nft\.json|\/server\/|\.node$)/.test(file));
+  const forbidden = files.filter((file) =>
+    /(?:\.nft\.json|\/server\/|\.node$)/.test(file),
+  );
   if (forbidden.length) {
-    throw new Error(`Server runtime artifacts found in static export: ${forbidden.map(file => path.relative(root, file)).join(", ")}`);
+    throw new Error(
+      `Server runtime artifacts found in static export: ${forbidden.map((file) => path.relative(root, file)).join(", ")}`,
+    );
   }
   const html = await readFile(htmlPath, "utf8");
-  if (html.includes(marker)) throw new Error("Engine code was included in the prerendered HTML");
-  const initialScripts = [...html.matchAll(/<script[^>]+src="([^"]+\.js)"/g)].map(match => match[1]!);
-  if (initialScripts.length === 0) throw new Error("Prerendered page does not reference any JavaScript chunks");
+  if (html.includes(marker)) {
+    throw new Error("Engine code was included in the prerendered HTML");
+  }
+  const initialScripts = [
+    ...html.matchAll(/<script[^>]+src="([^"]+\.js)"/g),
+  ].map((match) => match[1]!);
+  if (initialScripts.length === 0) {
+    throw new Error(
+      "Prerendered page does not reference any JavaScript chunks",
+    );
+  }
   for (const script of initialScripts) {
     const scriptPath = new URL(script, "http://localhost").pathname;
-    const relative = basePath && scriptPath.startsWith(`${basePath}/`) ? scriptPath.slice(basePath.length) : scriptPath;
+    const relative =
+      basePath && scriptPath.startsWith(`${basePath}/`)
+        ? scriptPath.slice(basePath.length)
+        : scriptPath;
     let source: string;
     try {
-      source = await readFile(path.join(root, relative.replace(/^\/+/, "")), "utf8");
+      source = await readFile(
+        path.join(root, relative.replace(/^\/+/, "")),
+        "utf8",
+      );
     } catch {
       throw new Error(`Initial page chunk not found: ${script}`);
     }
-    if (source.includes(marker)) throw new Error(`Engine code was included in an initial page chunk: ${script}`);
+    if (source.includes(marker)) {
+      throw new Error(
+        `Engine code was included in an initial page chunk: ${script}`,
+      );
+    }
   }
   const engineChunks: { file: string; size: number }[] = [];
-  for (const file of files.filter(file => file.endsWith(".js"))) {
+  for (const file of files.filter((file) => file.endsWith(".js"))) {
     const source = await readFile(file, "utf8");
-    if (source.includes(marker)) engineChunks.push({ file, size: (await stat(file)).size });
+    if (source.includes(marker)) {
+      engineChunks.push({ file, size: (await stat(file)).size });
+    }
   }
   if (engineChunks.length !== expectedChunks) {
-    throw new Error(`Expected ${expectedChunks} dynamically split engine chunk(s), found ${engineChunks.length}`);
+    throw new Error(
+      `Expected ${expectedChunks} dynamically split engine chunk(s), found ${engineChunks.length}`,
+    );
   }
   for (const engine of engineChunks) {
     if (engine.size > budget) {
-      throw new Error(`Engine chunk ${path.relative(root, engine.file)} is ${(engine.size / 1024).toFixed(1)} KiB; budget is ${(budget / 1024).toFixed(0)} KiB`);
+      throw new Error(
+        `Engine chunk ${path.relative(root, engine.file)} is ${(engine.size / 1024).toFixed(1)} KiB; budget is ${(budget / 1024).toFixed(0)} KiB`,
+      );
     }
   }
   return {
-    engineChunks: engineChunks.map(engine => ({ file: path.relative(root, engine.file), bytes: engine.size })),
+    engineChunks: engineChunks.map((engine) => ({
+      file: path.relative(root, engine.file),
+      bytes: engine.size,
+    })),
     filesChecked: files.length,
   };
 }
