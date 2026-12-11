@@ -40,10 +40,13 @@ export function createSseLifecycle(options: SseLifecycleOptions): SseLifecycle {
 
   const isClosed = (): boolean => closed || (signal?.aborted ?? false);
 
-  const pacedWait = (): number => Math.min(maxDelay, reconnectDelay * 2 ** attempts);
+  const pacedWait = (): number =>
+    Math.min(maxDelay, reconnectDelay * 2 ** attempts);
 
   const schedule = (fn: () => void, wait?: number): void => {
-    if (isClosed()) return;
+    if (isClosed()) {
+      return;
+    }
     const waitMs = wait ?? pacedWait();
     attempts++;
     timer = setTimeout(() => {
@@ -52,10 +55,14 @@ export function createSseLifecycle(options: SseLifecycleOptions): SseLifecycle {
     }, waitMs);
   };
 
-  const resetAttempts = (): void => { attempts = 0; };
+  const resetAttempts = (): void => {
+    attempts = 0;
+  };
 
   const attachSignal = (onAbort: () => void): void => {
-    if (!signal) return;
+    if (!signal) {
+      return;
+    }
     if (signal.aborted) {
       onAbort();
       return;
@@ -65,14 +72,22 @@ export function createSseLifecycle(options: SseLifecycleOptions): SseLifecycle {
   };
 
   const close = (): void => {
-    if (closed) return;
+    if (closed) {
+      return;
+    }
     closed = true;
-    if (timer !== undefined) clearTimeout(timer);
-    if (abortListener && signal) signal.removeEventListener("abort", abortListener);
+    if (timer !== undefined) {
+      clearTimeout(timer);
+    }
+    if (abortListener && signal) {
+      signal.removeEventListener("abort", abortListener);
+    }
   };
 
   return {
-    get closed() { return isClosed(); },
+    get closed() {
+      return isClosed();
+    },
     attachSignal,
     pacedWait,
     schedule,
