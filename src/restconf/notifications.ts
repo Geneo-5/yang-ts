@@ -1,8 +1,15 @@
 import { childOf } from "../yang/parser.js";
-import type { CompiledOperation, CompiledSchemaNode, CompiledYangSchema } from "../yang/compiler.js";
+import type {
+  CompiledOperation,
+  CompiledSchemaNode,
+  CompiledYangSchema,
+} from "../yang/compiler.js";
 import { createSseLifecycle } from "./sse-lifecycle.js";
 import { yangJsonToDocument } from "./yang-json.js";
-import { validateDataTree, type ValidationIssue } from "../validation/validate-instance.js";
+import {
+  validateDataTree,
+  type ValidationIssue,
+} from "../validation/validate-instance.js";
 
 /**
  * §204 — RESTCONF notification streams over EventSource (RFC 8040 §6). The
@@ -13,7 +20,8 @@ import { validateDataTree, type ValidationIssue } from "../validation/validate-i
  * releases it. SSE payload decoding stays with the host: notifications are
  * handed over raw (`{ data }`).
  */
-export type RestconfStreamState = "connecting" | "open" | "reconnecting" | "closed";
+export type RestconfStreamState =
+  "connecting" | "open" | "reconnecting" | "closed";
 
 export interface RestconfReconnectOptions {
   /** First wait before re-subscribing; default 500 ms. */
@@ -60,16 +68,26 @@ export interface RestconfNotificationStreamOptions {
 }
 
 function buildStreamQuery(query: RestconfStreamQuery | undefined): string {
-  if (!query) return "";
+  if (!query) {
+    return "";
+  }
   const parts: string[] = [];
   for (const [wire, value, kind] of [
     ["start-time", query.startTime, "time"],
     ["stop-time", query.stopTime, "time"],
     ["filter", query.filter, "text"],
   ] as const) {
-    if (value === undefined) continue;
-    if (typeof value !== "string" || value.trim() === "") throw new Error(`Stream query '${wire}' must be a non-empty string`);
-    if (kind === "time" && Number.isNaN(Date.parse(value))) throw new Error(`Stream query '${wire}' is not a parseable time: '${value}'`);
+    if (value === undefined) {
+      continue;
+    }
+    if (typeof value !== "string" || value.trim() === "") {
+      throw new Error(`Stream query '${wire}' must be a non-empty string`);
+    }
+    if (kind === "time" && Number.isNaN(Date.parse(value))) {
+      throw new Error(
+        `Stream query '${wire}' is not a parseable time: '${value}'`,
+      );
+    }
     parts.push(`${wire}=${encodeURIComponent(value)}`);
   }
   return parts.join("&");
@@ -124,8 +142,13 @@ const isPlainObject = (value: unknown): value is Record<string, unknown> =>
  * is synthetic (notifications are operations, not data roots); it carries no
  * statements of its own — only the notification's compiled data nodes.
  */
-function syntheticNotificationRoot(operation: CompiledOperation, schema: CompiledYangSchema): CompiledSchemaNode {
-  const module = schema.modules.find(candidate => candidate.argument === operation.module);
+function syntheticNotificationRoot(
+  operation: CompiledOperation,
+  schema: CompiledYangSchema,
+): CompiledSchemaNode {
+  const module = schema.modules.find(
+    (candidate) => candidate.argument === operation.module,
+  );
   const namespace = (module && childOf(module, "namespace")?.argument) ?? "";
   return {
     kind: "container",
@@ -169,69 +192,121 @@ export function parseRestconfNotification(
     try {
       parsed = JSON.parse(data);
     } catch {
-      throw new RestconfNotificationError("Notification payload is not valid JSON", "invalid-json");
+      throw new RestconfNotificationError(
+        "Notification payload is not valid JSON",
+        "invalid-json",
+      );
     }
   }
   if (!isPlainObject(parsed)) {
-    throw new RestconfNotificationError("Notification payload must be an object", "missing-wrapper");
+    throw new RestconfNotificationError(
+      "Notification payload must be an object",
+      "missing-wrapper",
+    );
   }
-  const wrapperKey = parsed["ietf-restconf:notification"] !== undefined
-    ? "ietf-restconf:notification"
-    : parsed["notification"] !== undefined
-      ? "notification"
-      : undefined;
+  const wrapperKey =
+    parsed["ietf-restconf:notification"] !== undefined
+      ? "ietf-restconf:notification"
+      : parsed["notification"] !== undefined
+        ? "notification"
+        : undefined;
   if (wrapperKey === undefined) {
-    throw new RestconfNotificationError("Notification payload carries no 'ietf-restconf:notification' wrapper", "missing-wrapper");
+    throw new RestconfNotificationError(
+      "Notification payload carries no 'ietf-restconf:notification' wrapper",
+      "missing-wrapper",
+    );
   }
   const wrapper = parsed[wrapperKey];
   if (!isPlainObject(wrapper)) {
-    throw new RestconfNotificationError("Notification wrapper must be an object", "missing-wrapper");
+    throw new RestconfNotificationError(
+      "Notification wrapper must be an object",
+      "missing-wrapper",
+    );
   }
   const eventTime = wrapper["eventTime"];
   if (typeof eventTime !== "string" || eventTime.trim() === "") {
-    throw new RestconfNotificationError("Notification is missing a usable eventTime", "missing-event-time");
+    throw new RestconfNotificationError(
+      "Notification is missing a usable eventTime",
+      "missing-event-time",
+    );
   }
   if (Number.isNaN(Date.parse(eventTime))) {
-    throw new RestconfNotificationError(`Notification eventTime is not a parseable time: '${eventTime}'`, "invalid-event-time");
+    throw new RestconfNotificationError(
+      `Notification eventTime is not a parseable time: '${eventTime}'`,
+      "invalid-event-time",
+    );
   }
-  const bodyKeys = Object.keys(wrapper).filter(key => key !== "eventTime");
+  const bodyKeys = Object.keys(wrapper).filter((key) => key !== "eventTime");
   if (bodyKeys.length === 0) {
-    throw new RestconfNotificationError("Notification carries no payload member", "missing-body");
+    throw new RestconfNotificationError(
+      "Notification carries no payload member",
+      "missing-body",
+    );
   }
   if (bodyKeys.length > 1) {
-    throw new RestconfNotificationError(`Notification carries ${bodyKeys.length} payload members (expected exactly one): ${bodyKeys.join(", ")}`, "ambiguous-body");
+    throw new RestconfNotificationError(
+      `Notification carries ${bodyKeys.length} payload members (expected exactly one): ${bodyKeys.join(", ")}`,
+      "ambiguous-body",
+    );
   }
   const bodyKey = bodyKeys[0]!;
   const colon = bodyKey.indexOf(":");
   const moduleName = colon > 0 ? bodyKey.slice(0, colon) : "";
-  const notificationName = colon > 0 && colon < bodyKey.length - 1 ? bodyKey.slice(colon + 1) : "";
+  const notificationName =
+    colon > 0 && colon < bodyKey.length - 1 ? bodyKey.slice(colon + 1) : "";
   if (!moduleName || !notificationName) {
-    throw new RestconfNotificationError(`Payload member '${bodyKey}' is not module-qualified (<module>:<name>)`, "invalid-body-name");
+    throw new RestconfNotificationError(
+      `Payload member '${bodyKey}' is not module-qualified (<module>:<name>)`,
+      "invalid-body-name",
+    );
   }
   const body = wrapper[bodyKey];
   if (!isPlainObject(body)) {
-    throw new RestconfNotificationError(`Payload member '${bodyKey}' must be an object`, "invalid-body-value");
+    throw new RestconfNotificationError(
+      `Payload member '${bodyKey}' must be an object`,
+      "invalid-body-value",
+    );
   }
   if (options.schema) {
     if (!options.document) {
-      throw new RestconfNotificationError("A document is required to validate the body against the schema", "missing-document");
+      throw new RestconfNotificationError(
+        "A document is required to validate the body against the schema",
+        "missing-document",
+      );
     }
-    const operation = options.schema.operations.find(candidate =>
-      candidate.kind === "notification" && candidate.module === moduleName && candidate.name === notificationName);
+    const operation = options.schema.operations.find(
+      (candidate) =>
+        candidate.kind === "notification" &&
+        candidate.module === moduleName &&
+        candidate.name === notificationName,
+    );
     if (!operation) {
-      throw new RestconfNotificationError(`Schema defines no notification '${bodyKey}'`, "unknown-notification");
+      throw new RestconfNotificationError(
+        `Schema defines no notification '${bodyKey}'`,
+        "unknown-notification",
+      );
     }
-    const derived = { ...options.schema, roots: [syntheticNotificationRoot(operation, options.schema)] };
+    const derived = {
+      ...options.schema,
+      roots: [syntheticNotificationRoot(operation, options.schema)],
+    };
     let document: Document;
     try {
-      document = yangJsonToDocument(derived, { [notificationName]: body }, { document: options.document });
+      document = yangJsonToDocument(
+        derived,
+        { [notificationName]: body },
+        { document: options.document },
+      );
     } catch (error) {
-      throw new RestconfNotificationError(`Notification body cannot be decoded: ${(error as Error).message}`, "invalid-body");
+      throw new RestconfNotificationError(
+        `Notification body cannot be decoded: ${(error as Error).message}`,
+        "invalid-body",
+      );
     }
     const result = validateDataTree(derived, document);
     if (result.status !== "valid") {
       throw new RestconfNotificationError(
-        `Notification body violates the schema: ${result.issues.map(issue => `${issue.code} (${issue.path})`).join("; ")}`,
+        `Notification body violates the schema: ${result.issues.map((issue) => `${issue.code} (${issue.path})`).join("; ")}`,
         "invalid-body",
         result.issues,
       );
@@ -254,34 +329,62 @@ interface StreamAccess {
   location?: unknown;
 }
 
-function findStreamLocation(payload: unknown, streamName: string, encoding: string): string | undefined {
-  if (!payload || typeof payload !== "object") return undefined;
+function findStreamLocation(
+  payload: unknown,
+  streamName: string,
+  encoding: string,
+): string | undefined {
+  if (!payload || typeof payload !== "object") {
+    return undefined;
+  }
   const wrapper = payload as Record<string, unknown>;
-  const state = (wrapper["ietf-restconf-monitoring:restconf-state"] ?? wrapper["restconf-state"] ?? wrapper) as
-    Record<string, unknown> | undefined;
+  const state = (wrapper["ietf-restconf-monitoring:restconf-state"] ??
+    wrapper["restconf-state"] ??
+    wrapper) as Record<string, unknown> | undefined;
   const streams = state?.["streams"] as Record<string, unknown> | undefined;
   const list = streams?.["stream"];
   const rows = Array.isArray(list) ? list : list !== undefined ? [list] : [];
   for (const row of rows) {
-    if (!row || typeof row !== "object") continue;
+    if (!row || typeof row !== "object") {
+      continue;
+    }
     const record = row as Record<string, unknown>;
-    if (record["name"] !== streamName) continue;
+    if (record["name"] !== streamName) {
+      continue;
+    }
     const access = record["access"];
-    const entries: StreamAccess[] = Array.isArray(access) ? access : access !== undefined ? [access] : [];
+    const entries: StreamAccess[] = Array.isArray(access)
+      ? access
+      : access !== undefined
+        ? [access]
+        : [];
     for (const entry of entries) {
-      if (entry?.encoding === encoding && typeof entry.location === "string") return entry.location;
+      if (entry?.encoding === encoding && typeof entry.location === "string") {
+        return entry.location;
+      }
     }
   }
   return undefined;
 }
 
-const joinUrl = (base: string, path: string): string => `${base.replace(/\/+$/, "")}/${path.replace(/^\/+/, "")}`;
+const joinUrl = (base: string, path: string): string =>
+  `${base.replace(/\/+$/, "")}/${path.replace(/^\/+/, "")}`;
 
-export function createRestconfNotificationStream(options: RestconfNotificationStreamOptions): RestconfNotificationStream {
+export function createRestconfNotificationStream(
+  options: RestconfNotificationStreamOptions,
+): RestconfNotificationStream {
   const streamQuery = buildStreamQuery(options.query);
   const fetchImpl = options.fetchImpl ?? globalThis.fetch?.bind(globalThis);
   const signal = options.signal;
-  const lifecycle = createSseLifecycle({ ...(options.reconnect?.delayMs !== undefined ? { delayMs: options.reconnect.delayMs } : {}), ...(options.reconnect?.maxDelayMs !== undefined ? { maxDelayMs: options.reconnect.maxDelayMs } : {}), ...(signal ? { signal } : {}) });
+  const lifecycle = createSseLifecycle({
+    ...(options.reconnect?.delayMs !== undefined
+      ? { delayMs: options.reconnect.delayMs }
+      : {}),
+    ...(options.reconnect?.maxDelayMs !== undefined
+      ? { maxDelayMs: options.reconnect.maxDelayMs }
+      : {}),
+    ...(signal ? { signal } : {}),
+  });
 
   let current: EventSource | undefined;
   let resolvedUrl: string | undefined;
@@ -292,7 +395,9 @@ export function createRestconfNotificationStream(options: RestconfNotificationSt
   };
 
   const close = (): void => {
-    if (done) return;
+    if (done) {
+      return;
+    }
     done = true;
     lifecycle.close();
     try {
@@ -304,16 +409,23 @@ export function createRestconfNotificationStream(options: RestconfNotificationSt
     emit("closed");
   };
 
-  const openForever = (makeSource: (url: string) => EventSource, url: string): void => {
+  const openForever = (
+    makeSource: (url: string) => EventSource,
+    url: string,
+  ): void => {
     const open = (): void => {
-      if (lifecycle.closed) return;
+      if (lifecycle.closed) {
+        return;
+      }
       current = makeSource(url);
       current.onopen = () => {
         lifecycle.resetAttempts();
         emit("open");
       };
       current.onerror = () => {
-        if (lifecycle.closed) return;
+        if (lifecycle.closed) {
+          return;
+        }
         if (current) {
           try {
             current.close();
@@ -325,19 +437,36 @@ export function createRestconfNotificationStream(options: RestconfNotificationSt
         lifecycle.schedule(open);
       };
       current.onmessage = (event: MessageEvent): void => {
-        if (!lifecycle.closed) options.onNotification?.({ data: String(event.data) });
+        if (!lifecycle.closed) {
+          options.onNotification?.({ data: String(event.data) });
+        }
       };
     };
     open();
   };
 
   const ready = (async (): Promise<void> => {
-    if (!fetchImpl) throw new Error("No fetch implementation available: pass fetchImpl in RestconfNotificationStreamOptions");
-    if (signal?.aborted) throw signal.reason ?? new DOMException("Notification stream closed before opening", "AbortError");
+    if (!fetchImpl) {
+      throw new Error(
+        "No fetch implementation available: pass fetchImpl in RestconfNotificationStreamOptions",
+      );
+    }
+    if (signal?.aborted) {
+      throw (
+        signal.reason ??
+        new DOMException(
+          "Notification stream closed before opening",
+          "AbortError",
+        )
+      );
+    }
     lifecycle.attachSignal(() => close());
     const streamName = options.stream ?? "NETCONF";
     const encoding = options.encoding ?? "json";
-    const root = (options.restconfRoot ?? "/restconf").replace(/^\/+|\/+$/g, "");
+    const root = (options.restconfRoot ?? "/restconf").replace(
+      /^\/+|\/+$/g,
+      "",
+    );
     const discoveryUrl = joinUrl(
       options.baseUrl,
       `${root ? `/${root}` : ""}/data/ietf-restconf-monitoring:restconf-state/streams/stream=${encodeURIComponent(streamName)}`,
@@ -347,22 +476,38 @@ export function createRestconfNotificationStream(options: RestconfNotificationSt
       ...(signal ? { signal } : {}),
     });
     if (!response.ok) {
-      throw new Error(`Notification stream discovery failed: ${response.status} for ${discoveryUrl}`);
+      throw new Error(
+        `Notification stream discovery failed: ${response.status} for ${discoveryUrl}`,
+      );
     }
-    const location = findStreamLocation(await response.json(), streamName, encoding);
+    const location = findStreamLocation(
+      await response.json(),
+      streamName,
+      encoding,
+    );
     if (!location) {
-      throw new Error(`The server announces no '${streamName}' stream access with ${encoding} encoding`);
+      throw new Error(
+        `The server announces no '${streamName}' stream access with ${encoding} encoding`,
+      );
     }
-    const base = /^[\w+.-]+:\/\//.test(location) ? location : joinUrl(options.baseUrl, location);
-    resolvedUrl = streamQuery ? `${base}${base.includes("?") ? "&" : "?"}${streamQuery}` : base;
-    const makeSource = options.createEventSource ?? ((candidate: string): EventSource => {
-      if (typeof globalThis.EventSource !== "function") {
-        throw new Error("No EventSource implementation available: pass createEventSource or run in a browser");
-      }
-      return options.withCredentials
-        ? new globalThis.EventSource(candidate, { withCredentials: true })
-        : new globalThis.EventSource(candidate);
-    });
+    const base = /^[\w+.-]+:\/\//.test(location)
+      ? location
+      : joinUrl(options.baseUrl, location);
+    resolvedUrl = streamQuery
+      ? `${base}${base.includes("?") ? "&" : "?"}${streamQuery}`
+      : base;
+    const makeSource =
+      options.createEventSource ??
+      ((candidate: string): EventSource => {
+        if (typeof globalThis.EventSource !== "function") {
+          throw new Error(
+            "No EventSource implementation available: pass createEventSource or run in a browser",
+          );
+        }
+        return options.withCredentials
+          ? new globalThis.EventSource(candidate, { withCredentials: true })
+          : new globalThis.EventSource(candidate);
+      });
     emit("connecting");
     openForever(makeSource, resolvedUrl);
   })();
