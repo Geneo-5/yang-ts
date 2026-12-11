@@ -21,8 +21,11 @@ async function findFixtures(directory: string): Promise<string[]> {
   const result: string[] = [];
   for (const entry of await readdir(directory, { withFileTypes: true })) {
     const file = path.join(directory, entry.name);
-    if (entry.isDirectory()) result.push(...await findFixtures(file));
-    else if (entry.name.endsWith(".yang")) result.push(file);
+    if (entry.isDirectory()) {
+      result.push(...(await findFixtures(file)));
+    } else if (entry.name.endsWith(".yang")) {
+      result.push(file);
+    }
   }
   return result.sort();
 }
@@ -36,8 +39,11 @@ async function fixtureSearchDirs(directory: string): Promise<string[]> {
   async function walk(dir: string): Promise<void> {
     for (const entry of await readdir(dir, { withFileTypes: true })) {
       const file = path.join(dir, entry.name);
-      if (entry.isDirectory()) await walk(file);
-      else if (entry.name.endsWith(".yang")) dirs.add(dir);
+      if (entry.isDirectory()) {
+        await walk(file);
+      } else if (entry.name.endsWith(".yang")) {
+        dirs.add(dir);
+      }
     }
   }
   await walk(directory);
@@ -46,7 +52,7 @@ async function fixtureSearchDirs(directory: string): Promise<string[]> {
 
 /** yanglint is present when it runs at all (any exit code, including --version). */
 function yanglintAvailable(): Promise<boolean> {
-  return new Promise(resolve => {
+  return new Promise((resolve) => {
     execFile("yanglint", ["--version"], (error) => {
       // A missing binary rejects with ENOENT; anything else means it runs.
       resolve(!error || (error as NodeJS.ErrnoException).code !== "ENOENT");
@@ -54,9 +60,12 @@ function yanglintAvailable(): Promise<boolean> {
   });
 }
 
-function runYanglint(file: string, searchDirs: string[]): Promise<{ ok: boolean; output: string }> {
-  return new Promise(resolve => {
-    const args = searchDirs.flatMap(dir => ["-p", dir]).concat(file);
+function runYanglint(
+  file: string,
+  searchDirs: string[],
+): Promise<{ ok: boolean; output: string }> {
+  return new Promise((resolve) => {
+    const args = searchDirs.flatMap((dir) => ["-p", dir]).concat(file);
     execFile("yanglint", args, { timeout: 30_000 }, (error, stdout, stderr) => {
       // yanglint exits 0 when the module is valid; any non-zero exit is a finding.
       resolve({ ok: !error, output: `${stdout ?? ""}${stderr ?? ""}`.trim() });
@@ -67,22 +76,44 @@ function runYanglint(file: string, searchDirs: string[]): Promise<{ ok: boolean;
 describe("yanglint differential oracle (development-only)", () => {
   it("agrees with the engine on the fixture corpus", async (ctx) => {
     if (!(await yanglintAvailable())) {
-      ctx.skip("yanglint not found in PATH — skipping the differential oracle (install yanglint to run this check)");
+      ctx.skip(
+        "yanglint not found in PATH — skipping the differential oracle (install yanglint to run this check)",
+      );
     }
     const fixtures = await findFixtures(fixturesDir);
     const searchDirs = await fixtureSearchDirs(fixturesDir);
     expect(fixtures.length).toBeGreaterThan(0);
-    const verdicts: { file: string; yanglintOk: boolean; engineOk: boolean; engineError: string | undefined }[] = [];
+    const verdicts: {
+      file: string;
+      yanglintOk: boolean;
+      engineOk: boolean;
+      engineError: string | undefined;
+    }[] = [];
     for (const file of fixtures) {
       const source = await readFile(file, "utf8");
       const { ok } = await runYanglint(file, searchDirs);
       let engineError: string | undefined;
-      try { parseYang(source); } catch (error) { engineError = String(error); }
-      verdicts.push({ file: path.relative(root, file), yanglintOk: ok, engineOk: engineError === undefined, engineError });
+      try {
+        parseYang(source);
+      } catch (error) {
+        engineError = String(error);
+      }
+      verdicts.push({
+        file: path.relative(root, file),
+        yanglintOk: ok,
+        engineOk: engineError === undefined,
+        engineError,
+      });
     }
     for (const verdict of verdicts) {
-      expect(verdict.engineOk, `${verdict.file}: engine parse failed — ${verdict.engineError}`).toBe(true);
-      expect(verdict.yanglintOk, `${verdict.file}: yanglint reported the fixture as invalid`).toBe(true);
+      expect(
+        verdict.engineOk,
+        `${verdict.file}: engine parse failed — ${verdict.engineError}`,
+      ).toBe(true);
+      expect(
+        verdict.yanglintOk,
+        `${verdict.file}: yanglint reported the fixture as invalid`,
+      ).toBe(true);
     }
   });
 });
