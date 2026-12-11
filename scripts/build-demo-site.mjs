@@ -8,7 +8,9 @@
 //              extracts example-jukebox@2016-08-15.yang into site/yang/ (gitignored)
 //   clixon   — pinned clixon deb (same route as the Dockerfile) → extracts
 //              clixon-config@2026-06-01.yang into site/yang/ (gitignored)
-//   freeconf — none: the car model is embedded in the Go binary, not servable
+//   freeconf — pinned freeconf/yang tarball (the dependency restconf @ dec59713
+//              imports, go.mod) → extracts testdata/car/car.yang into site/yang/
+//              (gitignored)
 //   rousette — examples/oven.yang (ours) copied into site/yang/ (gitignored)
 import { build } from "esbuild";
 import { execFileSync } from "node:child_process";
@@ -117,8 +119,44 @@ async function ensureModel() {
       path.join(root, "examples", "oven.yang"),
       path.join(yangDir, "oven.yang"),
     );
+  } else if (server === "freeconf") {
+    // The car model is embedded in the Go binary via go:embed from the
+    // freeconf/yang dependency — extract the exact file the pinned server
+    // serves so the site compiles the same model it talks to.
+    const YANG_COMMIT = "493940563c44";
+    const target = path.join(yangDir, "car.yang");
+    try {
+      await access(target);
+      return;
+    } catch {
+      /* fetch below */
+    }
+    const tmp = path.join(yangDir, ".yang.tar.gz");
+    execFileSync(
+      "curl",
+      [
+        "-fsSL",
+        "-o",
+        tmp,
+        `https://codeload.github.com/freeconf/yang/tar.gz/${YANG_COMMIT}`,
+      ],
+      { stdio: "inherit" },
+    );
+    execFileSync(
+      "tar",
+      [
+        "-xzf",
+        tmp,
+        "-C",
+        yangDir,
+        "--strip-components=3",
+        `yang-${YANG_COMMIT}/testdata/car/car.yang`,
+      ],
+      { stdio: "inherit" },
+    );
+    const { unlink } = await import("node:fs/promises");
+    await unlink(tmp);
   }
-  // freeconf: no model — the car model is embedded in the Go binary.
 }
 
 await ensureModel();
