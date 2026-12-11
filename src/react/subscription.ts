@@ -17,7 +17,10 @@ import {
   type RestconfSubscriptionState,
   type SubscriptionStateChangeNotification,
 } from "../restconf/subscriptions.js";
-import type { RestconfClient, RestconfHeaderSource } from "../restconf/client.js";
+import type {
+  RestconfClient,
+  RestconfHeaderSource,
+} from "../restconf/client.js";
 
 export interface UseRestconfSubscriptionOptions {
   /** Client used for establish-subscription and delete-subscription (identity — keep stable). */
@@ -63,66 +66,123 @@ export interface RestconfSubscriptionHookState {
   uri: string | undefined;
 }
 
-export function useRestconfSubscription(options: UseRestconfSubscriptionOptions): RestconfSubscriptionHookState & { close: () => void } {
+export function useRestconfSubscription(
+  options: UseRestconfSubscriptionOptions,
+): RestconfSubscriptionHookState & { close: () => void } {
   const [state, setState] = useState<RestconfSubscriptionHookState>({
-    state: "connecting", notifications: [], stateChanges: [], error: undefined, subscriptionId: undefined, uri: undefined,
+    state: "connecting",
+    notifications: [],
+    stateChanges: [],
+    error: undefined,
+    subscriptionId: undefined,
+    uri: undefined,
   });
   // bufferSize is a display concern: read at push time through a ref, never an effect dep.
   const bufferSizeRef = useRef(options.bufferSize ?? 50);
-  useEffect(() => { bufferSizeRef.current = options.bufferSize ?? 50; });
-  const subscriptionRef = useRef<ReturnType<typeof createRestconfSubscription> | undefined>(undefined);
+  useEffect(() => {
+    bufferSizeRef.current = options.bufferSize ?? 50;
+  });
+  const subscriptionRef = useRef<
+    ReturnType<typeof createRestconfSubscription> | undefined
+  >(undefined);
   // filter/reconnect ride serialized keys: fresh literals with identical
   // content must not re-open the subscription on every render. Headers ride a
   // serialized key when static, by identity when a provider.
   const filterKey = JSON.stringify(options.filter ?? null);
   const reconnectKey = JSON.stringify(options.reconnect ?? null);
   const headersIsProvider = typeof options.headers === "function";
-  const headersKey = headersIsProvider ? undefined : JSON.stringify(options.headers ?? null);
+  const headersKey = headersIsProvider
+    ? undefined
+    : JSON.stringify(options.headers ?? null);
 
   useEffect(() => {
     let cancelled = false;
     const subscription = createRestconfSubscription({
       client: options.client,
       stream: options.stream,
-      ...(filterKey !== "null" ? { filter: JSON.parse(filterKey) as EstablishSubscriptionFilter } : {}),
-      ...(options.replayStartTime !== undefined ? { replayStartTime: options.replayStartTime } : {}),
+      ...(filterKey !== "null"
+        ? { filter: JSON.parse(filterKey) as EstablishSubscriptionFilter }
+        : {}),
+      ...(options.replayStartTime !== undefined
+        ? { replayStartTime: options.replayStartTime }
+        : {}),
       ...(options.stopTime !== undefined ? { stopTime: options.stopTime } : {}),
       ...(options.encoding !== undefined ? { encoding: options.encoding } : {}),
-      ...(options.restconfRoot !== undefined ? { restconfRoot: options.restconfRoot } : {}),
+      ...(options.restconfRoot !== undefined
+        ? { restconfRoot: options.restconfRoot }
+        : {}),
       ...(headersIsProvider
         ? { headers: options.headers as RestconfHeaderSource }
         : headersKey !== "null" && headersKey !== undefined
           ? { headers: JSON.parse(headersKey) as Record<string, string> }
           : {}),
-      ...(options.credentials !== undefined ? { credentials: options.credentials } : {}),
-      ...(options.fetchImpl !== undefined ? { fetchImpl: options.fetchImpl } : {}),
-      ...(reconnectKey !== "null" ? { reconnect: JSON.parse(reconnectKey) as { delayMs?: number; maxDelayMs?: number } } : {}),
+      ...(options.credentials !== undefined
+        ? { credentials: options.credentials }
+        : {}),
+      ...(options.fetchImpl !== undefined
+        ? { fetchImpl: options.fetchImpl }
+        : {}),
+      ...(reconnectKey !== "null"
+        ? {
+            reconnect: JSON.parse(reconnectKey) as {
+              delayMs?: number;
+              maxDelayMs?: number;
+            },
+          }
+        : {}),
       ...(options.signal !== undefined ? { signal: options.signal } : {}),
       onNotification: (notification) => {
-        if (cancelled) return;
+        if (cancelled) {
+          return;
+        }
         const limit = bufferSizeRef.current;
-        setState(previous => ({ ...previous, notifications: [...previous.notifications, notification].slice(-limit) }));
+        setState((previous) => ({
+          ...previous,
+          notifications: [...previous.notifications, notification].slice(
+            -limit,
+          ),
+        }));
       },
       onStateChangeNotification: (notification) => {
-        if (cancelled) return;
+        if (cancelled) {
+          return;
+        }
         const limit = bufferSizeRef.current;
-        setState(previous => ({ ...previous, stateChanges: [...previous.stateChanges, notification].slice(-limit) }));
+        setState((previous) => ({
+          ...previous,
+          stateChanges: [...previous.stateChanges, notification].slice(-limit),
+        }));
       },
       onStateChange: (next) => {
-        if (cancelled) return;
+        if (cancelled) {
+          return;
+        }
         if (next === "open") {
-          setState(previous => ({
-            ...previous, state: next, error: undefined,
-            subscriptionId: subscription.subscriptionId, uri: subscription.uri,
+          setState((previous) => ({
+            ...previous,
+            state: next,
+            error: undefined,
+            subscriptionId: subscription.subscriptionId,
+            uri: subscription.uri,
           }));
           return;
         }
         // connecting/reconnecting/closed: the old session is dead — clear the identity.
-        setState(previous => ({ ...previous, state: next, subscriptionId: undefined, uri: undefined }));
+        setState((previous) => ({
+          ...previous,
+          state: next,
+          subscriptionId: undefined,
+          uri: undefined,
+        }));
       },
       onError: (error) => {
-        if (cancelled) return;
-        setState(previous => ({ ...previous, error: error instanceof Error ? error.message : String(error) }));
+        if (cancelled) {
+          return;
+        }
+        setState((previous) => ({
+          ...previous,
+          error: error instanceof Error ? error.message : String(error),
+        }));
       },
     });
     subscriptionRef.current = subscription;
@@ -131,14 +191,33 @@ export function useRestconfSubscription(options: UseRestconfSubscriptionOptions)
     return () => {
       cancelled = true;
       subscription.close();
-      if (subscriptionRef.current === subscription) subscriptionRef.current = undefined;
+      if (subscriptionRef.current === subscription) {
+        subscriptionRef.current = undefined;
+      }
     };
     // client/stream/replayStartTime/stopTime/encoding/restconfRoot/credentials/
     // fetchImpl/signal identify the subscription; filter/reconnect/headers ride
     // serialized keys; bufferSize rides a ref.
-  }, [options.client, options.stream, options.replayStartTime, options.stopTime, options.encoding, options.restconfRoot, options.credentials, options.fetchImpl, options.signal, filterKey, reconnectKey, headersIsProvider, options.headers, headersKey]);
+  }, [
+    options.client,
+    options.stream,
+    options.replayStartTime,
+    options.stopTime,
+    options.encoding,
+    options.restconfRoot,
+    options.credentials,
+    options.fetchImpl,
+    options.signal,
+    filterKey,
+    reconnectKey,
+    headersIsProvider,
+    options.headers,
+    headersKey,
+  ]);
 
-  const close = useCallback(() => { subscriptionRef.current?.close(); }, []);
+  const close = useCallback(() => {
+    subscriptionRef.current?.close();
+  }, []);
 
   return { ...state, close };
 }
