@@ -11,7 +11,10 @@
  * mount points nested below one are not discovered here — they are found by
  * the jail recursion when the mounted schema is validated.
  */
-import type { CompiledSchemaNode, CompiledYangSchema } from "../yang/compiler.js";
+import type {
+  CompiledSchemaNode,
+  CompiledYangSchema,
+} from "../yang/compiler.js";
 import { documentNamespacePrefixes } from "../yang/compiler.js";
 import type { YangPathSegment, YangPathKey } from "./paths.js";
 
@@ -29,45 +32,85 @@ export interface DiscoveredMountInstance {
   reason?: string;
 }
 
-function elementChildrenOf(element: Element, schemaNode: CompiledSchemaNode): Element[] {
-  return Array.from(element.childNodes).filter((child): child is Element =>
-    child !== null && child.nodeType === 1 && (child as Element).localName === schemaNode.name && (child as Element).namespaceURI === schemaNode.namespace);
+function elementChildrenOf(
+  element: Element,
+  schemaNode: CompiledSchemaNode,
+): Element[] {
+  return Array.from(element.childNodes).filter(
+    (child): child is Element =>
+      child !== null &&
+      child.nodeType === 1 &&
+      (child as Element).localName === schemaNode.name &&
+      (child as Element).namespaceURI === schemaNode.namespace,
+  );
 }
 
 /** Resolve a list's declared keys to qualified names (bare or `prefix:name`). */
-function qualifiedKeys(schema: CompiledYangSchema, list: CompiledSchemaNode): { localName: string; namespace: string }[] | undefined {
+function qualifiedKeys(
+  schema: CompiledYangSchema,
+  list: CompiledSchemaNode,
+): { localName: string; namespace: string }[] | undefined {
   const prefixes = documentNamespacePrefixes(schema, list.declaredIn);
-  const resolved = list.keys.map(key => {
+  const resolved = list.keys.map((key) => {
     const colon = key.indexOf(":");
-    if (colon < 0) return { localName: key, namespace: list.namespace };
+    if (colon < 0) {
+      return { localName: key, namespace: list.namespace };
+    }
     const namespace = prefixes[key.slice(0, colon)];
-    return namespace ? { localName: key.slice(colon + 1), namespace } : undefined;
+    return namespace
+      ? { localName: key.slice(colon + 1), namespace }
+      : undefined;
   });
-  return resolved.some(key => key === undefined) ? undefined : resolved as { localName: string; namespace: string }[];
+  return resolved.some((key) => key === undefined)
+    ? undefined
+    : (resolved as { localName: string; namespace: string }[]);
 }
 
 /** Read the declared key leaves of one list instance; the reason when any is missing. */
-function readListKeys(schema: CompiledYangSchema, list: CompiledSchemaNode, element: Element):
+function readListKeys(
+  schema: CompiledYangSchema,
+  list: CompiledSchemaNode,
+  element: Element,
+):
   | { keys: YangPathKey[]; reason?: undefined }
   | { keys?: undefined; reason: string } {
   const qualified = qualifiedKeys(schema, list);
-  if (!qualified) return { reason: `list '${list.path}' declares unresolvable keys` };
+  if (!qualified) {
+    return { reason: `list '${list.path}' declares unresolvable keys` };
+  }
   const keys: YangPathKey[] = [];
   for (const key of qualified) {
-    const leaf = Array.from(element.childNodes).find((child): child is Element =>
-      child !== null && child.nodeType === 1 && (child as Element).localName === key.localName && (child as Element).namespaceURI === key.namespace);
-    if (!leaf) return { reason: `list '${list.path}' is missing key leaf '${key.localName}'` };
+    const leaf = Array.from(element.childNodes).find(
+      (child): child is Element =>
+        child !== null &&
+        child.nodeType === 1 &&
+        (child as Element).localName === key.localName &&
+        (child as Element).namespaceURI === key.namespace,
+    );
+    if (!leaf) {
+      return {
+        reason: `list '${list.path}' is missing key leaf '${key.localName}'`,
+      };
+    }
     keys.push({ name: key.localName, value: leaf.textContent ?? "" });
   }
   return { keys };
 }
 
 /** Segment for one data node; `keys` is set for lists (absent otherwise). */
-function segmentOf(schema: CompiledYangSchema, node: CompiledSchemaNode, element: Element): { segment?: YangPathSegment; reason?: string } {
+function segmentOf(
+  schema: CompiledYangSchema,
+  node: CompiledSchemaNode,
+  element: Element,
+): { segment?: YangPathSegment; reason?: string } {
   const segment: YangPathSegment = { name: node.name, module: node.module };
-  if (node.kind !== "list") return { segment };
+  if (node.kind !== "list") {
+    return { segment };
+  }
   const { keys, reason } = readListKeys(schema, node, element);
-  if (!keys) return { reason };
+  if (!keys) {
+    return { reason };
+  }
   segment.keys = keys;
   return { segment };
 }
@@ -83,25 +126,47 @@ function segmentOf(schema: CompiledYangSchema, node: CompiledSchemaNode, element
  * descendant is still discovered, but its path stays undefined with the
  * ancestor's reason — never a guessed one.
  */
-export function discoverMountPointInstances(schema: CompiledYangSchema, document: Document): DiscoveredMountInstance[] {
+export function discoverMountPointInstances(
+  schema: CompiledYangSchema,
+  document: Document,
+): DiscoveredMountInstance[] {
   const found: DiscoveredMountInstance[] = [];
 
-  const visit = (node: CompiledSchemaNode, element: Element, segments: readonly YangPathSegment[] | undefined, poisonReason?: string): void => {
+  const visit = (
+    node: CompiledSchemaNode,
+    element: Element,
+    segments: readonly YangPathSegment[] | undefined,
+    poisonReason?: string,
+  ): void => {
     if (node.mountPoint) {
       const label = node.mountPoint.argument?.trim() ?? node.name;
       if (segments === undefined) {
-        found.push({ key: `${node.module}:${label}`, mountPoint: node, reason: poisonReason ?? `list '${node.path}' has no readable keys` });
+        found.push({
+          key: `${node.module}:${label}`,
+          mountPoint: node,
+          reason: poisonReason ?? `list '${node.path}' has no readable keys`,
+        });
         return;
       }
       const { segment, reason } = segmentOf(schema, node, element);
       if (!segment) {
-        found.push({ key: `${node.module}:${label}`, mountPoint: node, reason: reason ?? `list '${node.path}' has no readable keys` });
+        found.push({
+          key: `${node.module}:${label}`,
+          mountPoint: node,
+          reason: reason ?? `list '${node.path}' has no readable keys`,
+        });
         return;
       }
-      found.push({ key: `${node.module}:${label}`, mountPoint: node, path: [...segments, segment] });
+      found.push({
+        key: `${node.module}:${label}`,
+        mountPoint: node,
+        path: [...segments, segment],
+      });
       return; // mounted data below is not parent-defined — stop here
     }
-    if (node.kind !== "container" && node.kind !== "list") return; // leaves carry no children
+    if (node.kind !== "container" && node.kind !== "list") {
+      return;
+    } // leaves carry no children
     let next: readonly YangPathSegment[] | undefined;
     let nextPoison = poisonReason;
     if (segments !== undefined) {
@@ -118,25 +183,42 @@ export function discoverMountPointInstances(schema: CompiledYangSchema, document
         for (const member of child.children) {
           if (member.kind === "case") {
             for (const caseMember of member.children) {
-              for (const entry of elementChildrenOf(element, caseMember)) visit(caseMember, entry, next, nextPoison);
+              for (const entry of elementChildrenOf(element, caseMember)) {
+                visit(caseMember, entry, next, nextPoison);
+              }
             }
           } else {
-            for (const entry of elementChildrenOf(element, member)) visit(member, entry, next, nextPoison);
+            for (const entry of elementChildrenOf(element, member)) {
+              visit(member, entry, next, nextPoison);
+            }
           }
         }
         continue;
       }
-      for (const entry of elementChildrenOf(element, child)) visit(child, entry, next, nextPoison);
+      for (const entry of elementChildrenOf(element, child)) {
+        visit(child, entry, next, nextPoison);
+      }
     }
   };
 
   for (const root of schema.roots) {
-    if (root.kind === "choice" || root.kind === "case") continue;
+    if (root.kind === "choice" || root.kind === "case") {
+      continue;
+    }
     const rootElement = document.documentElement;
-    if (!rootElement) continue;
-    const sameAsRoot = rootElement.localName === root.name && rootElement.namespaceURI === root.namespace;
-    if (sameAsRoot) visit(root, rootElement, []);
-    else for (const entry of elementChildrenOf(rootElement, root)) visit(root, entry, []);
+    if (!rootElement) {
+      continue;
+    }
+    const sameAsRoot =
+      rootElement.localName === root.name &&
+      rootElement.namespaceURI === root.namespace;
+    if (sameAsRoot) {
+      visit(root, rootElement, []);
+    } else {
+      for (const entry of elementChildrenOf(rootElement, root)) {
+        visit(root, entry, []);
+      }
+    }
   }
   return found;
 }
