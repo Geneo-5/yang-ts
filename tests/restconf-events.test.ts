@@ -39,29 +39,41 @@ class FakeEventSource {
 const DISCOVERED = {
   "ietf-restconf-monitoring:restconf-state": {
     streams: {
-      stream: [{
-        name: "NETCONF",
-        description: "default event stream",
-        replaySupport: false,
-        access: [
-          { encoding: "xml", location: "/restconf/streams/netconf-xml" },
-          { encoding: "json", location: "/restconf/streams/netconf-json" },
-        ],
-      }],
+      stream: [
+        {
+          name: "NETCONF",
+          description: "default event stream",
+          replaySupport: false,
+          access: [
+            { encoding: "xml", location: "/restconf/streams/netconf-xml" },
+            { encoding: "json", location: "/restconf/streams/netconf-json" },
+          ],
+        },
+      ],
     },
   },
 };
 
 const STREAM_DISCOVERY = (async (url: string): Promise<Response> => {
   void url;
-  return { ok: true, status: 200, json: async () => DISCOVERED } as unknown as Response;
+  return {
+    ok: true,
+    status: 200,
+    json: async () => DISCOVERED,
+  } as unknown as Response;
 }) as unknown as typeof fetch;
 
-const wait = (ms: number): Promise<void> => new Promise(resolve => { setTimeout(resolve, ms); });
+const wait = (ms: number): Promise<void> =>
+  new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
 
 async function settle(promise: Promise<unknown>, ms = 80): Promise<unknown> {
   const failure = await Promise.race([
-    promise.then(() => undefined, (cause: unknown) => cause),
+    promise.then(
+      () => undefined,
+      (cause: unknown) => cause,
+    ),
     wait(ms).then(() => "PENDING"),
   ]);
   return failure;
@@ -74,12 +86,15 @@ describe("createRestconfNotificationStream (§204)", () => {
     const subscription = createRestconfNotificationStream({
       baseUrl: "https://host",
       fetchImpl: STREAM_DISCOVERY,
-      createEventSource: url => new FakeEventSource(url) as unknown as EventSource,
-      onStateChange: state => states.push(state),
+      createEventSource: (url) =>
+        new FakeEventSource(url) as unknown as EventSource,
+      onStateChange: (state) => states.push(state),
     });
     await subscription.ready;
     FakeEventSource.instances[0]!.onopen?.();
-    expect(FakeEventSource.instances[0]!.url).toBe("https://host/restconf/streams/netconf-json");
+    expect(FakeEventSource.instances[0]!.url).toBe(
+      "https://host/restconf/streams/netconf-json",
+    );
     expect(states).toEqual(["connecting", "open"]);
     subscription.close();
   });
@@ -91,8 +106,9 @@ describe("createRestconfNotificationStream (§204)", () => {
       baseUrl: "https://host",
       fetchImpl: STREAM_DISCOVERY,
       encoding: "xml",
-      createEventSource: url => new FakeEventSource(url) as unknown as EventSource,
-      onNotification: notification => seen.push(notification.data),
+      createEventSource: (url) =>
+        new FakeEventSource(url) as unknown as EventSource,
+      onNotification: (notification) => seen.push(notification.data),
     });
     await subscription.ready;
     FakeEventSource.instances[0]!.onmessage?.({ data: "<notification/>" });
@@ -106,9 +122,10 @@ describe("createRestconfNotificationStream (§204)", () => {
     const subscription = createRestconfNotificationStream({
       baseUrl: "https://host",
       fetchImpl: STREAM_DISCOVERY,
-      createEventSource: url => new FakeEventSource(url) as unknown as EventSource,
+      createEventSource: (url) =>
+        new FakeEventSource(url) as unknown as EventSource,
       reconnect: { delayMs: 1, maxDelayMs: 4 },
-      onStateChange: state => states.push(state),
+      onStateChange: (state) => states.push(state),
     });
     await subscription.ready;
     const first = FakeEventSource.instances[0]!;
@@ -128,7 +145,8 @@ describe("createRestconfNotificationStream (§204)", () => {
     const subscription = createRestconfNotificationStream({
       baseUrl: "https://host",
       fetchImpl: STREAM_DISCOVERY,
-      createEventSource: url => new FakeEventSource(url) as unknown as EventSource,
+      createEventSource: (url) =>
+        new FakeEventSource(url) as unknown as EventSource,
       signal: controller.signal,
       reconnect: { delayMs: 1 },
     });
@@ -144,7 +162,8 @@ describe("createRestconfNotificationStream (§204)", () => {
     const second = createRestconfNotificationStream({
       baseUrl: "https://host",
       fetchImpl: STREAM_DISCOVERY,
-      createEventSource: url => new FakeEventSource(url) as unknown as EventSource,
+      createEventSource: (url) =>
+        new FakeEventSource(url) as unknown as EventSource,
       signal: controller.signal,
       reconnect: { delayMs: 1 },
     });
@@ -155,11 +174,14 @@ describe("createRestconfNotificationStream (§204)", () => {
 
   it("rejects ready when discovery fails and opens nothing", async () => {
     FakeEventSource.instances = [];
-    const discovery = (async (): Promise<{ ok: boolean }> => ({ ok: false })) as unknown as typeof fetch;
+    const discovery = (async (): Promise<{ ok: boolean }> => ({
+      ok: false,
+    })) as unknown as typeof fetch;
     const subscription = createRestconfNotificationStream({
       baseUrl: "https://host",
       fetchImpl: discovery,
-      createEventSource: url => new FakeEventSource(url) as unknown as EventSource,
+      createEventSource: (url) =>
+        new FakeEventSource(url) as unknown as EventSource,
     });
     const failure = await settle(subscription.ready);
     expect((failure as Error).message).toMatch(/stream/i);
@@ -186,7 +208,10 @@ describe("createRestconfNotificationStream (§204)", () => {
 
 describe("withCredentials passthrough (§204)", () => {
   class FakeDefaultEventSource {
-    static instances: Array<{ url: string; init?: { withCredentials?: boolean } | undefined }> = [];
+    static instances: Array<{
+      url: string;
+      init?: { withCredentials?: boolean } | undefined;
+    }> = [];
     onopen: (() => void) | null = null;
     onerror: (() => void) | null = null;
     onmessage: ((event: { data: string }) => void) | null = null;
@@ -199,7 +224,8 @@ describe("withCredentials passthrough (§204)", () => {
   it("passes withCredentials to the default EventSource factory", async () => {
     const real = globalThis.EventSource;
     FakeDefaultEventSource.instances = [];
-    (globalThis as { EventSource?: unknown }).EventSource = FakeDefaultEventSource;
+    (globalThis as { EventSource?: unknown }).EventSource =
+      FakeDefaultEventSource;
     try {
       const subscription = createRestconfNotificationStream({
         baseUrl: "https://host",
@@ -207,7 +233,9 @@ describe("withCredentials passthrough (§204)", () => {
         withCredentials: true,
       });
       await subscription.ready;
-      expect(FakeDefaultEventSource.instances[0]?.init).toEqual({ withCredentials: true });
+      expect(FakeDefaultEventSource.instances[0]?.init).toEqual({
+        withCredentials: true,
+      });
       subscription.close();
     } finally {
       (globalThis as { EventSource?: unknown }).EventSource = real;
@@ -217,7 +245,8 @@ describe("withCredentials passthrough (§204)", () => {
   it("omits the init object by default", async () => {
     const real = globalThis.EventSource;
     FakeDefaultEventSource.instances = [];
-    (globalThis as { EventSource?: unknown }).EventSource = FakeDefaultEventSource;
+    (globalThis as { EventSource?: unknown }).EventSource =
+      FakeDefaultEventSource;
     try {
       const subscription = createRestconfNotificationStream({
         baseUrl: "https://host",
