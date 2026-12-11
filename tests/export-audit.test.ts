@@ -22,10 +22,15 @@ async function workspace(): Promise<string> {
 }
 
 afterAll(async () => {
-  await Promise.all(workspaces.map(dir => rm(dir, { recursive: true, force: true })));
+  await Promise.all(
+    workspaces.map((dir) => rm(dir, { recursive: true, force: true })),
+  );
 });
 
-async function writeTree(dir: string, files: Record<string, string>): Promise<void> {
+async function writeTree(
+  dir: string,
+  files: Record<string, string>,
+): Promise<void> {
   for (const [relative, content] of Object.entries(files)) {
     const full = join(dir, relative);
     await mkdir(join(full, ".."), { recursive: true });
@@ -48,7 +53,9 @@ describe("auditStaticExport (roadmap 10.5.5)", () => {
   it("accepts a clean export and reports the engine chunk", async () => {
     const dir = await goodFixture();
     const result = await auditStaticExport(dir);
-    expect(result.engineChunks).toEqual([{ file: "_next/static/chunks/engine.js", bytes: expect.any(Number) }]);
+    expect(result.engineChunks).toEqual([
+      { file: "_next/static/chunks/engine.js", bytes: expect.any(Number) },
+    ]);
     expect(result.engineChunks[0]!.bytes).toBeGreaterThan(0);
     expect(result.filesChecked).toBeGreaterThanOrEqual(3);
   });
@@ -84,8 +91,12 @@ describe("auditStaticExport (roadmap 10.5.5)", () => {
 
   it("rejects an engine chunk over the budget, honoring the budget option", async () => {
     const dir = await goodFixture();
-    await expect(auditStaticExport(dir, { budgetBytes: 10 })).rejects.toThrow(/budget/);
-    await expect(auditStaticExport(dir, { budgetBytes: 1024 * 1024 })).resolves.toBeDefined();
+    await expect(auditStaticExport(dir, { budgetBytes: 10 })).rejects.toThrow(
+      /budget/,
+    );
+    await expect(
+      auditStaticExport(dir, { budgetBytes: 1024 * 1024 }),
+    ).resolves.toBeDefined();
   });
 
   it("rejects engine code in the prerendered HTML and in an initial chunk", async () => {
@@ -115,12 +126,16 @@ describe("auditStaticExport (roadmap 10.5.5)", () => {
     });
     await expect(auditStaticExport(dir)).rejects.toThrow(/dynamically split/);
     const result = await auditStaticExport(dir, { expectedChunks: 2 });
-    expect(result.engineChunks.map(chunk => chunk.file).sort()).toEqual([
+    expect(result.engineChunks.map((chunk) => chunk.file).sort()).toEqual([
       "_next/static/chunks/app-engine.js",
       "_next/static/chunks/pages-engine.js",
     ]);
-    await expect(auditStaticExport(dir, { expectedChunks: 2, budgetBytes: 10 })).rejects.toThrow(/budget/);
-    await expect(auditStaticExport(dir, { expectedChunks: 3 })).rejects.toThrow(/dynamically split/);
+    await expect(
+      auditStaticExport(dir, { expectedChunks: 2, budgetBytes: 10 }),
+    ).rejects.toThrow(/budget/);
+    await expect(auditStaticExport(dir, { expectedChunks: 3 })).rejects.toThrow(
+      /dynamically split/,
+    );
   });
 
   it("honors a custom marker", async () => {
@@ -130,22 +145,37 @@ describe("auditStaticExport (roadmap 10.5.5)", () => {
       "_next/static/chunks/main.js": "x",
       "_next/static/chunks/engine.js": `throw new Error("custom fingerprint");`,
     });
-    await expect(auditStaticExport(dir, { marker: "custom fingerprint" })).resolves.toBeDefined();
+    await expect(
+      auditStaticExport(dir, { marker: "custom fingerprint" }),
+    ).resolves.toBeDefined();
     await expect(auditStaticExport(dir)).rejects.toThrow(/dynamically split/);
   });
 });
 
 describe("yang-browser-engine check-export (roadmap 10.5.5)", () => {
-  const run = promisify(execFile) as unknown as (file: string, args: string[]) => Promise<{ stdout: string; stderr: string }>;
+  const run = promisify(execFile) as unknown as (
+    file: string,
+    args: string[],
+  ) => Promise<{ stdout: string; stderr: string }>;
   const CLI = join(import.meta.dirname, "..", "dist", "bin", "cli.js");
 
-  async function cli(args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
+  async function cli(
+    args: string[],
+  ): Promise<{ code: number; stdout: string; stderr: string }> {
     try {
       const { stdout, stderr } = await run("node", [CLI, ...args]);
       return { code: 0, stdout, stderr };
     } catch (error) {
-      const failure = error as { code?: number; stdout?: string; stderr?: string };
-      return { code: failure.code ?? 1, stdout: failure.stdout ?? "", stderr: failure.stderr ?? "" };
+      const failure = error as {
+        code?: number;
+        stdout?: string;
+        stderr?: string;
+      };
+      return {
+        code: failure.code ?? 1,
+        stdout: failure.stdout ?? "",
+        stderr: failure.stderr ?? "",
+      };
     }
   }
 
@@ -166,7 +196,10 @@ describe("yang-browser-engine check-export (roadmap 10.5.5)", () => {
   });
 
   it("refuses a missing directory with exit 1", async () => {
-    const result = await cli(["check-export", join(tmpdir(), "definitely-missing-export-audit")]);
+    const result = await cli([
+      "check-export",
+      join(tmpdir(), "definitely-missing-export-audit"),
+    ]);
     expect(result.code).toBe(1);
   });
 });
