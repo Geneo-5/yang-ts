@@ -462,13 +462,11 @@ describe("useOptimisticEdit (§211)", () => {
 
     it("POSTs a nested instance to its parent with only the child in the body", async () => {
       const { schema, model } = await nestedModel();
-      const send = vi
-        .fn()
-        .mockResolvedValue(
-          response(201, {
-            Location: "/restconf/data/conf:top/conf:items=first",
-          }),
-        );
+      const send = vi.fn().mockResolvedValue(
+        response(201, {
+          Location: "/restconf/data/conf:top/conf:items=first",
+        }),
+      );
       const client = { send } as unknown as RestconfClient;
       const view = mountHook(model, {
         client,
