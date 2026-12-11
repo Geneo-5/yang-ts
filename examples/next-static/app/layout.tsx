@@ -8,6 +8,15 @@ export const metadata: Metadata = {
   description: "A statically exported YANG and RESTCONF console example.",
 };
 
-export default function RootLayout({ children }: Readonly<{ children: ReactNode }>) {
-  return <html lang="en"><body><FileProtocolBanner />{children}</body></html>;
+export default function RootLayout({
+  children,
+}: Readonly<{ children: ReactNode }>) {
+  return (
+    <html lang="en">
+      <body>
+        <FileProtocolBanner />
+        {children}
+      </body>
+    </html>
+  );
 }
