@@ -6,3 +6,5 @@ coverage/
 tests/interop/certs/out/
 tests/interop/clixon-data/
 *.swp
+examples/*/site/yang/
+examples/*/site/dist/

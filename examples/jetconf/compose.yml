@@ -1,0 +1,6 @@
+# Convenience wrapper — the image is also buildable/runnable directly.
+services:
+  jetconf:
+    build: .
+    ports:
+      - "18081:80"
