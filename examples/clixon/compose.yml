@@ -1,0 +1,6 @@
+# Convenience wrapper — the image is also buildable/runnable directly.
+services:
+  clixon:
+    build: .
+    ports:
+      - "18082:80"

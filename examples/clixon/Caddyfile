@@ -1,0 +1,13 @@
+# Demo reverse proxy: serves the built site and proxies /restconf to the
+# in-container Clixon on 127.0.0.1:8080. Plain HTTP (the demo transport — a
+# browser cannot do mTLS). Over plain HTTP Clixon answers HTTP/1.1 by default
+# (plain h2 is opt-in via CLICON_RESTCONF_HTTP2_PLAIN and was not proven to
+# take effect here), so Caddy proxies HTTP/1.1 — no transport block.
+# No identity header: Clixon runs with auth-type none (no client certs in the demo).
+:80 {
+  root * /site
+  handle /restconf* {
+    reverse_proxy 127.0.0.1:8080
+  }
+  file_server
+}

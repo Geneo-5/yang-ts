@@ -42,19 +42,25 @@ async function ensureModel() {
     const { unlink } = await import("node:fs/promises");
     await unlink(tmp);
   } else if (server === "clixon") {
+    // The deb ships no demo model — only the library. Copy the whole library
+    // (clixon-config + its import closure) so the site can compile it.
     const target = path.join(yangDir, "clixon-config@2026-06-01.yang");
-    try { await access(target); return; } catch { /* fetch below */ }
+    const manifest = path.join(yangDir, "library.ts");
+    try { await access(target); await access(manifest); return; } catch { /* fetch below */ }
     const tmp = path.join(yangDir, ".clixon.deb");
     execFileSync("curl", ["-fsSL", "-o", tmp, CLIXON_DEB], { stdio: "inherit" });
     execFileSync("dpkg-deb", ["-x", tmp, path.join(yangDir, ".deb-root")], { stdio: "inherit" });
-    await copyFile(
-      path.join(yangDir, ".deb-root", "usr/local/share/clixon/clixon-config@2026-06-01.yang"),
-      target,
-    );
-    const { rm } = await import("node:fs/promises");
+    const { readdir, copyFile: copyOne } = await import("node:fs/promises");
+    const libDir = path.join(yangDir, ".deb-root", "usr/local/share/clixon");
+    const files = (await readdir(libDir)).filter(file => file.endsWith(".yang")).sort();
+    for (const file of files) await copyOne(path.join(libDir, file), path.join(yangDir, file));
+    const { rm, unlink, writeFile: writeManifest } = await import("node:fs/promises");
     await rm(path.join(yangDir, ".deb-root"), { recursive: true, force: true });
-    const { unlink } = await import("node:fs/promises");
     await unlink(tmp);
+    // Manifest mapping module argument -> bundled text, consumed by the site.
+    const imports = files.map((file, index) => `import m${index} from "./${file}";`).join("\n");
+    const entries = files.map((file, index) => `  "${file.split("@")[0]}": m${index},`).join("\n");
+    await writeManifest(path.join(yangDir, "library.ts"), `${imports}\n\nexport const LIBRARY: Record<string, string> = {\n${entries}\n};\n`);
   } else if (server === "rousette") {
     await copyFile(path.join(root, "examples", "oven.yang"), path.join(yangDir, "oven.yang"));
   }
