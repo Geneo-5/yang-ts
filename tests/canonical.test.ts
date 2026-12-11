@@ -1,9 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { canonicalFormOf, createFormModel, parseYang } from "../src/index.js";
 
-const canonical = (text: string, path: string, value: unknown): string | undefined => {
+const canonical = (
+  text: string,
+  path: string,
+  value: unknown,
+): string | undefined => {
   const model = createFormModel(parseYang(text));
-  const field = model.fields.find(item => item.path === path) ?? model.fields[0]!;
+  const field =
+    model.fields.find((item) => item.path === path) ?? model.fields[0]!;
   return canonicalFormOf(field, value);
 };
 
@@ -19,7 +24,9 @@ describe("canonical value representations", () => {
     expect(canonical(text, "/small", -130)).toBe("-130");
     expect(canonical(text, "/small", "0x10")).toBeUndefined();
     expect(canonical(text, "/small", "2147483648")).toBeUndefined();
-    expect(canonical(text, "/big", "18446744073709551615")).toBe("18446744073709551615");
+    expect(canonical(text, "/big", "18446744073709551615")).toBe(
+      "18446744073709551615",
+    );
     expect(canonical(text, "/big", "18446744073709551616")).toBeUndefined();
   });
 
