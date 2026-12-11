@@ -10,14 +10,19 @@ const ENV_KEY = "NEXT_PUBLIC_BASE_PATH";
 const saved = process.env[ENV_KEY];
 
 afterEach(() => {
-  if (saved === undefined) delete process.env[ENV_KEY];
-  else process.env[ENV_KEY] = saved;
+  if (saved === undefined) {
+    delete process.env[ENV_KEY];
+  } else {
+    process.env[ENV_KEY] = saved;
+  }
 });
 
 describe("yangAssetUrl (roadmap 10.5.2.2)", () => {
   it("prefixes a public/-relative path with the inlined basePath", () => {
     process.env[ENV_KEY] = "/yang-console";
-    expect(yangAssetUrl("yang-schema.json")).toBe("/yang-console/yang-schema.json");
+    expect(yangAssetUrl("yang-schema.json")).toBe(
+      "/yang-console/yang-schema.json",
+    );
   });
 
   it("gives an unprefixed URL at the root (empty basePath)", () => {
@@ -27,21 +32,35 @@ describe("yangAssetUrl (roadmap 10.5.2.2)", () => {
 
   it("normalizes leading and trailing slashes without doubling them", () => {
     process.env[ENV_KEY] = "/yang-console/";
-    expect(yangAssetUrl("/yang-schema.json")).toBe("/yang-console/yang-schema.json");
-    expect(yangAssetUrl("yang-schema.json/")).toBe("/yang-console/yang-schema.json");
-    expect(yangAssetUrl("/yang-schema.json/")).toBe("/yang-console/yang-schema.json");
+    expect(yangAssetUrl("/yang-schema.json")).toBe(
+      "/yang-console/yang-schema.json",
+    );
+    expect(yangAssetUrl("yang-schema.json/")).toBe(
+      "/yang-console/yang-schema.json",
+    );
+    expect(yangAssetUrl("/yang-schema.json/")).toBe(
+      "/yang-console/yang-schema.json",
+    );
   });
 
   it("passes absolute http(s) and protocol-relative URLs through untouched", () => {
     process.env[ENV_KEY] = "/yang-console";
-    expect(yangAssetUrl("https://example.com/x.json")).toBe("https://example.com/x.json");
-    expect(yangAssetUrl("http://example.com/x.json")).toBe("http://example.com/x.json");
-    expect(yangAssetUrl("//cdn.example.com/x.json")).toBe("//cdn.example.com/x.json");
+    expect(yangAssetUrl("https://example.com/x.json")).toBe(
+      "https://example.com/x.json",
+    );
+    expect(yangAssetUrl("http://example.com/x.json")).toBe(
+      "http://example.com/x.json",
+    );
+    expect(yangAssetUrl("//cdn.example.com/x.json")).toBe(
+      "//cdn.example.com/x.json",
+    );
   });
 
   it("lets the explicit basePath option override the inlined value", () => {
     process.env[ENV_KEY] = "/inlined";
-    expect(yangAssetUrl("x.json", { basePath: "/override" })).toBe("/override/x.json");
+    expect(yangAssetUrl("x.json", { basePath: "/override" })).toBe(
+      "/override/x.json",
+    );
     expect(yangAssetUrl("x.json", { basePath: "" })).toBe("/x.json");
   });
 });
