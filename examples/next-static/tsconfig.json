@@ -1,11 +1,7 @@
 {
   "compilerOptions": {
     "target": "ES2022",
-    "lib": [
-      "dom",
-      "dom.iterable",
-      "esnext"
-    ],
+    "lib": ["dom", "dom.iterable", "esnext"],
     "allowJs": true,
     "skipLibCheck": true,
     "strict": true,
@@ -24,15 +20,9 @@
     ],
     "baseUrl": ".",
     "paths": {
-      "yang-browser-engine": [
-        "../../dist/index.js"
-      ],
-      "yang-browser-engine/react": [
-        "../../dist/react/index.js"
-      ],
-      "yang-browser-engine/next": [
-        "../../dist/next/index.js"
-      ]
+      "yang-browser-engine": ["../../dist/index.js"],
+      "yang-browser-engine/react": ["../../dist/react/index.js"],
+      "yang-browser-engine/next": ["../../dist/next/index.js"]
     }
   },
   "include": [
@@ -42,7 +32,5 @@
     ".next/types/**/*.ts",
     ".next/dev/types/**/*.ts"
   ],
-  "exclude": [
-    "node_modules"
-  ]
+  "exclude": ["node_modules"]
 }
