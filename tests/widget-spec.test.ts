@@ -8,13 +8,23 @@
  * unknown-path `undefined` and the unsupported reasons.
  */
 import { describe, expect, it } from "vitest";
-import { compileYangModules, parseYang, resolveModuleSet, createFormModel, yangFieldSpec } from "../src/index.js";
+import {
+  compileYangModules,
+  parseYang,
+  resolveModuleSet,
+  createFormModel,
+  yangFieldSpec,
+} from "../src/index.js";
 import type { CompiledYangSchema } from "../src/yang/compiler.js";
 import type { FormModel } from "../src/forms/form-model.js";
 
 const compile = async (text: string): Promise<CompiledYangSchema> =>
   compileYangModules(
-    await resolveModuleSet([parseYang(text)], { async loadModule() { return undefined; } }),
+    await resolveModuleSet([parseYang(text)], {
+      async loadModule() {
+        return undefined;
+      },
+    }),
   );
 
 const SPEC_SOURCE = `module spec { yang-version 1.1;
@@ -71,7 +81,12 @@ async function specModel(): Promise<FormModel> {
 describe("yangFieldSpec — mapping rows (§9, RFC 7950)", () => {
   it("boolean → switch", async () => {
     const spec = yangFieldSpec(await specModel(), "/enabled")!;
-    expect(spec).toMatchObject({ target: "field", widget: "switch", yangType: "boolean", path: "/enabled" });
+    expect(spec).toMatchObject({
+      target: "field",
+      widget: "switch",
+      yangType: "boolean",
+      path: "/enabled",
+    });
   });
 
   it("empty → presence", async () => {
@@ -81,27 +96,56 @@ describe("yangFieldSpec — mapping rows (§9, RFC 7950)", () => {
 
   it("enumeration → radio-group at/below the threshold, select above it", async () => {
     const model = await specModel();
-    expect(yangFieldSpec(model, "/enFew")).toMatchObject({ widget: "radio-group" });
-    expect(yangFieldSpec(model, "/enFour")).toMatchObject({ widget: "radio-group" }); // exactly 4
+    expect(yangFieldSpec(model, "/enFew")).toMatchObject({
+      widget: "radio-group",
+    });
+    expect(yangFieldSpec(model, "/enFour")).toMatchObject({
+      widget: "radio-group",
+    }); // exactly 4
     expect(yangFieldSpec(model, "/enMany")).toMatchObject({ widget: "select" });
     // The threshold is configurable.
-    expect(yangFieldSpec(model, "/enMany", { radioThreshold: 8 })).toMatchObject({ widget: "radio-group" });
-    expect(yangFieldSpec(model, "/enFew", { radioThreshold: 1 })).toMatchObject({ widget: "select" });
+    expect(
+      yangFieldSpec(model, "/enMany", { radioThreshold: 8 }),
+    ).toMatchObject({ widget: "radio-group" });
+    expect(yangFieldSpec(model, "/enFew", { radioThreshold: 1 })).toMatchObject(
+      { widget: "select" },
+    );
     // Options ride along, in declaration order.
-    expect(yangFieldSpec(model, "/enFew")!.options?.map(option => option.value)).toEqual(["alpha", "beta"]);
+    expect(
+      yangFieldSpec(model, "/enFew")!.options?.map((option) => option.value),
+    ).toEqual(["alpha", "beta"]);
   });
 
   it("bits → checkbox-group, one option per bit, ordered by RFC 6991 position", async () => {
     const spec = yangFieldSpec(await specModel(), "/positioned")!;
     expect(spec).toMatchObject({ widget: "checkbox-group", yangType: "bits" });
-    expect(spec.options?.map(option => option.value)).toEqual(["b", "c", "a"]); // positions 1, 2, 3
+    expect(spec.options?.map((option) => option.value)).toEqual([
+      "b",
+      "c",
+      "a",
+    ]); // positions 1, 2, 3
   });
 
   it("32-bit integers → number with step 1 and effective min/max", async () => {
     const model = await specModel();
-    expect(yangFieldSpec(model, "/count")).toMatchObject({ widget: "number", min: 1, max: 100, step: 1 });
-    expect(yangFieldSpec(model, "/keywords")).toMatchObject({ widget: "number", min: 0, max: 4294967295, step: 1 }); // min/max resolve to builtin bounds
-    expect(yangFieldSpec(model, "/signed")).toMatchObject({ widget: "number", min: -5, max: 5, step: 1 });
+    expect(yangFieldSpec(model, "/count")).toMatchObject({
+      widget: "number",
+      min: 1,
+      max: 100,
+      step: 1,
+    });
+    expect(yangFieldSpec(model, "/keywords")).toMatchObject({
+      widget: "number",
+      min: 0,
+      max: 4294967295,
+      step: 1,
+    }); // min/max resolve to builtin bounds
+    expect(yangFieldSpec(model, "/signed")).toMatchObject({
+      widget: "number",
+      min: -5,
+      max: 5,
+      step: 1,
+    });
   });
 
   it("multi-interval, unparsable or inverted range layers omit the DOM bounds entirely", async () => {
@@ -116,9 +160,18 @@ describe("yangFieldSpec — mapping rows (§9, RFC 7950)", () => {
 
   it("int64/uint64/decimal64 → text with inputmode, never type=number", async () => {
     const model = await specModel();
-    expect(yangFieldSpec(model, "/big64")).toMatchObject({ widget: "text", inputmode: "numeric" });
-    expect(yangFieldSpec(model, "/u64")).toMatchObject({ widget: "text", inputmode: "numeric" });
-    expect(yangFieldSpec(model, "/decimal")).toMatchObject({ widget: "text", inputmode: "decimal" });
+    expect(yangFieldSpec(model, "/big64")).toMatchObject({
+      widget: "text",
+      inputmode: "numeric",
+    });
+    expect(yangFieldSpec(model, "/u64")).toMatchObject({
+      widget: "text",
+      inputmode: "numeric",
+    });
+    expect(yangFieldSpec(model, "/decimal")).toMatchObject({
+      widget: "text",
+      inputmode: "decimal",
+    });
   });
 
   it("string → text with effective pattern/length attributes", async () => {
@@ -130,7 +183,9 @@ describe("yangFieldSpec — mapping rows (§9, RFC 7950)", () => {
     expect(() => new RegExp(text.pattern!, "u")).not.toThrow();
     expect(new RegExp(text.pattern!, "u").test("abc")).toBe(true);
     expect(new RegExp(text.pattern!, "u").test("ABC")).toBe(false);
-    expect(yangFieldSpec(model, "/plainText")).toMatchObject({ widget: "text" });
+    expect(yangFieldSpec(model, "/plainText")).toMatchObject({
+      widget: "text",
+    });
     expect(yangFieldSpec(model, "/plainText")!.pattern).toBeUndefined();
     expect(yangFieldSpec(model, "/plainText")!.minLength).toBeUndefined();
     expect(yangFieldSpec(model, "/plainText")!.maxLength).toBeUndefined();
@@ -139,8 +194,8 @@ describe("yangFieldSpec — mapping rows (§9, RFC 7950)", () => {
   it("the DOM pattern rides only with exactly one non-inverted translatable pattern", async () => {
     const model = await specModel();
     expect(yangFieldSpec(model, "/patInvert")!.pattern).toBeUndefined(); // invert-match → authoritative check only
-    expect(yangFieldSpec(model, "/patTwo")!.pattern).toBeUndefined();    // more than one → authoritative check only
-    expect(yangFieldSpec(model, "/patBad")!.pattern).toBeUndefined();     // not translatable → pending, never a guess
+    expect(yangFieldSpec(model, "/patTwo")!.pattern).toBeUndefined(); // more than one → authoritative check only
+    expect(yangFieldSpec(model, "/patBad")!.pattern).toBeUndefined(); // not translatable → pending, never a guess
   });
 
   it("multi-interval, unparsable or beyond-2^53 length layers omit the DOM bounds", async () => {
@@ -168,9 +223,18 @@ describe("yangFieldSpec — mapping rows (§9, RFC 7950)", () => {
 
   it("leafref / instance-identifier / identityref → text", async () => {
     const model = await specModel();
-    expect(yangFieldSpec(model, "/chosen")).toMatchObject({ widget: "text", yangType: "leafref" });
-    expect(yangFieldSpec(model, "/ident")).toMatchObject({ widget: "text", yangType: "instance-identifier" });
-    expect(yangFieldSpec(model, "/idref")).toMatchObject({ widget: "text", yangType: "identityref" });
+    expect(yangFieldSpec(model, "/chosen")).toMatchObject({
+      widget: "text",
+      yangType: "leafref",
+    });
+    expect(yangFieldSpec(model, "/ident")).toMatchObject({
+      widget: "text",
+      yangType: "instance-identifier",
+    });
+    expect(yangFieldSpec(model, "/idref")).toMatchObject({
+      widget: "text",
+      yangType: "identityref",
+    });
   });
 });
 
@@ -178,22 +242,41 @@ describe("yangFieldSpec — choice selector (§7.9)", () => {
   it("a choice path yields a case-selector carrying the §7.9 metadata", async () => {
     const model = await specModel();
     const spec = yangFieldSpec(model, "/mode")!;
-    expect(spec).toMatchObject({ target: "choice", widget: "radio-group", path: "/mode", required: true, offersNone: false });
+    expect(spec).toMatchObject({
+      target: "choice",
+      widget: "radio-group",
+      path: "/mode",
+      required: true,
+      offersNone: false,
+    });
     expect(spec.choice?.name).toBe("mode");
-    expect(spec.choice?.cases.map(casus => casus.name)).toEqual(["fast", "slow"]);
+    expect(spec.choice?.cases.map((casus) => casus.name)).toEqual([
+      "fast",
+      "slow",
+    ]);
     expect(spec.choice?.required).toBe(true);
   });
 
   it("a non-required choice offers an explicit none (deselect); a required one does not", async () => {
     const model = await specModel();
-    expect(yangFieldSpec(model, "/opt")).toMatchObject({ target: "choice", required: false, offersNone: true });
+    expect(yangFieldSpec(model, "/opt")).toMatchObject({
+      target: "choice",
+      required: false,
+      offersNone: true,
+    });
     expect(yangFieldSpec(model, "/mode")!.offersNone).toBe(false);
   });
 
   it("more cases than the threshold → select", async () => {
     const model = await specModel();
-    expect(yangFieldSpec(model, "/big")).toMatchObject({ target: "choice", widget: "select" });
-    expect(yangFieldSpec(model, "/big", { radioThreshold: 8 })).toMatchObject({ target: "choice", widget: "radio-group" });
+    expect(yangFieldSpec(model, "/big")).toMatchObject({
+      target: "choice",
+      widget: "select",
+    });
+    expect(yangFieldSpec(model, "/big", { radioThreshold: 8 })).toMatchObject({
+      target: "choice",
+      widget: "radio-group",
+    });
   });
 });
 
