@@ -10,8 +10,16 @@
  * this helper never compiles and never judges.
  */
 import { RestconfRequestError, type RestconfClient } from "./client.js";
-import { yangLibraryInventory, type YangLibraryInventory } from "./library-loader.js";
-import { nodeToRestconfDataPath, nodeToRestconfDatastorePath, type RestconfDatastore, type YangPathSegment } from "./paths.js";
+import {
+  yangLibraryInventory,
+  type YangLibraryInventory,
+} from "./library-loader.js";
+import {
+  nodeToRestconfDataPath,
+  nodeToRestconfDatastorePath,
+  type RestconfDatastore,
+  type YangPathSegment,
+} from "./paths.js";
 
 export type MountedLibraryFlavour = "yang-library" | "modules-state";
 
@@ -37,31 +45,51 @@ const YANG_LIBRARY_LEAF = "ietf-yang-library:yang-library";
 const MODULES_STATE_LEAF = "ietf-yang-library:modules-state";
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
 }
 
-function firstRecord(object: Record<string, unknown>, keys: readonly string[]): Record<string, unknown> | undefined {
+function firstRecord(
+  object: Record<string, unknown>,
+  keys: readonly string[],
+): Record<string, unknown> | undefined {
   for (const key of keys) {
     const record = asRecord(object[key]);
-    if (record) return record;
+    if (record) {
+      return record;
+    }
   }
   return undefined;
 }
 
 function flavourOf(leaf: string): MountedLibraryFlavour {
-  if (leaf === YANG_LIBRARY_LEAF || leaf === "yang-library") return "yang-library";
-  if (leaf === MODULES_STATE_LEAF || leaf === "modules-state") return "modules-state";
-  throw new Error(`libraryResource '${leaf}' is not a recognised YANG Library resource (expected ${YANG_LIBRARY_LEAF} or ${MODULES_STATE_LEAF})`);
+  if (leaf === YANG_LIBRARY_LEAF || leaf === "yang-library") {
+    return "yang-library";
+  }
+  if (leaf === MODULES_STATE_LEAF || leaf === "modules-state") {
+    return "modules-state";
+  }
+  throw new Error(
+    `libraryResource '${leaf}' is not a recognised YANG Library resource (expected ${YANG_LIBRARY_LEAF} or ${MODULES_STATE_LEAF})`,
+  );
 }
 
-function libraryId(payload: unknown, flavour: MountedLibraryFlavour): string | undefined {
+function libraryId(
+  payload: unknown,
+  flavour: MountedLibraryFlavour,
+): string | undefined {
   const object = asRecord(payload);
-  if (!object) return undefined;
-  const keys = flavour === "yang-library"
-    ? ["ietf-yang-library:yang-library", "yang-library"]
-    : ["ietf-yang-library:modules-state", "modules-state"];
+  if (!object) {
+    return undefined;
+  }
+  const keys =
+    flavour === "yang-library"
+      ? ["ietf-yang-library:yang-library", "yang-library"]
+      : ["ietf-yang-library:modules-state", "modules-state"];
   const record = firstRecord(object, keys) ?? object;
-  const value = record[flavour === "yang-library" ? "content-id" : "module-set-id"];
+  const value =
+    record[flavour === "yang-library" ? "content-id" : "module-set-id"];
   return typeof value === "string" && value ? value : undefined;
 }
 
@@ -76,7 +104,9 @@ export async function readMountedYangLibrary(
   instancePath: readonly YangPathSegment[],
   options: ReadMountedYangLibraryOptions = {},
 ): Promise<MountedYangLibrary | undefined> {
-  const leaves = options.libraryResource ? [options.libraryResource] : [YANG_LIBRARY_LEAF, MODULES_STATE_LEAF];
+  const leaves = options.libraryResource
+    ? [options.libraryResource]
+    : [YANG_LIBRARY_LEAF, MODULES_STATE_LEAF];
   const base = options.datastore
     ? nodeToRestconfDatastorePath(options.datastore, instancePath)
     : nodeToRestconfDataPath(instancePath);
@@ -84,18 +114,27 @@ export async function readMountedYangLibrary(
     const flavour = flavourOf(leaf);
     let payload: unknown;
     try {
-      const response = await client.send({
-        method: "GET",
-        path: `${base}/${leaf}`,
-        headers: { Accept: "application/yang-data+json" },
-      }, options.signal ? { signal: options.signal } : undefined);
+      const response = await client.send(
+        {
+          method: "GET",
+          path: `${base}/${leaf}`,
+          headers: { Accept: "application/yang-data+json" },
+        },
+        options.signal ? { signal: options.signal } : undefined,
+      );
       payload = await response.json();
     } catch (error) {
-      if (error instanceof RestconfRequestError && error.status === 404) continue;
+      if (error instanceof RestconfRequestError && error.status === 404) {
+        continue;
+      }
       throw error;
     }
     const id = libraryId(payload, flavour);
-    return { inventory: yangLibraryInventory(payload), ...(id ? { id } : {}), flavour };
+    return {
+      inventory: yangLibraryInventory(payload),
+      ...(id ? { id } : {}),
+      flavour,
+    };
   }
   return undefined;
 }
