@@ -12,11 +12,25 @@
  */
 import { useEffect, useState } from "react";
 import { discoverRestconfRoot } from "../restconf/root-discovery.js";
-import { createRestconfModuleLoader, compileInputsFromInventory, type YangLibraryInventory } from "../restconf/library-loader.js";
-import { findSchemaLibraryMismatches, type SchemaRevisionMismatch } from "../restconf/schema-mismatch.js";
+import {
+  createRestconfModuleLoader,
+  compileInputsFromInventory,
+  type YangLibraryInventory,
+} from "../restconf/library-loader.js";
+import {
+  findSchemaLibraryMismatches,
+  type SchemaRevisionMismatch,
+} from "../restconf/schema-mismatch.js";
 import { parseYang } from "../yang/parser.js";
-import { resolveModuleSet, type ModuleSetBudget, type ModuleSetDiagnostic } from "../yang/module-set.js";
-import { compileYangModules, type CompiledYangSchema } from "../yang/compiler.js";
+import {
+  resolveModuleSet,
+  type ModuleSetBudget,
+  type ModuleSetDiagnostic,
+} from "../yang/module-set.js";
+import {
+  compileYangModules,
+  type CompiledYangSchema,
+} from "../yang/compiler.js";
 import type { YangModule } from "../yang/ast.js";
 
 export interface UseYangRestconfSchemaOptions {
@@ -33,9 +47,21 @@ export interface UseYangRestconfSchemaOptions {
   /** XRD parser for discovery outside the browser. */
   parseXml?: ((text: string) => Document) | undefined;
   /** Host-owned schema source, forwarded to the loader (identity — keep stable). */
-  schemaSource?: ((module: { name: string; revision?: string; namespace?: string }) => Promise<string | undefined> | string | undefined) | undefined;
+  schemaSource?:
+    | ((module: {
+        name: string;
+        revision?: string;
+        namespace?: string;
+      }) => Promise<string | undefined> | string | undefined)
+    | undefined;
   /** Schema source template, forwarded to the loader (identity — keep stable). */
-  schemaUrlTemplate?: ((module: { name: string; revision?: string; namespace?: string }) => string) | undefined;
+  schemaUrlTemplate?:
+    | ((module: {
+        name: string;
+        revision?: string;
+        namespace?: string;
+      }) => string)
+    | undefined;
   /** Opt in to the RFC 6022 get-schema fallback (forwarded to the loader). */
   getSchema?: boolean | undefined;
   /** Resolution budget; absent = unlimited — pass explicit values for untrusted servers. */
@@ -56,30 +82,56 @@ export type YangRestconfSchemaState =
     }
   | { status: "error"; error: string };
 
-export function useYangRestconfSchema(options: UseYangRestconfSchemaOptions): YangRestconfSchemaState {
+export function useYangRestconfSchema(
+  options: UseYangRestconfSchemaOptions,
+): YangRestconfSchemaState {
   const {
-    baseUrl, rootSource, restconfRoot, libraryResource, fetchImpl, parseXml,
-    schemaSource, schemaUrlTemplate, getSchema, signal,
+    baseUrl,
+    rootSource,
+    restconfRoot,
+    libraryResource,
+    fetchImpl,
+    parseXml,
+    schemaSource,
+    schemaUrlTemplate,
+    getSchema,
+    signal,
   } = options;
   const budgetKey = JSON.stringify(options.budget ?? null);
-  const [state, setState] = useState<YangRestconfSchemaState>({ status: "loading" });
+  const [state, setState] = useState<YangRestconfSchemaState>({
+    status: "loading",
+  });
 
   useEffect(() => {
-    const budget = budgetKey === "null" ? undefined : JSON.parse(budgetKey) as ModuleSetBudget;
+    const budget =
+      budgetKey === "null"
+        ? undefined
+        : (JSON.parse(budgetKey) as ModuleSetBudget);
     const controller = new AbortController();
     if (signal) {
-      if (signal.aborted) controller.abort(signal.reason);
-      else signal.addEventListener("abort", () => controller.abort(signal.reason), { once: true });
+      if (signal.aborted) {
+        controller.abort(signal.reason);
+      } else {
+        signal.addEventListener(
+          "abort",
+          () => controller.abort(signal.reason),
+          { once: true },
+        );
+      }
     }
     let cancelled = false;
     const run = async (): Promise<void> => {
       try {
-        const root = restconfRoot ?? await discoverRestconfRoot({
-          baseUrl,
-          ...(fetchImpl !== undefined ? { fetchImpl } : {}),
-          ...(parseXml !== undefined ? { parseXml } : {}),
-        });
-        if (controller.signal.aborted) return;
+        const root =
+          restconfRoot ??
+          (await discoverRestconfRoot({
+            baseUrl,
+            ...(fetchImpl !== undefined ? { fetchImpl } : {}),
+            ...(parseXml !== undefined ? { parseXml } : {}),
+          }));
+        if (controller.signal.aborted) {
+          return;
+        }
         const loader = createRestconfModuleLoader({
           baseUrl,
           restconfRoot: root,
@@ -91,29 +143,60 @@ export function useYangRestconfSchema(options: UseYangRestconfSchemaOptions): Ya
           signal: controller.signal,
         });
         const inventory = await loader.inventory();
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted) {
+          return;
+        }
         const inputs = compileInputsFromInventory(inventory);
         const deviationDocs: YangModule[] = [];
         for (const name of inputs.deviationModules) {
           const document = await loader.loadModule(name);
-          if (controller.signal.aborted) return;
-          if (document === undefined) throw new Error(`Deviation module '${name}' is missing from the inventory`);
+          if (controller.signal.aborted) {
+            return;
+          }
+          if (document === undefined) {
+            throw new Error(
+              `Deviation module '${name}' is missing from the inventory`,
+            );
+          }
           for (const item of Array.isArray(document) ? document : [document]) {
-            deviationDocs.push(typeof item === "string" ? parseYang(item, { signal: controller.signal }) : item);
+            deviationDocs.push(
+              typeof item === "string"
+                ? parseYang(item, { signal: controller.signal })
+                : item,
+            );
           }
         }
         const rootModule = parseYang(rootSource, { signal: controller.signal });
-        const set = await resolveModuleSet([rootModule, ...deviationDocs], loader, {
-          ...(budget !== undefined ? { budget } : {}),
-          signal: controller.signal,
+        const set = await resolveModuleSet(
+          [rootModule, ...deviationDocs],
+          loader,
+          {
+            ...(budget !== undefined ? { budget } : {}),
+            signal: controller.signal,
+          },
+        );
+        if (controller.signal.aborted) {
+          return;
+        }
+        const schema = compileYangModules(set, {
+          enabledFeatures: inputs.enabledFeatures,
         });
-        if (controller.signal.aborted) return;
-        const schema = compileYangModules(set, { enabledFeatures: inputs.enabledFeatures });
         const mismatches = findSchemaLibraryMismatches(schema, inventory);
-        if (!cancelled) setState({ status: "ready", schema, inventory, mismatches, diagnostics: set.diagnostics });
+        if (!cancelled) {
+          setState({
+            status: "ready",
+            schema,
+            inventory,
+            mismatches,
+            diagnostics: set.diagnostics,
+          });
+        }
       } catch (error) {
         if (!cancelled && !controller.signal.aborted) {
-          setState({ status: "error", error: error instanceof Error ? error.message : String(error) });
+          setState({
+            status: "error",
+            error: error instanceof Error ? error.message : String(error),
+          });
         }
       }
     };
@@ -124,7 +207,19 @@ export function useYangRestconfSchema(options: UseYangRestconfSchemaOptions): Ya
     };
     // baseUrl/rootSource/restconfRoot/libraryResource identify the run; host
     // factories ride by identity; budget rides a serialized key.
-  }, [baseUrl, rootSource, restconfRoot, libraryResource, fetchImpl, parseXml, schemaSource, schemaUrlTemplate, getSchema, signal, budgetKey]);
+  }, [
+    baseUrl,
+    rootSource,
+    restconfRoot,
+    libraryResource,
+    fetchImpl,
+    parseXml,
+    schemaSource,
+    schemaUrlTemplate,
+    getSchema,
+    signal,
+    budgetKey,
+  ]);
 
   return state;
 }
