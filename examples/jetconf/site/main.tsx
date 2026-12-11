@@ -23,14 +23,20 @@ const libraryPath = [
 ];
 
 function artistPath(name) {
-  return [...libraryPath, { module: MODULE, name: "artist", keys: [{ name: "name", value: name }] }];
+  return [
+    ...libraryPath,
+    { module: MODULE, name: "artist", keys: [{ name: "name", value: name }] },
+  ];
 }
 
 async function commitStaging() {
-  const response = await fetch(`${ORIGIN}/restconf/operations/jetconf:conf-commit`, {
-    method: "POST",
-    headers: { accept: "application/yang-data+json" },
-  });
+  const response = await fetch(
+    `${ORIGIN}/restconf/operations/jetconf:conf-commit`,
+    {
+      method: "POST",
+      headers: { accept: "application/yang-data+json" },
+    },
+  );
   return { status: response.status };
 }
 
@@ -38,7 +44,7 @@ function summarize(schema) {
   let containers = 0;
   let lists = 0;
   let leaves = 0;
-  const walk = node => {
+  const walk = (node) => {
     if (node.kind === "container") containers += 1;
     if (node.kind === "list") lists += 1;
     if (node.kind === "leaf" || node.kind === "leaf-list") leaves += 1;
@@ -49,9 +55,22 @@ function summarize(schema) {
 }
 
 function App() {
-  const [discovery, setDiscovery] = useState({ status: "loading", root: null, error: null });
-  const [compile, setCompile] = useState({ status: "loading", summary: null, error: null });
-  const [check, setCheck] = useState({ status: "idle", name: null, found: null, error: null });
+  const [discovery, setDiscovery] = useState({
+    status: "loading",
+    root: null,
+    error: null,
+  });
+  const [compile, setCompile] = useState({
+    status: "loading",
+    summary: null,
+    error: null,
+  });
+  const [check, setCheck] = useState({
+    status: "idle",
+    name: null,
+    found: null,
+    error: null,
+  });
   const [newName, setNewName] = useState("");
   const [checkName, setCheckName] = useState("");
   const [busy, setBusy] = useState(null);
@@ -64,24 +83,37 @@ function App() {
 
   const client = clientRef.current;
 
-  const checkArtist = useCallback(async name => {
-    const trimmed = name.trim();
-    if (!trimmed) return;
-    setCheck({ status: "loading", name: trimmed, found: null, error: null });
-    try {
-      const response = await client.send(createRestconfGetRequest(artistPath(trimmed), RUNNING_ROOT));
-      const body = await response.json();
-      const entries = body && typeof body === "object" ? body[`${MODULE}:artist`] : undefined;
-      const found = Array.isArray(entries) && entries.length > 0;
-      setCheck({ status: "ok", name: trimmed, found, error: null });
-    } catch (error) {
-      if (error && error.status === 404) {
-        setCheck({ status: "ok", name: trimmed, found: false, error: null });
-      } else {
-        setCheck({ status: "error", name: trimmed, found: null, error: error instanceof Error ? error.message : String(error) });
+  const checkArtist = useCallback(
+    async (name) => {
+      const trimmed = name.trim();
+      if (!trimmed) return;
+      setCheck({ status: "loading", name: trimmed, found: null, error: null });
+      try {
+        const response = await client.send(
+          createRestconfGetRequest(artistPath(trimmed), RUNNING_ROOT),
+        );
+        const body = await response.json();
+        const entries =
+          body && typeof body === "object"
+            ? body[`${MODULE}:artist`]
+            : undefined;
+        const found = Array.isArray(entries) && entries.length > 0;
+        setCheck({ status: "ok", name: trimmed, found, error: null });
+      } catch (error) {
+        if (error && error.status === 404) {
+          setCheck({ status: "ok", name: trimmed, found: false, error: null });
+        } else {
+          setCheck({
+            status: "error",
+            name: trimmed,
+            found: null,
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
       }
-    }
-  }, [client]);
+    },
+    [client],
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -90,7 +122,12 @@ function App() {
         const root = await discoverRestconfRoot({ baseUrl: ORIGIN });
         if (!cancelled) setDiscovery({ status: "ok", root, error: null });
       } catch (error) {
-        if (!cancelled) setDiscovery({ status: "error", root: null, error: error instanceof Error ? error.message : String(error) });
+        if (!cancelled)
+          setDiscovery({
+            status: "error",
+            root: null,
+            error: error instanceof Error ? error.message : String(error),
+          });
       }
     })();
     (async () => {
@@ -98,43 +135,69 @@ function App() {
         const parsed = parseYang(modelSource);
         const set = await resolveModuleSet([parsed], async () => undefined);
         const schema = compileYangModules(set);
-        if (!cancelled) setCompile({ status: "ok", summary: summarize(schema), error: null });
+        if (!cancelled)
+          setCompile({ status: "ok", summary: summarize(schema), error: null });
       } catch (error) {
-        if (!cancelled) setCompile({ status: "error", summary: null, error: error instanceof Error ? error.message : String(error) });
+        if (!cancelled)
+          setCompile({
+            status: "error",
+            summary: null,
+            error: error instanceof Error ? error.message : String(error),
+          });
       }
     })();
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  const addArtist = async event => {
+  const addArtist = async (event) => {
     event.preventDefault();
     const name = newName.trim();
     if (!name || busy) return;
     setBusy("add");
     setCommit(null);
     try {
-      await client.send(createRestconfAddRequest(libraryPath, { module: MODULE, name: "artist", data: { name } }, WRITE_ROOT));
+      await client.send(
+        createRestconfAddRequest(
+          libraryPath,
+          { module: MODULE, name: "artist", data: { name } },
+          WRITE_ROOT,
+        ),
+      );
       const result = await commitStaging();
       setCommit({ action: "add", status: result.status, name });
       setNewName("");
     } catch (error) {
-      setCommit({ action: "add", status: null, name, error: error instanceof Error ? error.message : String(error) });
+      setCommit({
+        action: "add",
+        status: null,
+        name,
+        error: error instanceof Error ? error.message : String(error),
+      });
     } finally {
       setBusy(null);
     }
   };
 
-  const deleteArtist = async name => {
+  const deleteArtist = async (name) => {
     const trimmed = name.trim();
     if (!trimmed || busy) return;
     setBusy(trimmed);
     setCommit(null);
     try {
-      await client.send(createRestconfDeleteRequest(artistPath(trimmed), WRITE_ROOT));
+      await client.send(
+        createRestconfDeleteRequest(artistPath(trimmed), WRITE_ROOT),
+      );
       const result = await commitStaging();
       setCommit({ action: "delete", status: result.status, name: trimmed });
     } catch (error) {
-      setCommit({ action: "delete", status: null, name: trimmed, error: error instanceof Error ? error.message : String(error) });
+      setCommit({
+        action: "delete",
+        status: null,
+        name: trimmed,
+        error: error instanceof Error ? error.message : String(error),
+      });
     } finally {
       setBusy(null);
     }
@@ -144,25 +207,46 @@ function App() {
     <>
       <header>
         <h1>Jetconf · example-jukebox</h1>
-        <p className="sub">A real RESTCONF server (CZ-NIC jetconf 0.3.6) serving the pinned <code>example-jukebox</code> model — writes staged then committed, reads from the running datastore.</p>
+        <p className="sub">
+          A real RESTCONF server (CZ-NIC jetconf 0.3.6) serving the pinned{" "}
+          <code>example-jukebox</code> model — writes staged then committed,
+          reads from the running datastore.
+        </p>
       </header>
 
       <h2>Discovery</h2>
       <div className="card">
-        {discovery.status === "loading" && <span className="muted">probing .well-known/host-meta…</span>}
-        {discovery.status === "ok" && <span>restconf root: <code>{discovery.root}</code> <span className="muted">(host-meta answered 404 — fallback, recorded)</span></span>}
-        {discovery.status === "error" && <span className="err">discovery failed: {discovery.error}</span>}
+        {discovery.status === "loading" && (
+          <span className="muted">probing .well-known/host-meta…</span>
+        )}
+        {discovery.status === "ok" && (
+          <span>
+            restconf root: <code>{discovery.root}</code>{" "}
+            <span className="muted">
+              (host-meta answered 404 — fallback, recorded)
+            </span>
+          </span>
+        )}
+        {discovery.status === "error" && (
+          <span className="err">discovery failed: {discovery.error}</span>
+        )}
       </div>
 
       <h2>Schema (embedded, compiled in the browser)</h2>
       <div className="card">
-        {compile.status === "loading" && <span className="muted">parsing and compiling…</span>}
+        {compile.status === "loading" && (
+          <span className="muted">parsing and compiling…</span>
+        )}
         {compile.status === "ok" && compile.summary && (
           <span>
-            <code>{MODULE}</code> — {compile.summary.containers} containers · {compile.summary.lists} lists · {compile.summary.leaves} leaves · {compile.summary.operations} RPCs
+            <code>{MODULE}</code> — {compile.summary.containers} containers ·{" "}
+            {compile.summary.lists} lists · {compile.summary.leaves} leaves ·{" "}
+            {compile.summary.operations} RPCs
           </span>
         )}
-        {compile.status === "error" && <span className="err">compile failed: {compile.error}</span>}
+        {compile.status === "error" && (
+          <span className="err">compile failed: {compile.error}</span>
+        )}
       </div>
 
       <h2>Add an artist</h2>
@@ -172,7 +256,7 @@ function App() {
             type="text"
             placeholder="new artist name"
             value={newName}
-            onChange={event => setNewName(event.target.value)}
+            onChange={(event) => setNewName(event.target.value)}
             disabled={busy !== null}
           />
           <button type="submit" disabled={busy !== null || !newName.trim()}>
@@ -183,27 +267,46 @@ function App() {
 
       <h2>Check / delete an artist</h2>
       <div className="card">
-        <form className="add" onSubmit={event => { event.preventDefault(); checkArtist(checkName); }}>
+        <form
+          className="add"
+          onSubmit={(event) => {
+            event.preventDefault();
+            checkArtist(checkName);
+          }}
+        >
           <input
             type="text"
             placeholder="artist name"
             value={checkName}
-            onChange={event => setCheckName(event.target.value)}
+            onChange={(event) => setCheckName(event.target.value)}
             disabled={busy !== null}
           />
-          <button type="submit" className="ghost" disabled={busy !== null || !checkName.trim()}>
+          <button
+            type="submit"
+            className="ghost"
+            disabled={busy !== null || !checkName.trim()}
+          >
             {check.status === "loading" ? "checking…" : "check"}
           </button>
-          <button type="button" className="danger" disabled={busy !== null || !checkName.trim()} onClick={() => deleteArtist(checkName)}>
+          <button
+            type="button"
+            className="danger"
+            disabled={busy !== null || !checkName.trim()}
+            onClick={() => deleteArtist(checkName)}
+          >
             {busy === checkName.trim() ? "deleting…" : "delete"}
           </button>
         </form>
         {check.status === "ok" && (
           <p className={check.found ? "ok" : "muted"}>
-            {check.found ? `"${check.name}" exists in the running datastore` : `"${check.name}" not found`}
+            {check.found
+              ? `"${check.name}" exists in the running datastore`
+              : `"${check.name}" not found`}
           </p>
         )}
-        {check.status === "error" && <p className="err">check failed: {check.error}</p>}
+        {check.status === "error" && (
+          <p className="err">check failed: {check.error}</p>
+        )}
       </div>
 
       {commit && (
@@ -219,10 +322,23 @@ function App() {
       <h2>Recorded gaps (jetconf 0.3.6)</h2>
       <div className="card gap">
         <ul>
-          <li>Container-level reads crash (AttributeError in node_get_ii) — staging and running paths — so artists are checked per entry, never listed.</li>
-          <li>Schema is not served over RESTCONF (404 on all paths) — the model is embedded and compiled in the page instead.</li>
-          <li>host-meta answers 404 — discovery falls back to <code>/restconf</code>.</li>
-          <li><code>conf-start</code> answers 400 operation-not-supported — writes commit via <code>jetconf:conf-commit</code> only.</li>
+          <li>
+            Container-level reads crash (AttributeError in node_get_ii) —
+            staging and running paths — so artists are checked per entry, never
+            listed.
+          </li>
+          <li>
+            Schema is not served over RESTCONF (404 on all paths) — the model is
+            embedded and compiled in the page instead.
+          </li>
+          <li>
+            host-meta answers 404 — discovery falls back to{" "}
+            <code>/restconf</code>.
+          </li>
+          <li>
+            <code>conf-start</code> answers 400 operation-not-supported — writes
+            commit via <code>jetconf:conf-commit</code> only.
+          </li>
         </ul>
       </div>
     </>
