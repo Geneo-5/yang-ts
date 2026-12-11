@@ -1,8 +1,20 @@
 import { describe, expect, it } from "vitest";
-import { compileYangModules, parseYang, resolveModuleSet, validateDataTree } from "../src/index.js";
+import {
+  compileYangModules,
+  parseYang,
+  resolveModuleSet,
+  validateDataTree,
+} from "../src/index.js";
 import { parseXml } from "./dom.js";
 
-const compile = async (text: string) => compileYangModules(await resolveModuleSet([parseYang(text)], { async loadModule() { return undefined; } }));
+const compile = async (text: string) =>
+  compileYangModules(
+    await resolveModuleSet([parseYang(text)], {
+      async loadModule() {
+        return undefined;
+      },
+    }),
+  );
 
 /** Stage 7b P0 (ROADMAP §141): §6.2.1 scoping for definitions nested in data nodes and operations. */
 describe("typedef/grouping scopes declared inside data nodes and operations", () => {
@@ -14,8 +26,12 @@ describe("typedef/grouping scopes declared inside data nodes and operations", ()
         leaf inner { type local-type; }
       }
     }`);
-    expect(schema.diagnostics.map(d => `${d.code}: ${d.message}`)).toEqual([]);
-    const inner = schema.roots.find(root => root.name === "box")!.children.find(child => child.name === "inner")!;
+    expect(schema.diagnostics.map((d) => `${d.code}: ${d.message}`)).toEqual(
+      [],
+    );
+    const inner = schema.roots
+      .find((root) => root.name === "box")!
+      .children.find((child) => child.name === "inner")!;
     expect(inner.resolvedType).toBe("string");
   });
 
@@ -34,13 +50,19 @@ describe("typedef/grouping scopes declared inside data nodes and operations", ()
       leaf top { type generic; }
       container usesite { uses payload; }
     }`);
-    expect(schema.diagnostics.map(d => `${d.code}: ${d.message}`)).toEqual([]);
-    const payload = schema.roots.find(root => root.name === "usesite")!;
-    const local = payload.children.find(child => child.name === "boxed")!.children.find(child => child.name === "local")!;
+    expect(schema.diagnostics.map((d) => `${d.code}: ${d.message}`)).toEqual(
+      [],
+    );
+    const payload = schema.roots.find((root) => root.name === "usesite")!;
+    const local = payload.children
+      .find((child) => child.name === "boxed")!
+      .children.find((child) => child.name === "local")!;
     expect(local.resolvedType).toBe("uint8");
-    const outer = payload.children.find(child => child.name === "outer")!;
+    const outer = payload.children.find((child) => child.name === "outer")!;
     expect(outer.resolvedType).toBe("uint32");
-    expect(schema.roots.find(root => root.name === "top")!.resolvedType).toBe("uint16");
+    expect(schema.roots.find((root) => root.name === "top")!.resolvedType).toBe(
+      "uint16",
+    );
   });
 
   it("never lets a using-site declaration shadow a grouping's own reference", async () => {
@@ -54,10 +76,16 @@ describe("typedef/grouping scopes declared inside data nodes and operations", ()
       }
       leaf top { type generic; }
     }`);
-    expect(schema.diagnostics.map(d => `${d.code}: ${d.message}`)).toEqual([]);
-    const boxedLeaf = schema.roots.find(root => root.name === "boxed")!.children.find(child => child.name === "value")!;
+    expect(schema.diagnostics.map((d) => `${d.code}: ${d.message}`)).toEqual(
+      [],
+    );
+    const boxedLeaf = schema.roots
+      .find((root) => root.name === "boxed")!
+      .children.find((child) => child.name === "value")!;
     expect(boxedLeaf.resolvedType).toBe("uint16");
-    expect(schema.roots.find(root => root.name === "top")!.resolvedType).toBe("uint16");
+    expect(schema.roots.find((root) => root.name === "top")!.resolvedType).toBe(
+      "uint16",
+    );
   });
 
   it("scopes rpc input/output typedefs and nested groupings to their operation", async () => {
@@ -75,10 +103,18 @@ describe("typedef/grouping scopes declared inside data nodes and operations", ()
         }
       }
     }`);
-    expect(schema.diagnostics.map(d => `${d.code}: ${d.message}`)).toEqual([]);
-    const operation = schema.operations.find(operation => operation.name === "probe")!;
-    expect(operation.input.find(node => node.name === "header")!.resolvedType).toBe("string");
-    expect(operation.output.find(node => node.name === "id")!.resolvedType).toBe("uint32");
+    expect(schema.diagnostics.map((d) => `${d.code}: ${d.message}`)).toEqual(
+      [],
+    );
+    const operation = schema.operations.find(
+      (operation) => operation.name === "probe",
+    )!;
+    expect(
+      operation.input.find((node) => node.name === "header")!.resolvedType,
+    ).toBe("string");
+    expect(
+      operation.output.find((node) => node.name === "id")!.resolvedType,
+    ).toBe("uint32");
   });
 
   it("does not leak a container-scoped grouping to the top level", async () => {
@@ -89,28 +125,39 @@ describe("typedef/grouping scopes declared inside data nodes and operations", ()
       }
       uses hidden;
     }`);
-    expect(schema.diagnostics.map(item => item.code)).toContain("unresolved-grouping");
+    expect(schema.diagnostics.map((item) => item.code)).toContain(
+      "unresolved-grouping",
+    );
   });
 });
 
 /** Stage 7b P0 (ROADMAP §142): leafref paths of typedefs compile in the typedef's declaring module. */
 describe("leafref declared through a typedef across modules", () => {
   const schemaWith = async (typedefBody: string) => {
-    const schema = compileYangModules(await resolveModuleSet([
-      parseYang(`module lib { yang-version 1.1;
+    const schema = compileYangModules(
+      await resolveModuleSet(
+        [
+          parseYang(`module lib { yang-version 1.1;
         namespace "urn:lib"; prefix l;
         container items {
           list item { key name; leaf name { type string; } leaf value { type string; } }
         }
         typedef item-ref { ${typedefBody} }
       }`),
-      parseYang(`module user { yang-version 1.1;
+          parseYang(`module user { yang-version 1.1;
         namespace "urn:user"; prefix u;
         import lib { prefix o; }
         augment "/o:items" { leaf watch { type o:item-ref; } }
       }`),
-    ], { async loadModule() { return undefined; } }));
-    expect(schema.diagnostics.map(item => item.code)).toEqual([]);
+        ],
+        {
+          async loadModule() {
+            return undefined;
+          },
+        },
+      ),
+    );
+    expect(schema.diagnostics.map((item) => item.code)).toEqual([]);
     return schema;
   };
   // RFC 7950 section 7.17: an augmented node carries the augmenting module's
@@ -122,24 +169,38 @@ describe("leafref declared through a typedef across modules", () => {
   </items>`;
 
   it("keeps prefixed typedef paths valid when the using module renames the prefix", async () => {
-    const schema = await schemaWith(`type leafref { path "/l:items/l:item/l:name"; }`);
+    const schema = await schemaWith(
+      `type leafref { path "/l:items/l:item/l:name"; }`,
+    );
     // Pre-fix: the path compiles in the *using* module, where no `l` prefix
     // exists, and validateDataTree throws "Cannot resolve QName l".
-    expect(validateDataTree(schema, parseXml(instance))).toMatchObject({ status: "valid", issues: [] });
+    expect(validateDataTree(schema, parseXml(instance))).toMatchObject({
+      status: "valid",
+      issues: [],
+    });
   });
 
   it("qualifies unprefixed typedef paths with the declaring module's namespace", async () => {
-    const schema = await schemaWith(`type leafref { path "/items/item/name"; }`);
+    const schema = await schemaWith(
+      `type leafref { path "/items/item/name"; }`,
+    );
     // Pre-fix: unprefixed steps take the using module's namespace so the path
     // matches nothing and valid data reports a false leafref-dangling.
-    expect(validateDataTree(schema, parseXml(instance))).toMatchObject({ status: "valid", issues: [] });
+    expect(validateDataTree(schema, parseXml(instance))).toMatchObject({
+      status: "valid",
+      issues: [],
+    });
   });
 
   it("reports indeterminate instead of throwing when the path cannot compile", async () => {
-    const schema = await schemaWith(`type leafref { path "/ghost:missing/leaf"; }`);
+    const schema = await schemaWith(
+      `type leafref { path "/ghost:missing/leaf"; }`,
+    );
     const result = validateDataTree(schema, parseXml(instance));
     expect(result.status).toBe("indeterminate");
-    expect(result.issues.map(item => item.code)).not.toContain("leafref-dangling");
+    expect(result.issues.map((item) => item.code)).not.toContain(
+      "leafref-dangling",
+    );
   });
 });
 
@@ -159,10 +220,21 @@ describe("when inherited through several levels", () => {
     // Valid data: mode='on' satisfies a's when; b and c inherit it. Pre-fix
     // the when is re-evaluated at <b>/<c>'s immediate parent where `../mode`
     // misses, reporting false when-unexpected-node.
-    const result = validateDataTree(schema, parseXml(`<top xmlns="urn:whendep"><mode>on</mode><a><b><c>x</c></b></a></top>`));
+    const result = validateDataTree(
+      schema,
+      parseXml(
+        `<top xmlns="urn:whendep"><mode>on</mode><a><b><c>x</c></b></a></top>`,
+      ),
+    );
     expect(result).toMatchObject({ status: "valid", issues: [] });
-    expect(validateDataTree(schema, parseXml(`<top xmlns="urn:whendep"><mode>off</mode><a><b><c>x</c></b></a></top>`)))
-      .toEqual(expect.objectContaining({ status: "invalid" }));
+    expect(
+      validateDataTree(
+        schema,
+        parseXml(
+          `<top xmlns="urn:whendep"><mode>off</mode><a><b><c>x</c></b></a></top>`,
+        ),
+      ),
+    ).toEqual(expect.objectContaining({ status: "invalid" }));
   });
 
   it("evaluates a uses' when at the node hosting the uses, at any depth", async () => {
@@ -178,15 +250,20 @@ describe("when inherited through several levels", () => {
     }`);
     // The uses' when applies at <core>; <deeper> inherits it from two levels
     // up, so it must not be re-evaluated at <inner> where `../flag` misses.
-    const result = validateDataTree(schema, parseXml(
-      `<host xmlns="urn:whenuses"><core><flag>true</flag><inner><deeper><level>hi</level></deeper></inner></core></host>`));
+    const result = validateDataTree(
+      schema,
+      parseXml(
+        `<host xmlns="urn:whenuses"><core><flag>true</flag><inner><deeper><level>hi</level></deeper></inner></core></host>`,
+      ),
+    );
     expect(result).toMatchObject({ status: "valid", issues: [] });
   });
 });
 
 /** Stage 7b P0 (ROADMAP §144): a `choice` nested in a `case` (RFC 7950 §7.9.2). */
 describe("choice nested in a case", () => {
-  const instance = (inner: string) => parseXml(`<top xmlns="urn:nested-choice">${inner}</top>`);
+  const instance = (inner: string) =>
+    parseXml(`<top xmlns="urn:nested-choice">${inner}</top>`);
   const schemaModel = `module nested-choice { yang-version 1.1;
     namespace "urn:nested-choice"; prefix n;
     container top {
@@ -213,11 +290,22 @@ describe("choice nested in a case", () => {
     // Case `wired` is active through <mode>, nested case `copper` through
     // <gauge>; its must is violated. Pre-fix the nested choice's members are
     // never visited and the violated must goes unreported.
-    const result = validateDataTree(schema, instance("<mode>copper</mode><gauge>SWG-12</gauge>"));
-    expect(result.issues).toContainEqual(expect.objectContaining({
-      code: "must-unmet", path: "/top/transport/wired/wiring/copper/gauge",
-    }));
-    expect(validateDataTree(schema, instance("<mode>copper</mode><gauge>AWG-12</gauge>")).status).toBe("valid");
+    const result = validateDataTree(
+      schema,
+      instance("<mode>copper</mode><gauge>SWG-12</gauge>"),
+    );
+    expect(result.issues).toContainEqual(
+      expect.objectContaining({
+        code: "must-unmet",
+        path: "/top/transport/wired/wiring/copper/gauge",
+      }),
+    );
+    expect(
+      validateDataTree(
+        schema,
+        instance("<mode>copper</mode><gauge>AWG-12</gauge>"),
+      ).status,
+    ).toBe("valid");
   });
 
   it("reports missing-choice, not missing-mandatory, for an absent mandatory nested choice in an active case", async () => {
@@ -225,10 +313,15 @@ describe("choice nested in a case", () => {
     // Case `wired` is active through <mode>, but no case of the mandatory
     // nested `wiring` choice is selected.
     const result = validateDataTree(schema, instance("<mode>copper</mode>"));
-    expect(result.issues).toContainEqual(expect.objectContaining({
-      code: "missing-choice", path: "/top/transport/wired/wiring",
-    }));
-    expect(result.issues.map(issue => issue.code)).not.toContain("missing-mandatory");
+    expect(result.issues).toContainEqual(
+      expect.objectContaining({
+        code: "missing-choice",
+        path: "/top/transport/wired/wiring",
+      }),
+    );
+    expect(result.issues.map((issue) => issue.code)).not.toContain(
+      "missing-mandatory",
+    );
   });
 
   it("does not require the nested choice when the enclosing case is inactive", async () => {
@@ -252,10 +345,16 @@ describe("non-presence containers", () => {
     // RFC 7950 §7.6.5: without a presence statement the container is
     // conceptually always present, so its mandatory descendants apply even
     // when the container element itself is absent. Pre-fix: valid.
-    const result = validateDataTree(schema, parseXml(`<settings xmlns="urn:np"/>`));
-    expect(result.issues).toContainEqual(expect.objectContaining({
-      code: "missing-mandatory", path: "/settings/advanced/level",
-    }));
+    const result = validateDataTree(
+      schema,
+      parseXml(`<settings xmlns="urn:np"/>`),
+    );
+    expect(result.issues).toContainEqual(
+      expect.objectContaining({
+        code: "missing-mandatory",
+        path: "/settings/advanced/level",
+      }),
+    );
   });
 
   it("injects defaults of absent non-presence containers into the accessible tree", async () => {
@@ -271,7 +370,10 @@ describe("non-presence containers", () => {
     // RFC 7950 §7.6.1: the leaf's default value stays in effect inside an
     // absent non-presence container, so the must reading it is met.
     // Pre-fix the default is invisible and the must is falsely unmet.
-    const result = validateDataTree(schema, parseXml(`<settings xmlns="urn:npd"><reporter>x</reporter></settings>`));
+    const result = validateDataTree(
+      schema,
+      parseXml(`<settings xmlns="urn:npd"><reporter>x</reporter></settings>`),
+    );
     expect(result).toMatchObject({ status: "valid", issues: [] });
   });
 
@@ -285,7 +387,10 @@ describe("non-presence containers", () => {
         }
       }
     }`);
-    const result = validateDataTree(schema, parseXml(`<settings xmlns="urn:npg"/>`));
+    const result = validateDataTree(
+      schema,
+      parseXml(`<settings xmlns="urn:npg"/>`),
+    );
     expect(result).toMatchObject({ status: "valid", issues: [] });
   });
 });
