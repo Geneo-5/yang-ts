@@ -33,7 +33,9 @@ export interface YangLocation {
 const SEARCH_KEY = "yang-path";
 
 function readState(mode: YangLocationMode): string | null {
-  if (typeof window === "undefined") return null;
+  if (typeof window === "undefined") {
+    return null;
+  }
   if (mode === "hash") {
     const fragment = window.location.hash.replace(/^#/, "");
     return fragment === "" ? null : fragment;
@@ -43,23 +45,31 @@ function readState(mode: YangLocationMode): string | null {
 }
 
 function writeState(mode: YangLocationMode, next: string | null): void {
-  if (typeof window === "undefined") return;
+  if (typeof window === "undefined") {
+    return;
+  }
   if (mode === "hash") {
-    const target = next === null
-      ? `${window.location.pathname}${window.location.search}`
-      : `#${next}`;
+    const target =
+      next === null
+        ? `${window.location.pathname}${window.location.search}`
+        : `#${next}`;
     window.history.pushState(null, "", target);
     return;
   }
   const params = new URLSearchParams(window.location.search);
-  if (next === null) params.delete(SEARCH_KEY);
-  else params.set(SEARCH_KEY, next);
+  if (next === null) {
+    params.delete(SEARCH_KEY);
+  } else {
+    params.set(SEARCH_KEY, next);
+  }
   const query = params.toString();
   const target = `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`;
   window.history.pushState(null, "", target);
 }
 
-export function useYangLocation(options?: UseYangLocationOptions): YangLocation {
+export function useYangLocation(
+  options?: UseYangLocationOptions,
+): YangLocation {
   const mode = options?.mode ?? "hash";
   const [path, setPathState] = useState<string | null>(() => readState(mode));
 
@@ -73,11 +83,16 @@ export function useYangLocation(options?: UseYangLocationOptions): YangLocation 
     };
   }, [mode]);
 
-  const setPath = useCallback((next: string | null) => {
-    if (typeof window === "undefined") return;
-    writeState(mode, next);
-    setPathState(next);
-  }, [mode]);
+  const setPath = useCallback(
+    (next: string | null) => {
+      if (typeof window === "undefined") {
+        return;
+      }
+      writeState(mode, next);
+      setPathState(next);
+    },
+    [mode],
+  );
 
   return { path, setPath };
 }
