@@ -45,10 +45,20 @@ export interface FetchEventSource {
   close(): void;
 }
 
-export function createFetchEventSource(options: FetchEventSourceOptions): FetchEventSource {
+export function createFetchEventSource(
+  options: FetchEventSourceOptions,
+): FetchEventSource {
   const fetchImpl = options.fetchImpl ?? globalThis.fetch?.bind(globalThis);
   const signal = options.signal;
-  const lifecycle = createSseLifecycle({ ...(options.reconnect?.delayMs !== undefined ? { delayMs: options.reconnect.delayMs } : {}), ...(options.reconnect?.maxDelayMs !== undefined ? { maxDelayMs: options.reconnect.maxDelayMs } : {}), ...(signal ? { signal } : {}) });
+  const lifecycle = createSseLifecycle({
+    ...(options.reconnect?.delayMs !== undefined
+      ? { delayMs: options.reconnect.delayMs }
+      : {}),
+    ...(options.reconnect?.maxDelayMs !== undefined
+      ? { maxDelayMs: options.reconnect.maxDelayMs }
+      : {}),
+    ...(signal ? { signal } : {}),
+  });
   const internal = new AbortController();
   let retryOverride: number | undefined;
   let lastId: string | undefined;
@@ -56,44 +66,77 @@ export function createFetchEventSource(options: FetchEventSourceOptions): FetchE
   const parser = createSseFrameParser({
     onData: (data) => {
       const message: FetchEventSourceMessage = { data };
-      if (lastId !== undefined) message.id = lastId;
-      if (!lifecycle.closed) source.onmessage?.(message);
+      if (lastId !== undefined) {
+        message.id = lastId;
+      }
+      if (!lifecycle.closed) {
+        source.onmessage?.(message);
+      }
     },
-    onId: (id) => { lastId = id; },
-    onRetry: (ms) => { retryOverride = ms; },
+    onId: (id) => {
+      lastId = id;
+    },
+    onRetry: (ms) => {
+      retryOverride = ms;
+    },
   });
 
   lifecycle.attachSignal(() => internal.abort());
 
   const close = (): void => {
-    if (done) return;
+    if (done) {
+      return;
+    }
     done = true;
     lifecycle.close();
-    try { internal.abort(); } catch { /* already aborted */ }
+    try {
+      internal.abort();
+    } catch {
+      /* already aborted */
+    }
   };
 
   const resolveHeaders = async (): Promise<Record<string, string>> => {
     const source = options.headers;
-    if (!source) return {};
-    const resolved = typeof source === "function" ? await source({ method: "GET", path: options.url }) : source;
+    if (!source) {
+      return {};
+    }
+    const resolved =
+      typeof source === "function"
+        ? await source({ method: "GET", path: options.url })
+        : source;
     return resolved ?? {};
   };
 
   const scheduleReconnect = (): void => {
-    if (lifecycle.closed) return;
+    if (lifecycle.closed) {
+      return;
+    }
     const wait = retryOverride ?? lifecycle.pacedWait();
     retryOverride = undefined;
-    lifecycle.schedule(() => { void connect(); }, wait);
+    lifecycle.schedule(() => {
+      void connect();
+    }, wait);
   };
 
   const connect = async (): Promise<void> => {
-    if (lifecycle.closed) return;
-    if (!fetchImpl) { emitError(); return; }
+    if (lifecycle.closed) {
+      return;
+    }
+    if (!fetchImpl) {
+      emitError();
+      return;
+    }
     let response: Response;
     try {
       const hostHeaders = await resolveHeaders();
-      const headers = new Headers({ Accept: "text/event-stream", ...hostHeaders });
-      if (lastId !== undefined) headers.set("Last-Event-ID", lastId);
+      const headers = new Headers({
+        Accept: "text/event-stream",
+        ...hostHeaders,
+      });
+      if (lastId !== undefined) {
+        headers.set("Last-Event-ID", lastId);
+      }
       response = await fetchImpl(options.url, {
         headers,
         ...(options.credentials ? { credentials: options.credentials } : {}),
@@ -116,25 +159,35 @@ export function createFetchEventSource(options: FetchEventSourceOptions): FetchE
       const decoder = new TextDecoder();
       for (;;) {
         const { done, value } = await reader.read();
-        if (done) break;
+        if (done) {
+          break;
+        }
         parser.push(decoder.decode(value, { stream: true }));
       }
       parser.push(decoder.decode());
     } catch {
       // fall through to the reconnect path — a torn stream is a failure
     }
-    if (lifecycle.closed) return;
+    if (lifecycle.closed) {
+      return;
+    }
     emitError();
     scheduleReconnect();
   };
 
-  const emitError = (): void => { if (!lifecycle.closed) source.onerror?.(); };
+  const emitError = (): void => {
+    if (!lifecycle.closed) {
+      source.onerror?.();
+    }
+  };
 
   const source: FetchEventSource = {
     onopen: null,
     onmessage: null,
     onerror: null,
-    get lastEventId() { return lastId; },
+    get lastEventId() {
+      return lastId;
+    },
     close,
   };
 
