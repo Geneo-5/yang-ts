@@ -1,23 +1,68 @@
 <!doctype html>
 <html lang="en">
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>YANG browser parser example (standalone)</title>
   <style>
-    body { font-family: system-ui, sans-serif; max-width: 56rem; margin: 1rem auto; padding: 0 1rem; }
-    section { border: 1px solid #ccc; border-radius: 6px; padding: 0.5rem 1rem; margin-bottom: 1rem; }
-    h2 { font-size: 1.1rem; margin: 0.5rem 0; }
-    .field { display: block; margin: 0.5rem 0; }
-    .field label { font-weight: 600; }
-    .type { font-family: monospace; color: #555; font-size: 0.8rem; }
-    .help { display: block; color: #666; font-size: 0.82rem; max-width: 40rem; }
-    .status { color: #085; font-size: 0.85rem; margin-left: 0.5rem; }
-    button { margin: 0.25rem 0.5rem 0.5rem 0; }
-    pre { background: #f4f4f4; padding: 0.5rem; overflow: auto; max-height: 40vh; }
+    body {
+      font-family: system-ui, sans-serif;
+      max-width: 56rem;
+      margin: 1rem auto;
+      padding: 0 1rem;
+    }
+    section {
+      border: 1px solid #ccc;
+      border-radius: 6px;
+      padding: 0.5rem 1rem;
+      margin-bottom: 1rem;
+    }
+    h2 {
+      font-size: 1.1rem;
+      margin: 0.5rem 0;
+    }
+    .field {
+      display: block;
+      margin: 0.5rem 0;
+    }
+    .field label {
+      font-weight: 600;
+    }
+    .type {
+      font-family: monospace;
+      color: #555;
+      font-size: 0.8rem;
+    }
+    .help {
+      display: block;
+      color: #666;
+      font-size: 0.82rem;
+      max-width: 40rem;
+    }
+    .status {
+      color: #085;
+      font-size: 0.85rem;
+      margin-left: 0.5rem;
+    }
+    button {
+      margin: 0.25rem 0.5rem 0.5rem 0;
+    }
+    pre {
+      background: #f4f4f4;
+      padding: 0.5rem;
+      overflow: auto;
+      max-height: 40vh;
+    }
   </style>
   <body>
     <h1>Sysrepo oven — every YANG node at a glance</h1>
-    <p>This single file is a self-contained demo covering <em>all</em> nodes of the oven module: configuration leaves, read-only state data, both RPCs, and the oven-ready notification. The engine and the YANG schema are embedded, so it works when opened directly in a browser (double-click), through the VS Code Live Server extension, or from any static server. Every request below is <em>previewed</em>, never sent.</p>
+    <p>
+      This single file is a self-contained demo covering <em>all</em> nodes of
+      the oven module: configuration leaves, read-only state data, both RPCs,
+      and the oven-ready notification. The engine and the YANG schema are
+      embedded, so it works when opened directly in a browser (double-click),
+      through the VS Code Live Server extension, or from any static server.
+      Every request below is <em>previewed</em>, never sent.
+    </p>
     <div id="app"></div>
     <pre id="result" aria-live="polite">Loading…</pre>
     <script>
