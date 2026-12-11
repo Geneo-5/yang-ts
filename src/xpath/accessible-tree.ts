@@ -37,12 +37,24 @@ export function buildAccessibleTree(
   instance: Document,
   options: AccessibleTreeOptions,
 ): AccessibleTree {
-  if (options.context !== "datastore-config" && options.context !== "datastore-state" && !options.operation) {
-    throw new Error(`Operation context '${options.context}' requires an operation name`);
+  if (
+    options.context !== "datastore-config" &&
+    options.context !== "datastore-state" &&
+    !options.operation
+  ) {
+    throw new Error(
+      `Operation context '${options.context}' requires an operation name`,
+    );
   }
   const document = instance.implementation.createDocument(null, "", null);
-  if (options.context === "datastore-config" || options.context === "datastore-state") {
-    const scope = { includeState: options.context === "datastore-state", defaults: true };
+  if (
+    options.context === "datastore-config" ||
+    options.context === "datastore-state"
+  ) {
+    const scope = {
+      includeState: options.context === "datastore-state",
+      defaults: true,
+    };
     // Schema roots match the instance document element itself, not its children.
     // The data root becomes the document element and the context node is the
     // datastore document (RFC 6.4.1 virtual root): relative paths reach the
@@ -50,11 +62,22 @@ export function buildAccessibleTree(
     // the data root as the top-level node, matching real instance documents.
     const top = instance.documentElement!;
     const usableRoots = (rootNode: CompiledSchemaNode) =>
-      rootNode.kind !== "choice" && rootNode.kind !== "case" && (scope.includeState || rootNode.config !== false);
-    const matchingRoot = schema.roots.find(rootNode =>
-      usableRoots(rootNode) && top.localName === rootNode.name && top.namespaceURI === rootNode.namespace);
+      rootNode.kind !== "choice" &&
+      rootNode.kind !== "case" &&
+      (scope.includeState || rootNode.config !== false);
+    const matchingRoot = schema.roots.find(
+      (rootNode) =>
+        usableRoots(rootNode) &&
+        top.localName === rootNode.name &&
+        top.namespaceURI === rootNode.namespace,
+    );
     if (matchingRoot) {
-      const contextNode = accessibleDataRoot(matchingRoot, top, scope, document);
+      const contextNode = accessibleDataRoot(
+        matchingRoot,
+        top,
+        scope,
+        document,
+      );
       document.appendChild(contextNode);
       return { document, contextNode: document };
     }
@@ -66,33 +89,73 @@ export function buildAccessibleTree(
     // roots and cross-root references reach sibling roots through the parent
     // step. Absolute paths still anchor at the document node, i.e. above the
     // wrapper, so they resolve reliably only in single-root documents.
-    const datastore = document.createElementNS("urn:ietf:params:xml:ns:netconf:base:1.0", "data");
+    const datastore = document.createElementNS(
+      "urn:ietf:params:xml:ns:netconf:base:1.0",
+      "data",
+    );
     copyNamespaceDeclarations(top, datastore);
     let copied = 0;
     for (const rootNode of schema.roots) {
-      if (!usableRoots(rootNode)) continue;
-      for (const entry of matchingElements(top, rootNode.namespace, rootNode.name)) {
-        datastore.appendChild(accessibleDataRoot(rootNode, entry, scope, document, top));
+      if (!usableRoots(rootNode)) {
+        continue;
+      }
+      for (const entry of matchingElements(
+        top,
+        rootNode.namespace,
+        rootNode.name,
+      )) {
+        datastore.appendChild(
+          accessibleDataRoot(rootNode, entry, scope, document, top),
+        );
         copied++;
       }
     }
-    if (!copied) throw new Error(`Instance root <${top.localName}> does not match any root of the compiled schema`);
+    if (!copied) {
+      throw new Error(
+        `Instance root <${top.localName}> does not match any root of the compiled schema`,
+      );
+    }
     document.appendChild(datastore);
     return { document, contextNode: datastore };
   }
   const separator = options.operation!.indexOf(":");
-  const moduleFilter = separator >= 0 ? options.operation!.slice(0, separator) : undefined;
-  const nameFilter = separator >= 0 ? options.operation!.slice(separator + 1) : options.operation!;
-  const requestedKind = options.context === "notification" ? "notification"
-    : options.context.startsWith("rpc-") ? "rpc" : "action";
-  const operation = schema.operations.find(candidate =>
-    candidate.name === nameFilter && candidate.kind === requestedKind
-    && (moduleFilter === undefined || candidate.module === moduleFilter));
-  if (!operation) throw new Error(`No ${requestedKind} operation '${options.operation}' in the compiled schema`);
+  const moduleFilter =
+    separator >= 0 ? options.operation!.slice(0, separator) : undefined;
+  const nameFilter =
+    separator >= 0
+      ? options.operation!.slice(separator + 1)
+      : options.operation!;
+  const requestedKind =
+    options.context === "notification"
+      ? "notification"
+      : options.context.startsWith("rpc-")
+        ? "rpc"
+        : "action";
+  const operation = schema.operations.find(
+    (candidate) =>
+      candidate.name === nameFilter &&
+      candidate.kind === requestedKind &&
+      (moduleFilter === undefined || candidate.module === moduleFilter),
+  );
+  if (!operation) {
+    throw new Error(
+      `No ${requestedKind} operation '${options.operation}' in the compiled schema`,
+    );
+  }
   const wrapper = document.createElement(operation.name);
-  const scopeNodes = options.context === "notification" ? operation.data
-    : options.context.endsWith("-input") ? operation.input : operation.output;
-  copyScope(scopeNodes, instance.documentElement!, wrapper, { includeState: true, defaults: false }, document);
+  const scopeNodes =
+    options.context === "notification"
+      ? operation.data
+      : options.context.endsWith("-input")
+        ? operation.input
+        : operation.output;
+  copyScope(
+    scopeNodes,
+    instance.documentElement!,
+    wrapper,
+    { includeState: true, defaults: false },
+    document,
+  );
   return { document, contextNode: wrapper };
 }
 
@@ -100,12 +163,23 @@ function isElement(node: Node | null): node is Element {
   return node !== null && node.nodeType === 1;
 }
 
-function matchingElements(parent: Element, namespace: string, name: string): Element[] {
-  return Array.from(parent.childNodes).filter((child): child is Element =>
-    isElement(child) && child.localName === name && child.namespaceURI === namespace);
+function matchingElements(
+  parent: Element,
+  namespace: string,
+  name: string,
+): Element[] {
+  return Array.from(parent.childNodes).filter(
+    (child): child is Element =>
+      isElement(child) &&
+      child.localName === name &&
+      child.namespaceURI === namespace,
+  );
 }
 
-interface ScopeOptions { includeState: boolean; defaults: boolean }
+interface ScopeOptions {
+  includeState: boolean;
+  defaults: boolean;
+}
 
 const XMLNS_NAMESPACE = "http://www.w3.org/2000/xmlns/";
 
@@ -133,13 +207,23 @@ function copyNamespaceDeclarations(source: Element, copy: Element): void {
  * content copied under `scope` (state filter, with-defaults injection). Used
  * by buildAccessibleTree and by whole-datastore validation passes.
  */
-export function accessibleDataRoot(rootNode: CompiledSchemaNode, source: Element, scope: ScopeOptions, document: Document, wrapper?: Element): Element {
+export function accessibleDataRoot(
+  rootNode: CompiledSchemaNode,
+  source: Element,
+  scope: ScopeOptions,
+  document: Document,
+  wrapper?: Element,
+): Element {
   const copy = document.createElementNS(rootNode.namespace, rootNode.name);
-  if (wrapper) copyNamespaceDeclarations(wrapper, copy);
+  if (wrapper) {
+    copyNamespaceDeclarations(wrapper, copy);
+  }
   copyNamespaceDeclarations(source, copy);
   // A leaf/list/anydata root carries no children to scope-copy: its own value
   // is the text content, and expressions such as `../sibling = 'x'` read it.
-  if (["leaf", "leaf-list", "anydata", "anyxml"].includes(rootNode.kind)) copy.textContent = source.textContent;
+  if (["leaf", "leaf-list", "anydata", "anyxml"].includes(rootNode.kind)) {
+    copy.textContent = source.textContent;
+  }
   copyScope(rootNode.children, source, copy, scope, document);
   return copy;
 }
@@ -149,7 +233,13 @@ export function accessibleDataRoot(rootNode: CompiledSchemaNode, source: Element
  * case wrappers are schema structure only; instance data sits directly under
  * the real parent, so recursion descends through them transparently.
  */
-function copyScope(nodes: readonly CompiledSchemaNode[], source: Element, target: Element, scope: ScopeOptions, document: Document): void {
+function copyScope(
+  nodes: readonly CompiledSchemaNode[],
+  source: Element,
+  target: Element,
+  scope: ScopeOptions,
+  document: Document,
+): void {
   for (const node of nodes) {
     if (node.kind === "case") {
       copyScope(node.children, source, target, scope, document);
@@ -159,30 +249,40 @@ function copyScope(nodes: readonly CompiledSchemaNode[], source: Element, target
       copyChoiceScope(node, source, target, scope, document);
       continue;
     }
-    if (!scope.includeState && !node.config) continue;
+    if (!scope.includeState && !node.config) {
+      continue;
+    }
     const present = matchingElements(source, node.namespace, node.name);
     for (const element of present) {
       const copy = document.createElementNS(node.namespace, node.name);
       copyNamespaceDeclarations(element, copy);
-      if (node.kind === "leaf" || node.kind === "leaf-list") copy.textContent = element.textContent;
-      else copyScope(node.children, element, copy, scope, document);
+      if (node.kind === "leaf" || node.kind === "leaf-list") {
+        copy.textContent = element.textContent;
+      } else {
+        copyScope(node.children, element, copy, scope, document);
+      }
       target.appendChild(copy);
     }
-    if (scope.defaults) applyDefaults(node, present.length, target, document);
+    if (scope.defaults) {
+      applyDefaults(node, present.length, target, document);
+    }
     // RFC 7950 section 7.6.1: defaults of a leaf inside an absent non-presence
     // container stay in effect, so the subtree is materialized for the
     // accessible tree (and section 7.6.5 mandatory descendants are visited). A
     // when-gated container can be legitimately absent: skip it and leave the
     // verdict to the when probe. Empty materialization (no defaults inside)
     // keeps the instance shape unchanged.
-    const absenceIsReal = node.kind === "container"
-      && node.properties.presence === undefined
-      && node.whenConstraints.length === 0;
+    const absenceIsReal =
+      node.kind === "container" &&
+      node.properties.presence === undefined &&
+      node.whenConstraints.length === 0;
     if (!present.length && absenceIsReal && scope.defaults) {
       const placeholder = document.createElementNS(node.namespace, node.name);
       // The empty placeholder copies nothing: only defaults are injected.
       copyScope(node.children, placeholder, placeholder, scope, document);
-      if (placeholder.childNodes.length > 0) target.appendChild(placeholder);
+      if (placeholder.childNodes.length > 0) {
+        target.appendChild(placeholder);
+      }
     }
   }
 }
@@ -193,31 +293,60 @@ function copyScope(nodes: readonly CompiledSchemaNode[], source: Element, target
  * case is present. Present data is always copied; only default injection is
  * scoped by these rules.
  */
-function copyChoiceScope(choice: CompiledSchemaNode, source: Element, target: Element, scope: ScopeOptions, document: Document): void {
+function copyChoiceScope(
+  choice: CompiledSchemaNode,
+  source: Element,
+  target: Element,
+  scope: ScopeOptions,
+  document: Document,
+): void {
   const defaultCase = choice.properties.default?.[0]?.argument;
   const caseMembers = (caseNode: CompiledSchemaNode) =>
     caseNode.kind === "case" ? caseNode.children : [caseNode];
   const casePresent = (caseNode: CompiledSchemaNode) =>
-    caseMembers(caseNode).some(member => matchingElements(source, member.namespace, member.name).length > 0);
-  const anyPresent = choice.children.some(caseNode => casePresent(caseNode));
+    caseMembers(caseNode).some(
+      (member) =>
+        matchingElements(source, member.namespace, member.name).length > 0,
+    );
+  const anyPresent = choice.children.some((caseNode) => casePresent(caseNode));
   for (const caseNode of choice.children) {
     if (caseNode.kind === "choice") {
       copyChoiceScope(caseNode, source, target, scope, document);
       continue;
     }
-    const useDefaults = scope.defaults
-      && (casePresent(caseNode) || (caseNode.kind === "case" && caseNode.name === defaultCase && !anyPresent));
-    copyScope(caseMembers(caseNode), source, target, { ...scope, defaults: useDefaults }, document);
+    const useDefaults =
+      scope.defaults &&
+      (casePresent(caseNode) ||
+        (caseNode.kind === "case" &&
+          caseNode.name === defaultCase &&
+          !anyPresent));
+    copyScope(
+      caseMembers(caseNode),
+      source,
+      target,
+      { ...scope, defaults: useDefaults },
+      document,
+    );
   }
 }
 
 /** RFC 7950 sections 7.6.4 and 7.7.5: declared defaults apply only in datastore contexts when no value is present. */
-function applyDefaults(node: CompiledSchemaNode, present: number, target: Element, document: Document): void {
-  const values = node.kind === "leaf" && present === 0
-    ? (node.properties.default?.[0]?.argument !== undefined ? [node.properties.default[0]!.argument] : [])
-    : node.kind === "leaf-list" && present === 0
-      ? (node.properties.default ?? []).map(value => value.argument).filter((value): value is string => value !== undefined)
-      : [];
+function applyDefaults(
+  node: CompiledSchemaNode,
+  present: number,
+  target: Element,
+  document: Document,
+): void {
+  const values =
+    node.kind === "leaf" && present === 0
+      ? node.properties.default?.[0]?.argument !== undefined
+        ? [node.properties.default[0]!.argument]
+        : []
+      : node.kind === "leaf-list" && present === 0
+        ? (node.properties.default ?? [])
+            .map((value) => value.argument)
+            .filter((value): value is string => value !== undefined)
+        : [];
   for (const value of values) {
     const copy = document.createElementNS(node.namespace, node.name);
     copy.textContent = value;
@@ -225,14 +354,24 @@ function applyDefaults(node: CompiledSchemaNode, present: number, target: Elemen
   }
 }
 
-export function matchSchemaChild(nodes: readonly CompiledSchemaNode[], element: Element): CompiledSchemaNode | undefined {
+export function matchSchemaChild(
+  nodes: readonly CompiledSchemaNode[],
+  element: Element,
+): CompiledSchemaNode | undefined {
   for (const node of nodes) {
     if (node.kind === "choice" || node.kind === "case") {
       const nested = matchSchemaChild(node.children, element);
-      if (nested) return nested;
+      if (nested) {
+        return nested;
+      }
       continue;
     }
-    if (node.name === element.localName && node.namespace === element.namespaceURI) return node;
+    if (
+      node.name === element.localName &&
+      node.namespace === element.namespaceURI
+    ) {
+      return node;
+    }
   }
   return undefined;
 }
@@ -242,7 +381,10 @@ export function matchSchemaChild(nodes: readonly CompiledSchemaNode[], element: 
  * its compiled schema node by walking namespace/name segments from the root.
  * Built trees sit under a synthetic wrapper whose children are schema roots.
  */
-export function schemaNodeForElement(schema: CompiledYangSchema, element: Element): CompiledSchemaNode | undefined {
+export function schemaNodeForElement(
+  schema: CompiledYangSchema,
+  element: Element,
+): CompiledSchemaNode | undefined {
   // Walk the element chain up to the document root, then trim ancestors that
   // are not schema roots: built accessible trees carry a synthetic wrapper
   // above their root copies, while raw instance documents name their root
@@ -252,24 +394,42 @@ export function schemaNodeForElement(schema: CompiledYangSchema, element: Elemen
     return isElement(parent) ? [...segment(parent), node] : [node];
   };
   const chain = segment(element);
-  const rootIndex = chain.findIndex(segmentElement => schema.roots.some(root =>
-    root.name === segmentElement.localName && root.namespace === segmentElement.namespaceURI));
-  if (rootIndex < 0) return undefined;
-  let schemaNode = schema.roots.find(root =>
-    root.name === chain[rootIndex]!.localName && root.namespace === chain[rootIndex]!.namespaceURI)!;
+  const rootIndex = chain.findIndex((segmentElement) =>
+    schema.roots.some(
+      (root) =>
+        root.name === segmentElement.localName &&
+        root.namespace === segmentElement.namespaceURI,
+    ),
+  );
+  if (rootIndex < 0) {
+    return undefined;
+  }
+  let schemaNode = schema.roots.find(
+    (root) =>
+      root.name === chain[rootIndex]!.localName &&
+      root.namespace === chain[rootIndex]!.namespaceURI,
+  )!;
   for (const child of chain.slice(rootIndex + 1)) {
     const next = matchSchemaChild(schemaNode.children, child);
-    if (!next) return undefined;
+    if (!next) {
+      return undefined;
+    }
     schemaNode = next;
   }
   return schemaNode;
 }
 
 /** Schema-tree children with choice/case indirections removed: members hang at the instance level. */
-export function flattenDataChildren(nodes: readonly CompiledSchemaNode[]): CompiledSchemaNode[] {
-  return nodes.flatMap(node => node.kind === "choice"
-    ? flattenDataChildren(node.children)
-    : node.kind === "case" ? node.children : [node]);
+export function flattenDataChildren(
+  nodes: readonly CompiledSchemaNode[],
+): CompiledSchemaNode[] {
+  return nodes.flatMap((node) =>
+    node.kind === "choice"
+      ? flattenDataChildren(node.children)
+      : node.kind === "case"
+        ? node.children
+        : [node],
+  );
 }
 
 /**
@@ -278,7 +438,10 @@ export function flattenDataChildren(nodes: readonly CompiledSchemaNode[]): Compi
  * the choice/case itself (as the compiler's `path` values do) — and list
  * segments tolerate the form-model's `[*]` (or `[key='v']`) predicates.
  */
-export function findSchemaNodeByPath(schema: CompiledYangSchema, path: string): CompiledSchemaNode | undefined {
+export function findSchemaNodeByPath(
+  schema: CompiledYangSchema,
+  path: string,
+): CompiledSchemaNode | undefined {
   const chain = schemaNodeChainByPath(schema, path);
   return chain ? chain[chain.length - 1] : undefined;
 }
@@ -290,16 +453,29 @@ export function findSchemaNodeByPath(schema: CompiledYangSchema, path: string): 
  * namespaces. Instance navigation (e.g. candidate evaluation) uses this to
  * namespace-check each ancestor independently.
  */
-export function schemaNodeChainByPath(schema: CompiledYangSchema, path: string): CompiledSchemaNode[] | undefined {
-  const parts = path.split("/").filter(Boolean).map(part => part.replace(/\[[^\]]*\]/g, ""));
+export function schemaNodeChainByPath(
+  schema: CompiledYangSchema,
+  path: string,
+): CompiledSchemaNode[] | undefined {
+  const parts = path
+    .split("/")
+    .filter(Boolean)
+    .map((part) => part.replace(/\[[^\]]*\]/g, ""));
   let level: readonly CompiledSchemaNode[] = schema.roots;
   const chain: CompiledSchemaNode[] = [];
   for (const part of parts) {
     const flat = flattenDataChildren(level);
     // Data node names win over a colliding choice/case segment name.
-    const found = flat.find(node => node.name === part)
-      ?? level.find(node => (node.kind === "choice" || node.kind === "case") && node.name === part);
-    if (!found) return undefined;
+    const found =
+      flat.find((node) => node.name === part) ??
+      level.find(
+        (node) =>
+          (node.kind === "choice" || node.kind === "case") &&
+          node.name === part,
+      );
+    if (!found) {
+      return undefined;
+    }
     chain.push(found);
     level = found.children;
   }
