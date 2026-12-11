@@ -1,24 +1,47 @@
 import { YangModule, YangStatement } from "../yang/ast.js";
 import { childOf, childrenOf } from "../yang/parser.js";
-import { compileYangModules, CompiledOperation, CompiledYangSchema } from "../yang/compiler.js";
+import {
+  compileYangModules,
+  CompiledOperation,
+  CompiledYangSchema,
+} from "../yang/compiler.js";
 import type { YangModuleSet } from "../yang/module-set.js";
-import { base64OctetLength, createValueValidator, decimalScaled, intBounds } from "./value-validation.js";
+import {
+  base64OctetLength,
+  createValueValidator,
+  decimalScaled,
+  intBounds,
+} from "./value-validation.js";
 import { walkFields } from "./form-walk.js";
-import { validateCrossReference, type FormCrossReference } from "./cross-reference.js";
+import {
+  validateCrossReference,
+  type FormCrossReference,
+} from "./cross-reference.js";
 export type { FormCrossReference } from "./cross-reference.js";
 
 export type FormValidationStatus = "valid" | "invalid" | "indeterminate";
-export type FormControlKind = "text" | "number" | "boolean" | "enum" | "bits" | "unsupported";
+export type FormControlKind =
+  "text" | "number" | "boolean" | "enum" | "bits" | "unsupported";
 
-export interface FormOption { value: string; label: string; description?: string }
+export interface FormOption {
+  value: string;
+  label: string;
+  description?: string;
+}
 export interface FormConstraint {
   kind: "must" | "when" | "if-feature" | "unsupported";
   expression: string;
   errorMessage?: string;
   source: YangStatement;
 }
-export interface FormPatternRestriction { expression: string; invertMatch: boolean }
-export interface FormBitRestriction { name: string; position: number }
+export interface FormPatternRestriction {
+  expression: string;
+  invertMatch: boolean;
+}
+export interface FormBitRestriction {
+  name: string;
+  position: number;
+}
 export interface FormUnionMember {
   name: string;
   control: FormControlKind;
@@ -43,7 +66,11 @@ export interface FormFieldRestrictions {
   /** union member descriptors when the field's type is a union. */
   unionMembers?: FormUnionMember[];
 }
-export interface FormError { code: string; message: string; source?: YangStatement }
+export interface FormError {
+  code: string;
+  message: string;
+  source?: YangStatement;
+}
 export interface FormValidationResult {
   status: FormValidationStatus;
   errors: FormError[];
@@ -136,57 +163,125 @@ export interface FormModelOptions {
  * feature-gated nodes survive as `if-feature` pending constraints unless the
  * schema was compiled with an `enabledFeatures` set.
  */
-export function createFormModel(input: CompiledYangSchema | YangModule, options: FormModelOptions = {}): FormModel {
-  const schema = isCompiledSchema(input) ? input : schemaOfModule(input, options);
-  const roots = options.module ? schema.roots.filter(root => root.module === options.module) : schema.roots;
+export function createFormModel(
+  input: CompiledYangSchema | YangModule,
+  options: FormModelOptions = {},
+): FormModel {
+  const schema = isCompiledSchema(input)
+    ? input
+    : schemaOfModule(input, options);
+  const roots = options.module
+    ? schema.roots.filter((root) => root.module === options.module)
+    : schema.roots;
   const fields: FormField[] = [];
   const choices: FormChoice[] = [];
-  walkFields(schema, roots, { scope: "data", parentPath: "", keyNames: new Set() }, { constraints: [], readOnly: false }, fields, choices);
+  walkFields(
+    schema,
+    roots,
+    { scope: "data", parentPath: "", keyNames: new Set() },
+    { constraints: [], readOnly: false },
+    fields,
+    choices,
+  );
   const topModules: Record<string, string> = {};
-  for (const root of roots) topModules[root.name] = root.module;
+  for (const root of roots) {
+    topModules[root.name] = root.module;
+  }
   const operations: FormRpcOperation[] = schema.operations
-    .filter((operation): operation is CompiledOperation & { kind: "rpc" | "action" } => operation.kind !== "notification")
-    .map(operation => {
-    const scopeInput = operation.kind === "rpc" ? "rpc-input" : "action-input";
-    const scopeOutput = operation.kind === "rpc" ? "rpc-output" : "action-output";
-    const inputRoot = { scope: scopeInput, parentPath: `${operation.path}/input`, keyNames: new Set<string>() } as const;
-    const outputRoot = { scope: scopeOutput, parentPath: `${operation.path}/output`, keyNames: new Set<string>() } as const;
-    const inputFields: FormField[] = [];
-    const outputFields: FormField[] = [];
-    walkFields(schema, operation.input, inputRoot, { constraints: [], readOnly: false }, inputFields, choices);
-    walkFields(schema, operation.output, outputRoot, { constraints: [], readOnly: false }, outputFields, choices);
-    fields.push(...inputFields, ...outputFields);
-    const description = childOf(operation.source, "description")?.argument;
-    return {
-      kind: operation.kind, name: operation.name, module: operation.module, parentPath: operation.parentSchemaPath, label: operation.name,
-      ...(description ? { help: description } : {}),
-      hasInput: childrenOf(operation.source, "input").length > 0,
-      hasOutput: childrenOf(operation.source, "output").length > 0,
-      inputFields, outputFields, source: operation.source,
-    };
-  });
+    .filter(
+      (
+        operation,
+      ): operation is CompiledOperation & { kind: "rpc" | "action" } =>
+        operation.kind !== "notification",
+    )
+    .map((operation) => {
+      const scopeInput =
+        operation.kind === "rpc" ? "rpc-input" : "action-input";
+      const scopeOutput =
+        operation.kind === "rpc" ? "rpc-output" : "action-output";
+      const inputRoot = {
+        scope: scopeInput,
+        parentPath: `${operation.path}/input`,
+        keyNames: new Set<string>(),
+      } as const;
+      const outputRoot = {
+        scope: scopeOutput,
+        parentPath: `${operation.path}/output`,
+        keyNames: new Set<string>(),
+      } as const;
+      const inputFields: FormField[] = [];
+      const outputFields: FormField[] = [];
+      walkFields(
+        schema,
+        operation.input,
+        inputRoot,
+        { constraints: [], readOnly: false },
+        inputFields,
+        choices,
+      );
+      walkFields(
+        schema,
+        operation.output,
+        outputRoot,
+        { constraints: [], readOnly: false },
+        outputFields,
+        choices,
+      );
+      fields.push(...inputFields, ...outputFields);
+      const description = childOf(operation.source, "description")?.argument;
+      return {
+        kind: operation.kind,
+        name: operation.name,
+        module: operation.module,
+        parentPath: operation.parentSchemaPath,
+        label: operation.name,
+        ...(description ? { help: description } : {}),
+        hasInput: childrenOf(operation.source, "input").length > 0,
+        hasOutput: childrenOf(operation.source, "output").length > 0,
+        inputFields,
+        outputFields,
+        source: operation.source,
+      };
+    });
   return {
     module: options.module ?? roots[0]?.module ?? "",
-    fields, operations, choices,
+    fields,
+    operations,
+    choices,
     ...(options.module ? {} : { topModules }),
     completeness: "type-validation-with-pending-yang-constraints",
   };
 }
 
-function isCompiledSchema(input: CompiledYangSchema | YangModule): input is CompiledYangSchema {
-  return (input as Partial<CompiledYangSchema>).roots !== undefined && (input as Partial<CompiledYangSchema>).operations !== undefined;
+function isCompiledSchema(
+  input: CompiledYangSchema | YangModule,
+): input is CompiledYangSchema {
+  return (
+    (input as Partial<CompiledYangSchema>).roots !== undefined &&
+    (input as Partial<CompiledYangSchema>).operations !== undefined
+  );
 }
 
 /** Compile a raw module (with its import closure) so the form model walks compiled nodes (§87). */
-function schemaOfModule(module: YangModule, options: FormModelOptions): CompiledYangSchema {
+function schemaOfModule(
+  module: YangModule,
+  options: FormModelOptions,
+): CompiledYangSchema {
   const seen = new Set<string>();
-  const modules = [module, ...(options.modules ?? [])].filter(candidate => {
+  const modules = [module, ...(options.modules ?? [])].filter((candidate) => {
     const name = candidate.argument ?? "";
-    if (seen.has(name)) return false;
+    if (seen.has(name)) {
+      return false;
+    }
     seen.add(name);
     return true;
   });
-  const moduleSet: YangModuleSet = { roots: [module], modules, submodules: [], diagnostics: [] };
+  const moduleSet: YangModuleSet = {
+    roots: [module],
+    modules,
+    submodules: [],
+    diagnostics: [],
+  };
   return compileYangModules(moduleSet, {});
 }
 
@@ -211,34 +306,65 @@ const valueValidator = createValueValidator({ validateCrossReference });
  * (leafref needs its target context; identityref and instance-identifier
  * intentionally have no canonical form under RFC 7950 §§9.10.4/9.13.3).
  */
-// eslint-disable-next-line complexity -- ROADMAP refactor candidate (40); ceiling tightens as it splits
-export function canonicalFormOf(field: FormField, value: unknown): string | undefined {
-  if (field.unresolvedType || value === undefined || value === null) return undefined;
+
+export function canonicalFormOf(
+  field: FormField,
+  value: unknown,
+): string | undefined {
+  if (field.unresolvedType || value === undefined || value === null) {
+    return undefined;
+  }
   switch (field.yangType) {
     case "boolean":
-      if (value === true || value === "true") return "true";
-      if (value === false || value === "false") return "false";
+      if (value === true || value === "true") {
+        return "true";
+      }
+      if (value === false || value === "false") {
+        return "false";
+      }
       return undefined;
     case "enumeration":
-      return field.options.some(option => option.value === value) ? String(value) : undefined;
+      return field.options.some((option) => option.value === value)
+        ? String(value)
+        : undefined;
     case "bits": {
-      const selected = Array.isArray(value) ? value.map(String)
-        : typeof value === "string" ? value.trim().split(/\s+/).filter(Boolean) : [];
-      const allowed = new Set(field.options.map(option => option.value));
-      if (!selected.length || selected.some(bit => !allowed.has(bit)) || new Set(selected).size !== selected.length) return undefined;
+      const selected = Array.isArray(value)
+        ? value.map(String)
+        : typeof value === "string"
+          ? value.trim().split(/\s+/).filter(Boolean)
+          : [];
+      const allowed = new Set(field.options.map((option) => option.value));
+      if (
+        !selected.length ||
+        selected.some((bit) => !allowed.has(bit)) ||
+        new Set(selected).size !== selected.length
+      ) {
+        return undefined;
+      }
       return sortByBitPosition(field, selected).join(" ");
     }
     case "binary": {
-      if (typeof value !== "string") return undefined;
+      if (typeof value !== "string") {
+        return undefined;
+      }
       const compact = value.replace(/\s+/g, "");
       return base64OctetLength(compact) !== undefined ? compact : undefined;
     }
     case "decimal64": {
-      if (typeof value !== "string" && typeof value !== "number") return undefined;
+      if (typeof value !== "string" && typeof value !== "number") {
+        return undefined;
+      }
       const digits = Number(inheritedFractionDigits(field));
-      if (!Number.isInteger(digits) || digits < 1 || digits > 18) return undefined;
-      const scaled = decimalScaled(typeof value === "number" ? String(value) : value, digits);
-      if (scaled === undefined) return undefined;
+      if (!Number.isInteger(digits) || digits < 1 || digits > 18) {
+        return undefined;
+      }
+      const scaled = decimalScaled(
+        typeof value === "number" ? String(value) : value,
+        digits,
+      );
+      if (scaled === undefined) {
+        return undefined;
+      }
       const negative = scaled < 0n;
       const magnitude = negative ? -scaled : scaled;
       const digitsText = magnitude.toString().padStart(digits + 1, "0");
@@ -250,25 +376,49 @@ export function canonicalFormOf(field: FormField, value: unknown): string | unde
       // RFC 7950 gives identityref and instance-identifier no canonical form.
       // A leafref's form is its target leaf's canonical form, which requires
       // instance-tree context this field-only helper does not carry.
-      if (["leafref", "identityref", "instance-identifier"].includes(field.yangType)) return undefined;
+      if (
+        ["leafref", "identityref", "instance-identifier"].includes(
+          field.yangType,
+        )
+      ) {
+        return undefined;
+      }
       const bounds = intBounds(field.yangType);
-      if (!bounds) return typeof value === "string" || typeof value === "number" ? String(value) : undefined;
-      if (typeof value === "number" && !Number.isSafeInteger(value)) return undefined;
+      if (!bounds) {
+        return typeof value === "string" || typeof value === "number"
+          ? String(value)
+          : undefined;
+      }
+      if (typeof value === "number" && !Number.isSafeInteger(value)) {
+        return undefined;
+      }
       const text = typeof value === "bigint" ? value.toString() : String(value);
-      if (!/^[+-]?\d+$/.test(text)) return undefined;
+      if (!/^[+-]?\d+$/.test(text)) {
+        return undefined;
+      }
       const integer = BigInt(text);
-      if (integer < bounds[0] || integer > bounds[1]) return undefined;
+      if (integer < bounds[0] || integer > bounds[1]) {
+        return undefined;
+      }
       return integer.toString();
     }
   }
 }
 
 function inheritedFractionDigits(field: FormField): string | undefined {
-  return field.restrictions.fractionDigits !== undefined ? String(field.restrictions.fractionDigits) : undefined;
+  return field.restrictions.fractionDigits !== undefined
+    ? String(field.restrictions.fractionDigits)
+    : undefined;
 }
 
 /** RFC 6991 canonical bits order: ascending bit position, declaration order as the default position. */
 function sortByBitPosition(field: FormField, selected: string[]): string[] {
-  const positions = new Map(field.restrictions.bits.map(bit => [bit.name, bit.position] as const));
-  return selected.slice().sort((left, right) => (positions.get(left) ?? 0) - (positions.get(right) ?? 0));
+  const positions = new Map(
+    field.restrictions.bits.map((bit) => [bit.name, bit.position] as const),
+  );
+  return selected
+    .slice()
+    .sort(
+      (left, right) => (positions.get(left) ?? 0) - (positions.get(right) ?? 0),
+    );
 }
