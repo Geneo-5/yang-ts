@@ -15,10 +15,21 @@
  * resolution and source problems answer `unavailable`.
  */
 import { parseYang } from "../yang/parser.js";
-import { resolveModuleSet, type YangDocument, type YangModuleLoader } from "../yang/module-set.js";
-import { compileYangModules, type CompiledYangSchema } from "../yang/compiler.js";
+import {
+  resolveModuleSet,
+  type YangDocument,
+  type YangModuleLoader,
+} from "../yang/module-set.js";
+import {
+  compileYangModules,
+  type CompiledYangSchema,
+} from "../yang/compiler.js";
 import type { YangModule } from "../yang/ast.js";
-import { compileInputsFromInventory, type YangLibraryInventory, type YangLibraryModuleEntry } from "./library-loader.js";
+import {
+  compileInputsFromInventory,
+  type YangLibraryInventory,
+  type YangLibraryModuleEntry,
+} from "./library-loader.js";
 import { nodeToRestconfDataPath, type YangPathSegment } from "./paths.js";
 
 /** Host-owned cache of compiled schemas, keyed by rule (c). */
@@ -31,8 +42,10 @@ export interface MountedSchemaCache {
 export function createMountedSchemaCache(): MountedSchemaCache {
   const entries = new Map<string, CompiledYangSchema>();
   return {
-    get: key => entries.get(key),
-    set: (key, schema) => { entries.set(key, schema); },
+    get: (key) => entries.get(key),
+    set: (key, schema) => {
+      entries.set(key, schema);
+    },
   };
 }
 
@@ -58,49 +71,102 @@ export interface CompileMountedSchemaOptions {
 }
 
 function firstLocation(entry: YangLibraryModuleEntry): string | undefined {
-  if (entry.location === undefined) return undefined;
-  const locations = Array.isArray(entry.location) ? entry.location : [entry.location];
-  return locations.find(url => typeof url === "string" && url.length > 0);
+  if (entry.location === undefined) {
+    return undefined;
+  }
+  const locations = Array.isArray(entry.location)
+    ? entry.location
+    : [entry.location];
+  return locations.find((url) => typeof url === "string" && url.length > 0);
 }
 
 function cacheKey(options: CompileMountedSchemaOptions): string | undefined {
-  if (!options.id) return undefined;
-  if (options.kind === "shared-schema") return `${options.baseUrl}|shared|${options.id}`;
-  if (!options.instancePath) return undefined;
+  if (!options.id) {
+    return undefined;
+  }
+  if (options.kind === "shared-schema") {
+    return `${options.baseUrl}|shared|${options.id}`;
+  }
+  if (!options.instancePath) {
+    return undefined;
+  }
   return `${options.baseUrl}|inline|${nodeToRestconfDataPath(options.instancePath)}|${options.id}`;
 }
 
 /** Implement entries, deduped by name — the newest revision wins. Import-only rows are never roots. */
-function implementRoots(inventory: YangLibraryInventory): YangLibraryModuleEntry[] {
+function implementRoots(
+  inventory: YangLibraryInventory,
+): YangLibraryModuleEntry[] {
   const byName = new Map<string, YangLibraryModuleEntry>();
   for (const entry of inventory.modules) {
-    if (entry.conformance === "import") continue;
+    if (entry.conformance === "import") {
+      continue;
+    }
     const current = byName.get(entry.name);
-    if (!current || (entry.revision ?? "").localeCompare(current.revision ?? "") > 0) byName.set(entry.name, entry);
+    if (
+      !current ||
+      (entry.revision ?? "").localeCompare(current.revision ?? "") > 0
+    ) {
+      byName.set(entry.name, entry);
+    }
   }
   return [...byName.values()];
 }
 
 /** Location-only find, mirroring `createRestconfModuleLoader`'s revision rules without its schema fallback. */
-function findEntry(inventory: YangLibraryInventory, kind: "module" | "submodule", name: string, revision?: string): YangLibraryModuleEntry | undefined {
-  const rows = kind === "module" ? inventory.modules : [...inventory.submodules, ...inventory.modules];
-  const candidates = rows.filter(entry => entry.name === name
-    && (revision === undefined || entry.revision === revision || entry.revision === undefined));
-  if (candidates.length === 0) return undefined;
-  if (revision !== undefined) {
-    const pinned = candidates.find(entry => entry.revision === revision);
-    if (pinned) return pinned;
-    if (candidates.length > 1) return undefined;
+function findEntry(
+  inventory: YangLibraryInventory,
+  kind: "module" | "submodule",
+  name: string,
+  revision?: string,
+): YangLibraryModuleEntry | undefined {
+  const rows =
+    kind === "module"
+      ? inventory.modules
+      : [...inventory.submodules, ...inventory.modules];
+  const candidates = rows.filter(
+    (entry) =>
+      entry.name === name &&
+      (revision === undefined ||
+        entry.revision === revision ||
+        entry.revision === undefined),
+  );
+  if (candidates.length === 0) {
+    return undefined;
   }
-  return [...candidates].sort((a, b) => (b.revision ?? "").localeCompare(a.revision ?? ""))[0];
+  if (revision !== undefined) {
+    const pinned = candidates.find((entry) => entry.revision === revision);
+    if (pinned) {
+      return pinned;
+    }
+    if (candidates.length > 1) {
+      return undefined;
+    }
+  }
+  return [...candidates].sort((a, b) =>
+    (b.revision ?? "").localeCompare(a.revision ?? ""),
+  )[0];
 }
 
-function locationLoader(inventory: YangLibraryInventory, fetchImpl: typeof fetch, signal?: AbortSignal): YangModuleLoader {
-  const sourceText = async (entry: YangLibraryModuleEntry): Promise<YangDocument | undefined> => {
+function locationLoader(
+  inventory: YangLibraryInventory,
+  fetchImpl: typeof fetch,
+  signal?: AbortSignal,
+): YangModuleLoader {
+  const sourceText = async (
+    entry: YangLibraryModuleEntry,
+  ): Promise<YangDocument | undefined> => {
     const url = firstLocation(entry);
-    if (!url) return undefined;
-    const response = await fetchImpl(url, { headers: { accept: "application/yang" }, ...(signal ? { signal } : {}) });
-    if (!response.ok) throw new Error(`Schema request failed: ${response.status} for ${url}`);
+    if (!url) {
+      return undefined;
+    }
+    const response = await fetchImpl(url, {
+      headers: { accept: "application/yang" },
+      ...(signal ? { signal } : {}),
+    });
+    if (!response.ok) {
+      throw new Error(`Schema request failed: ${response.status} for ${url}`);
+    }
     return response.text();
   };
   return {
@@ -115,14 +181,30 @@ function locationLoader(inventory: YangLibraryInventory, fetchImpl: typeof fetch
   };
 }
 
-async function fetchRoot(entry: YangLibraryModuleEntry, url: string, fetchImpl: typeof fetch, signal?: AbortSignal): Promise<YangModule | { status: "unavailable"; reason: string }> {
-  const response = await fetchImpl(url, { headers: { accept: "application/yang" }, ...(signal ? { signal } : {}) });
-  if (!response.ok) return { status: "unavailable", reason: `Schema request failed: ${response.status} for ${url} (module '${entry.name}')` };
+async function fetchRoot(
+  entry: YangLibraryModuleEntry,
+  url: string,
+  fetchImpl: typeof fetch,
+  signal?: AbortSignal,
+): Promise<YangModule | { status: "unavailable"; reason: string }> {
+  const response = await fetchImpl(url, {
+    headers: { accept: "application/yang" },
+    ...(signal ? { signal } : {}),
+  });
+  if (!response.ok) {
+    return {
+      status: "unavailable",
+      reason: `Schema request failed: ${response.status} for ${url} (module '${entry.name}')`,
+    };
+  }
   const text = await response.text();
   try {
     return parseYang(text);
   } catch (error) {
-    return { status: "unavailable", reason: `Could not parse module '${entry.name}': ${String(error)}` };
+    return {
+      status: "unavailable",
+      reason: `Could not parse module '${entry.name}': ${String(error)}`,
+    };
   }
 }
 
@@ -136,38 +218,72 @@ export async function compileMountedSchema(
   options: CompileMountedSchemaOptions,
 ): Promise<MountedSchemaCompilation> {
   const fetchImpl = options.fetchImpl ?? globalThis.fetch?.bind(globalThis);
-  if (!fetchImpl) throw new Error("No fetch implementation available: pass fetchImpl in CompileMountedSchemaOptions");
+  if (!fetchImpl) {
+    throw new Error(
+      "No fetch implementation available: pass fetchImpl in CompileMountedSchemaOptions",
+    );
+  }
 
   const key = cacheKey(options);
   const cached = key ? options.cache?.get(key) : undefined;
-  if (cached) return { status: "compiled", schema: cached };
+  if (cached) {
+    return { status: "compiled", schema: cached };
+  }
 
   const inputs = compileInputsFromInventory(inventory);
   const roots: YangLibraryModuleEntry[] = implementRoots(inventory);
-  const rootNames = new Set(roots.map(entry => entry.name));
+  const rootNames = new Set(roots.map((entry) => entry.name));
   for (const deviationName of inputs.deviationModules) {
-    if (rootNames.has(deviationName)) continue;
-    const entry = inventory.modules.find(candidate => candidate.name === deviationName);
-    if (!entry) return { status: "unavailable", reason: `Deviation module '${deviationName}' is missing from the inventory` };
+    if (rootNames.has(deviationName)) {
+      continue;
+    }
+    const entry = inventory.modules.find(
+      (candidate) => candidate.name === deviationName,
+    );
+    if (!entry) {
+      return {
+        status: "unavailable",
+        reason: `Deviation module '${deviationName}' is missing from the inventory`,
+      };
+    }
     roots.push(entry);
   }
 
   const parsedRoots: YangModule[] = [];
   for (const entry of roots) {
     const url = firstLocation(entry);
-    if (!url) return { status: "unavailable", reason: `Module '${entry.name}' carries no location` };
+    if (!url) {
+      return {
+        status: "unavailable",
+        reason: `Module '${entry.name}' carries no location`,
+      };
+    }
     const result = await fetchRoot(entry, url, fetchImpl, options.signal);
-    if ("status" in result) return result;
+    if ("status" in result) {
+      return result;
+    }
     parsedRoots.push(result);
   }
 
-  const set = await resolveModuleSet(parsedRoots, locationLoader(inventory, fetchImpl, options.signal));
+  const set = await resolveModuleSet(
+    parsedRoots,
+    locationLoader(inventory, fetchImpl, options.signal),
+  );
   if (set.diagnostics.length > 0) {
-    const summary = set.diagnostics.map(diagnostic => `${diagnostic.code}: ${diagnostic.message}`).join("; ");
-    return { status: "unavailable", reason: `Module resolution failed: ${summary}` };
+    const summary = set.diagnostics
+      .map((diagnostic) => `${diagnostic.code}: ${diagnostic.message}`)
+      .join("; ");
+    return {
+      status: "unavailable",
+      reason: `Module resolution failed: ${summary}`,
+    };
   }
 
-  const schema = compileYangModules(set, { enabledFeatures: inputs.enabledFeatures });
-  if (key) options.cache?.set(key, schema);
+  const schema = compileYangModules(set, {
+    enabledFeatures: inputs.enabledFeatures,
+  });
+  if (key) {
+    options.cache?.set(key, schema);
+  }
   return { status: "compiled", schema };
 }
