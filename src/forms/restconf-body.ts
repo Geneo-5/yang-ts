@@ -21,7 +21,14 @@ import type { FormField, FormModel, FormRpcOperation } from "./form-model.js";
 import type { YangPathKey, YangPathSegment } from "../restconf/paths.js";
 
 /** Same membership as the number set in src/restconf/yang-json.ts. */
-const NUMBER_TYPES: ReadonlySet<string> = new Set(["int8", "int16", "int32", "uint8", "uint16", "uint32"]);
+const NUMBER_TYPES: ReadonlySet<string> = new Set([
+  "int8",
+  "int16",
+  "int32",
+  "uint8",
+  "uint16",
+  "uint32",
+]);
 
 /** One values map: full field paths to values (or list paths to entry-record arrays). */
 export type FormValues = Readonly<Record<string, unknown>>;
@@ -29,16 +36,30 @@ export type FormValues = Readonly<Record<string, unknown>>;
 /** Encode one leaf value with the engine's RFC 7951 conventions. */
 function encodeLeaf(field: FormField, value: unknown): unknown {
   const single = (input: unknown): unknown => {
-    if (field.yangType === "empty") return [null];
+    if (field.yangType === "empty") {
+      return [null];
+    }
     if (field.yangType === "bits") {
       // Engine convention (matching documentToYangJson): space-separated names.
-      const names = Array.isArray(input) ? input.map(item => String(item)) : String(input).split(/\s+/);
+      const names = Array.isArray(input)
+        ? input.map((item) => String(item))
+        : String(input).split(/\s+/);
       return names.filter(Boolean).join(" ");
     }
-    if (typeof input !== "string" && typeof input !== "number" && typeof input !== "boolean") return undefined;
+    if (
+      typeof input !== "string" &&
+      typeof input !== "number" &&
+      typeof input !== "boolean"
+    ) {
+      return undefined;
+    }
     if (field.yangType === "boolean") {
-      if (input === "true" || input === true) return true;
-      if (input === "false" || input === false) return false;
+      if (input === "true" || input === true) {
+        return true;
+      }
+      if (input === "false" || input === false) {
+        return false;
+      }
       return String(input);
     }
     if (NUMBER_TYPES.has(field.yangType)) {
@@ -50,7 +71,9 @@ function encodeLeaf(field: FormField, value: unknown): unknown {
     return String(input);
   };
   if (field.multiple) {
-    if (value === undefined) return undefined;
+    if (value === undefined) {
+      return undefined;
+    }
     const list = Array.isArray(value) ? value : [value];
     return list.map(single);
   }
@@ -66,7 +89,10 @@ const stepsOf = (relative: string): Step[] =>
   relative
     .split("/")
     .filter(Boolean)
-    .map(part => ({ name: part.endsWith("[*]") ? part.slice(0, -3) : part, list: part.endsWith("[*]") }));
+    .map((part) => ({
+      name: part.endsWith("[*]") ? part.slice(0, -3) : part,
+      list: part.endsWith("[*]"),
+    }));
 
 /**
  * Build one RFC 7951 object from form fields whose paths start with `prefix`
@@ -74,29 +100,43 @@ const stepsOf = (relative: string): Step[] =>
  * paths to leaf values; list step values live at `/<…>/list[*]` as arrays of
  * entry records keyed by full child field paths.
  */
-function buildBody(fields: readonly FormField[], values: FormValues, prefix: string): Record<string, unknown> {
-  const scoped = fields.filter(field => field.path.startsWith(prefix));
+function buildBody(
+  fields: readonly FormField[],
+  values: FormValues,
+  prefix: string,
+): Record<string, unknown> {
+  const scoped = fields.filter((field) => field.path.startsWith(prefix));
   const output: Record<string, unknown> = {};
   const containers = new Map<string, FormField[]>();
   for (const field of scoped) {
     const relative = field.path.slice(prefix.length);
     const local = stepsOf(relative);
-    if (local.length === 0) continue;
+    if (local.length === 0) {
+      continue;
+    }
     // 1. Lists: the entries array lives at `/<prefix><list>[*]` in `values`.
     if (local[0]!.list) {
       const marker = field.path.indexOf("[*]");
       const listPath = field.path.slice(0, marker + 3);
       const rawEntries = values[listPath];
-      if (rawEntries === undefined) continue; // nothing submitted for this list
+      if (rawEntries === undefined) {
+        continue;
+      } // nothing submitted for this list
       if (!Array.isArray(rawEntries)) {
-        throw new Error(`List value for '${listPath}' must be an array of entry records`);
+        throw new Error(
+          `List value for '${listPath}' must be an array of entry records`,
+        );
       }
       // The list field itself is never modeled (keys are): model children only.
-      if (local.length === 1) continue;
+      if (local.length === 1) {
+        continue;
+      }
       const childPrefix = `${listPath}/`;
-      output[local[0]!.name] = rawEntries.map(entry => {
+      output[local[0]!.name] = rawEntries.map((entry) => {
         if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
-          throw new Error(`List entry for '${listPath}' must be a record of child field values`);
+          throw new Error(
+            `List entry for '${listPath}' must be a record of child field values`,
+          );
         }
         return buildBody(scoped, entry as FormValues, childPrefix);
       });
@@ -105,9 +145,13 @@ function buildBody(fields: readonly FormField[], values: FormValues, prefix: str
     // 2. Direct leaves of this level (absent values are omitted entirely).
     if (local.length === 1) {
       const raw = values[field.path];
-      if (raw === undefined) continue;
+      if (raw === undefined) {
+        continue;
+      }
       const encoded = encodeLeaf(field, raw);
-      if (encoded !== undefined) output[local[0]!.name] = encoded;
+      if (encoded !== undefined) {
+        output[local[0]!.name] = encoded;
+      }
       continue;
     }
     // 3. Nested containers (bare names): group and recurse.
@@ -127,13 +171,20 @@ function buildBody(fields: readonly FormField[], values: FormValues, prefix: str
  * `{ "module:top": { … } }`, the wrapper RESTCONF data requests expect for a
  * top-level resource. Values absent from the map are simply omitted.
  */
-export function formValuesToRestconfBody(model: FormModel, values: FormValues): Record<string, unknown> {
-  const dataFields = model.fields.filter(field => field.scope === "data");
-  if (dataFields.length === 0) return {};
+export function formValuesToRestconfBody(
+  model: FormModel,
+  values: FormValues,
+): Record<string, unknown> {
+  const dataFields = model.fields.filter((field) => field.scope === "data");
+  if (dataFields.length === 0) {
+    return {};
+  }
   const topLevel = new Map<string, FormField[]>();
   for (const field of dataFields) {
     const first = stepsOf(field.path)[0]?.name;
-    if (!first) continue;
+    if (!first) {
+      continue;
+    }
     const grouped = topLevel.get(first) ?? [];
     grouped.push(field);
     topLevel.set(first, grouped);
@@ -145,12 +196,14 @@ export function formValuesToRestconfBody(model: FormModel, values: FormValues): 
     const qualifier = model.topModules?.[name] ?? model.module;
     // A top-level leaf/leaf-list IS the data resource (RFC 8040 §3.5): encode
     // its own value — there are no children to recurse into (absent omitted).
-    const selfLeaf = fields.find(field => field.path === `/${name}`);
+    const selfLeaf = fields.find((field) => field.path === `/${name}`);
     if (selfLeaf) {
       const raw = values[selfLeaf.path];
       if (raw !== undefined) {
         const encoded = encodeLeaf(selfLeaf, raw);
-        if (encoded !== undefined) body[`${qualifier}:${name}`] = encoded;
+        if (encoded !== undefined) {
+          body[`${qualifier}:${name}`] = encoded;
+        }
       }
       continue;
     }
@@ -160,14 +213,20 @@ export function formValuesToRestconfBody(model: FormModel, values: FormValues): 
     if (firstStep?.list === true) {
       const listPath = `/${name}[*]`;
       const rawEntries = values[listPath];
-      if (rawEntries === undefined) continue; // nothing submitted for this list
+      if (rawEntries === undefined) {
+        continue;
+      } // nothing submitted for this list
       if (!Array.isArray(rawEntries)) {
-        throw new Error(`List value for '${listPath}' must be an array of entry records`);
+        throw new Error(
+          `List value for '${listPath}' must be an array of entry records`,
+        );
       }
       const childPrefix = `${listPath}/`;
-      body[`${qualifier}:${name}`] = rawEntries.map(entry => {
+      body[`${qualifier}:${name}`] = rawEntries.map((entry) => {
         if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
-          throw new Error(`List entry for '${listPath}' must be a record of child field values`);
+          throw new Error(
+            `List entry for '${listPath}' must be a record of child field values`,
+          );
         }
         return buildBody(fields, entry as FormValues, childPrefix);
       });
@@ -183,8 +242,11 @@ export function formValuesToRestconfBody(model: FormModel, values: FormValues): 
  * `module:input` wrapper — `createRestconfRpcRequest` / `createRestconfActionRequest` add it).
  * The prefix follows the operation's full schema path, so nested actions work too.
  */
-export function formInputToRestconfBody(operation: FormRpcOperation, values: FormValues): Record<string, unknown> {
-  const prefix = `/${[...operation.parentPath.map(part => part.name), operation.name].join("/")}/input/`;
+export function formInputToRestconfBody(
+  operation: FormRpcOperation,
+  values: FormValues,
+): Record<string, unknown> {
+  const prefix = `/${[...operation.parentPath.map((part) => part.name), operation.name].join("/")}/input/`;
   return buildBody(operation.inputFields, values, prefix);
 }
 
@@ -195,7 +257,7 @@ export interface FormPathOptions {
    * record's entries become one segment's `keys` — pass them in the key
    * statement order, RESTCONF joins key values positionally.
    */
-  listKeys?: readonly (Readonly<Record<string, string>>)[];
+  listKeys?: readonly Readonly<Record<string, string>>[];
   /** Value that selects one `leaf-list` instance (applies to the last step). */
   leafListValue?: string;
 }
@@ -223,13 +285,19 @@ export function formPathToYangPathSegments(
         );
       }
       keyIndex++;
-      const resolved = Object.entries(keys).map(([name, value]): YangPathKey => ({ name, value }));
+      const resolved = Object.entries(keys).map(
+        ([name, value]): YangPathKey => ({ name, value }),
+      );
       if (resolved.length === 0) {
         throw new Error(`List '${step.name}' has no key values`);
       }
       segment.keys = resolved;
     }
-    if (options.leafListValue !== undefined && index === steps.length - 1 && !step.list) {
+    if (
+      options.leafListValue !== undefined &&
+      index === steps.length - 1 &&
+      !step.list
+    ) {
       segment.leafListValue = options.leafListValue;
     }
     return segment;
