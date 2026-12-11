@@ -15,7 +15,10 @@ export type ActiveCases = ReadonlyMap<string, string | undefined>;
 function choicesOf(model: FormModel): Map<string, Map<string, string>> {
   const choices = new Map<string, Map<string, string>>();
   for (const choice of model.choices) {
-    choices.set(choice.path, new Map(choice.cases.map(casus => [casus.name, casus.name])));
+    choices.set(
+      choice.path,
+      new Map(choice.cases.map((casus) => [casus.name, casus.name])),
+    );
   }
   return choices;
 }
@@ -25,18 +28,30 @@ function choicesOf(model: FormModel): Map<string, Map<string, string>> {
  * the fields of each selected case. An unknown choice path or case name is a
  * binding bug and throws (fail loudly instead of silently hiding fields).
  */
-export function activeCaseFields(model: FormModel, selected: ActiveCases = new Map()): FormField[] {
+export function activeCaseFields(
+  model: FormModel,
+  selected: ActiveCases = new Map(),
+): FormField[] {
   const known = choicesOf(model);
   for (const [choicePath, caseName] of selected) {
     const choice = known.get(choicePath);
-    if (!choice) throw new Error(`Unknown choice '${choicePath}' (form model has: ${[...known.keys()].join(", ") || "none"})`);
+    if (!choice) {
+      throw new Error(
+        `Unknown choice '${choicePath}' (form model has: ${[...known.keys()].join(", ") || "none"})`,
+      );
+    }
     if (caseName && !choice.has(caseName)) {
-      throw new Error(`Unknown case '${caseName}' for choice '${choicePath}' (form model has: ${[...choice.keys()].join(", ") || "none"})`);
+      throw new Error(
+        `Unknown case '${caseName}' for choice '${choicePath}' (form model has: ${[...choice.keys()].join(", ") || "none"})`,
+      );
     }
   }
-  return model.fields.filter(field =>
-    field.casePath === undefined || field.caseName === undefined
-    || (selected.get(field.casePath) ?? "") === field.caseName);
+  return model.fields.filter(
+    (field) =>
+      field.casePath === undefined ||
+      field.caseName === undefined ||
+      (selected.get(field.casePath) ?? "") === field.caseName,
+  );
 }
 
 /**
@@ -45,33 +60,55 @@ export function activeCaseFields(model: FormModel, selected: ActiveCases = new M
  * own `requiredFieldPaths` (RFC 7950 §7.9: only the active case's mandatory
  * leaves must be present).
  */
-export function activeRequiredValues(model: FormModel, selected: ActiveCases = new Map()): string[] {
-  const required = model.fields.filter(field => field.required && field.casePath === undefined).map(field => field.path);
+export function activeRequiredValues(
+  model: FormModel,
+  selected: ActiveCases = new Map(),
+): string[] {
+  const required = model.fields
+    .filter((field) => field.required && field.casePath === undefined)
+    .map((field) => field.path);
   for (const choice of model.choices) {
     const caseName = selected.get(choice.path);
-    if (!caseName) continue;
-    const casus = choice.cases.find(candidat => candidat.name === caseName);
-    if (casus) required.push(...casus.requiredFieldPaths);
+    if (!caseName) {
+      continue;
+    }
+    const casus = choice.cases.find((candidat) => candidat.name === caseName);
+    if (casus) {
+      required.push(...casus.requiredFieldPaths);
+    }
   }
   return required;
 }
 
 /** The fields of every entry of one list, in path order (full paths, `[*]` included). */
-export function listEntryFields(model: FormModel, listPath: string): FormField[] {
+export function listEntryFields(
+  model: FormModel,
+  listPath: string,
+): FormField[] {
   const prefix = listPath.endsWith("/") ? listPath : `${listPath}/`;
-  const fields = model.fields.filter(field => field.path.startsWith(prefix));
+  const fields = model.fields.filter((field) => field.path.startsWith(prefix));
   if (!fields.length) {
-    throw new Error(`No form fields under '${listPath}' (unknown or childless list)`);
+    throw new Error(
+      `No form fields under '${listPath}' (unknown or childless list)`,
+    );
   }
   return fields;
 }
 
 /** The entry record at `index` (the values map's own contract); missing entry = `{}`. */
-export function listEntryValues(values: FormValues, listPath: string, index: number): FormValues {
+export function listEntryValues(
+  values: FormValues,
+  listPath: string,
+  index: number,
+): FormValues {
   const entries = values[listPath];
-  if (entries === undefined) return {};
+  if (entries === undefined) {
+    return {};
+  }
   if (!Array.isArray(entries)) {
-    throw new Error(`List value for '${listPath}' must be an array of entry records`);
+    throw new Error(
+      `List value for '${listPath}' must be an array of entry records`,
+    );
   }
   return (entries[index] ?? {}) as FormValues;
 }
@@ -81,13 +118,22 @@ export function listEntryValues(values: FormValues, listPath: string, index: num
  * return a NEW values map — the input is never mutated, so React state can
  * treat the result as the next snapshot.
  */
-export function withListEntry(values: FormValues, listPath: string, index: number, entry: FormValues): FormValues {
+export function withListEntry(
+  values: FormValues,
+  listPath: string,
+  index: number,
+  entry: FormValues,
+): FormValues {
   const entries = values[listPath] ?? [];
   if (!Array.isArray(entries)) {
-    throw new Error(`List value for '${listPath}' must be an array of entry records`);
+    throw new Error(
+      `List value for '${listPath}' must be an array of entry records`,
+    );
   }
   if (index > entries.length) {
-    throw new Error(`Entry index ${index} is out of range for '${listPath}' (${entries.length} entries; append at ${entries.length})`);
+    throw new Error(
+      `Entry index ${index} is out of range for '${listPath}' (${entries.length} entries; append at ${entries.length})`,
+    );
   }
   const next = entries.slice();
   next[index] = entry;
