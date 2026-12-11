@@ -1,7 +1,12 @@
 import { XPathFunction, XPathResult } from "xpath";
 import { YangModule, YangStatement } from "../yang/ast.js";
 import { childOf, childrenOf } from "../yang/parser.js";
-import { CompiledSchemaNode, CompiledYangSchema, documentNamespacePrefixes, isIdentityDerivedFrom } from "../yang/compiler.js";
+import {
+  CompiledSchemaNode,
+  CompiledYangSchema,
+  documentNamespacePrefixes,
+  isIdentityDerivedFrom,
+} from "../yang/compiler.js";
 import { schemaNodeForElement } from "./accessible-tree.js";
 import { compileYangXPath } from "./xpath.js";
 import { compileXsdPattern } from "../types/xsd-pattern.js";
@@ -12,7 +17,10 @@ import { compileXsdPattern } from "../types/xsd-pattern.js";
  * matches the leafref value, so only the referenced node survives. Returns
  * undefined when the node is not a leafref or cannot be resolved.
  */
-export type LeafrefResolver = (schemaNode: CompiledSchemaNode, element: Element) => Element[] | undefined;
+export type LeafrefResolver = (
+  schemaNode: CompiledSchemaNode,
+  element: Element,
+) => Element[] | undefined;
 
 /**
  * RFC 7950 section 9.9: the effective leafref `path` may live on the node's
@@ -26,37 +34,64 @@ export type LeafrefResolver = (schemaNode: CompiledSchemaNode, element: Element)
  * in the typedef's declaring module (RFC 7950 section 9.9.2) — not in the
  * module of the node that happens to use the typedef.
  */
-export function leafrefPathLayerOf(schemaNode: CompiledSchemaNode): { layer: YangStatement; module: string } | undefined {
-  if (schemaNode.resolvedType !== "leafref") return undefined;
+export function leafrefPathLayerOf(
+  schemaNode: CompiledSchemaNode,
+): { layer: YangStatement; module: string } | undefined {
+  if (schemaNode.resolvedType !== "leafref") {
+    return undefined;
+  }
   const layers = [
-    ...(schemaNode.type ? [{ layer: schemaNode.type, module: schemaNode.module }] : []),
+    ...(schemaNode.type
+      ? [{ layer: schemaNode.type, module: schemaNode.module }]
+      : []),
     ...schemaNode.typedefChain.flatMap((typedef, index) => {
       const layer = childOf(typedef, "type");
-      if (!layer) return [];
-      return [{ layer, module: schemaNode.typedefChainModules[index] ?? schemaNode.module }];
+      if (!layer) {
+        return [];
+      }
+      return [
+        {
+          layer,
+          module: schemaNode.typedefChainModules[index] ?? schemaNode.module,
+        },
+      ];
     }),
   ];
-  return layers.find(layer => layer.layer.argument === "leafref" && childOf(layer.layer, "path")?.argument);
+  return layers.find(
+    (layer) =>
+      layer.layer.argument === "leafref" &&
+      childOf(layer.layer, "path")?.argument,
+  );
 }
 
-export function leafrefPathStatementOf(schemaNode: CompiledSchemaNode): YangStatement | undefined {
+export function leafrefPathStatementOf(
+  schemaNode: CompiledSchemaNode,
+): YangStatement | undefined {
   const layer = leafrefPathLayerOf(schemaNode)?.layer;
   return layer ? childOf(layer, "path") : undefined;
 }
 
 /** Build a leafref resolver sharing one compiled-path cache across deref and validation. `options.virtualRoot` (RFC 8528 §4) anchors absolute leafref paths at the jail wrapper when set. */
-export function createLeafrefResolver(schema: CompiledYangSchema, options?: { virtualRoot?: Element }): LeafrefResolver {
+export function createLeafrefResolver(
+  schema: CompiledYangSchema,
+  options?: { virtualRoot?: Element },
+): LeafrefResolver {
   const compiledCache = new Map<string, ReturnType<typeof compileYangXPath>>();
   return (schemaNode, element) => {
     const chosen = leafrefPathLayerOf(schemaNode);
     const pathStatement = chosen ? childOf(chosen.layer, "path") : undefined;
-    if (!chosen || !pathStatement?.argument) return undefined;
+    if (!chosen || !pathStatement?.argument) {
+      return undefined;
+    }
     // Leafref paths use the declaring module's namespace for unprefixed steps
     // and its prefix bindings for prefixed ones (RFC 7950 §6.4.1); without it
     // `ov:clock/ov:time` cannot resolve and `l:` paths from typedefs break.
-    const owner = schema.modules.find(module => module.argument === chosen.module)
-      ?? schema.modules.find(module => module.argument === schemaNode.module);
-    if (!owner) return undefined;
+    const owner =
+      schema.modules.find((module) => module.argument === chosen.module) ??
+      schema.modules.find((module) => module.argument === schemaNode.module);
+    if (!owner) {
+      return undefined;
+    }
     const key = chosen.module + ":" + pathStatement.argument;
     let compiled = compiledCache.get(key);
     if (compiled === undefined) {
@@ -75,8 +110,16 @@ export function createLeafrefResolver(schema: CompiledYangSchema, options?: { vi
     }
     const value = element.textContent ?? "";
     try {
-      return compiled.select({ node: element, ...(options?.virtualRoot ? { virtualRoot: options.virtualRoot } : {}) })
-        .filter((child): child is Element => child.nodeType === 1 && (child as unknown as Element).textContent === value);
+      return compiled
+        .select({
+          node: element,
+          ...(options?.virtualRoot ? { virtualRoot: options.virtualRoot } : {}),
+        })
+        .filter(
+          (child): child is Element =>
+            child.nodeType === 1 &&
+            (child as unknown as Element).textContent === value,
+        );
     } catch {
       return undefined;
     }
@@ -110,32 +153,55 @@ export interface YangXPathFunctionOptions {
 type Argument = XPathResult;
 
 /** Custom-function signature matching the evaluator's runtime behavior. */
-type XFpFunction = (context: { contextNode: Node }, ...args: Argument[]) => string | number | boolean | Node | Node[] | Argument;
+type XFpFunction = (
+  context: { contextNode: Node },
+  ...args: Argument[]
+) => string | number | boolean | Node | Node[] | Argument;
 
 const requireString = (value: Argument | undefined, name: string): string => {
-  if (!value) throw new Error(`Function ${name} is missing an argument`);
+  if (!value) {
+    throw new Error(`Function ${name} is missing an argument`);
+  }
   return value.stringValue();
 };
 
 /** Extract element members from a node-set argument, whatever wrapper the evaluator supplies. */
 function nodeSetMembers(item: Argument | undefined): Node[] {
-  if (!item) throw new Error("Function is missing an argument");
-  const set = item as unknown as { toArray?: () => Node[]; first?: () => Node | null };
-  if (typeof set.toArray === "function") return set.toArray();
-  if (typeof set.first === "function") return [set.first()!].filter(Boolean);
+  if (!item) {
+    throw new Error("Function is missing an argument");
+  }
+  const set = item as unknown as {
+    toArray?: () => Node[];
+    first?: () => Node | null;
+  };
+  if (typeof set.toArray === "function") {
+    return set.toArray();
+  }
+  if (typeof set.first === "function") {
+    return [set.first()!].filter(Boolean);
+  }
   return [];
 }
 
 /** Integer value of an enum member as declared on the node's own enumeration type (RFC 7950 §9.6.4). */
-function enumPositionOf(schemaNode: CompiledSchemaNode, name: string): number | undefined {
-  const layers = [schemaNode.type, ...schemaNode.typedefChain.map(typedef => childOf(typedef, "type"))]
-    .filter((layer): layer is YangStatement => Boolean(layer));
+function enumPositionOf(
+  schemaNode: CompiledSchemaNode,
+  name: string,
+): number | undefined {
+  const layers = [
+    schemaNode.type,
+    ...schemaNode.typedefChain.map((typedef) => childOf(typedef, "type")),
+  ].filter((layer): layer is YangStatement => Boolean(layer));
   for (let index = layers.length - 1; index >= 0; index--) {
     const layer = layers[index]!;
-    if (layer.argument !== "enumeration") continue;
+    if (layer.argument !== "enumeration") {
+      continue;
+    }
     const members = childrenOf(layer, "enum");
-    const found = members.findIndex(member => member.argument === name);
-    if (found < 0) continue;
+    const found = members.findIndex((member) => member.argument === name);
+    if (found < 0) {
+      continue;
+    }
     const value = childOf(members[found]!, "value")?.argument;
     return value !== undefined && /^-?\d+$/.test(value) ? Number(value) : found;
   }
@@ -148,13 +214,18 @@ function enumPositionOf(schemaNode: CompiledSchemaNode, name: string): number | 
  * lookupNamespaceURI, whose xmldom implementation loses bindings on cloned
  * subtrees — and constraint evaluation evaluates must/when over clones.
  */
-export function xmlNamespaceForPrefix(node: Node, prefix: string): string | undefined {
+export function xmlNamespaceForPrefix(
+  node: Node,
+  prefix: string,
+): string | undefined {
   let current: Node | null = node.nodeType === 1 ? node : node.parentNode;
   while (current && current.nodeType === 1) {
     const attributes = (current as Element).attributes;
     for (let index = 0; attributes && index < attributes.length; index++) {
       const attribute = attributes[index]!;
-      if (attribute.name === (prefix ? `xmlns:${prefix}` : "xmlns")) return attribute.value;
+      if (attribute.name === (prefix ? `xmlns:${prefix}` : "xmlns")) {
+        return attribute.value;
+      }
     }
     current = current.parentNode;
   }
@@ -163,14 +234,24 @@ export function xmlNamespaceForPrefix(node: Node, prefix: string): string | unde
 
 /** XML namespace bindings visible at an instance node, nearest declaration wins. */
 function xmlNamespaceBindings(node: Node): Record<string, string> {
-  const bindings: Record<string, string> = Object.create(null) as Record<string, string>;
+  const bindings: Record<string, string> = Object.create(null) as Record<
+    string,
+    string
+  >;
   let current: Node | null = node.nodeType === 1 ? node : node.parentNode;
   while (current && current.nodeType === 1) {
     const attributes = (current as Element).attributes;
     for (let index = 0; attributes && index < attributes.length; index++) {
       const attribute = attributes[index]!;
-      const prefix = attribute.name === "xmlns" ? "" : attribute.name.startsWith("xmlns:") ? attribute.name.slice(6) : undefined;
-      if (prefix !== undefined && !Object.hasOwn(bindings, prefix)) bindings[prefix] = attribute.value;
+      const prefix =
+        attribute.name === "xmlns"
+          ? ""
+          : attribute.name.startsWith("xmlns:")
+            ? attribute.name.slice(6)
+            : undefined;
+      if (prefix !== undefined && !Object.hasOwn(bindings, prefix)) {
+        bindings[prefix] = attribute.value;
+      }
     }
     current = current.parentNode;
   }
@@ -178,9 +259,15 @@ function xmlNamespaceBindings(node: Node): Record<string, string> {
 }
 
 /** Follow an instance-identifier from the datastore document using its local XML prefix bindings. */
-function resolveInstanceIdentifier(element: Element, cache: Map<string, ReturnType<typeof compileYangXPath>>, documentOverride?: Document): Node[] {
+function resolveInstanceIdentifier(
+  element: Element,
+  cache: Map<string, ReturnType<typeof compileYangXPath>>,
+  documentOverride?: Document,
+): Node[] {
   const expression = element.textContent ?? "";
-  if (!expression.trim() || expression.length > 16_384) return [];
+  if (!expression.trim() || expression.length > 16_384) {
+    return [];
+  }
   const namespaces = xmlNamespaceBindings(element);
   const key = `${expression}\0${JSON.stringify(namespaces)}`;
   let compiled = cache.get(key);
@@ -192,13 +279,19 @@ function resolveInstanceIdentifier(element: Element, cache: Map<string, ReturnTy
     } catch {
       return [];
     }
-    if (cache.size >= 512) cache.clear();
+    if (cache.size >= 512) {
+      cache.clear();
+    }
     cache.set(key, compiled);
   }
   const document = documentOverride ?? element.ownerDocument;
-  if (!document) return [];
+  if (!document) {
+    return [];
+  }
   try {
-    const selected = compiled.select({ node: document }).filter(node => node.nodeType === 1);
+    const selected = compiled
+      .select({ node: document })
+      .filter((node) => node.nodeType === 1);
     // A valid instance-identifier denotes one instance node. Ambiguous or
     // malformed values fail closed instead of choosing an arbitrary result.
     return selected.length === 1 ? selected : [];
@@ -208,34 +301,61 @@ function resolveInstanceIdentifier(element: Element, cache: Map<string, ReturnTy
 }
 
 /** Build the RFC 7950 section 10 function library for evaluation against compiled schemas. */
-export function createYangFunctionLibrary(options: YangXPathFunctionOptions): Record<string, XPathFunction> {
+export function createYangFunctionLibrary(
+  options: YangXPathFunctionOptions,
+): Record<string, XPathFunction> {
   const { schema, module } = options;
-  const nativeModule = (name: string) => schema.modules.find(candidate => candidate.argument === name);
+  const nativeModule = (name: string) =>
+    schema.modules.find((candidate) => candidate.argument === name);
   const qualifiedBase = (base: string): string | undefined => {
     const separator = base.indexOf(":");
-    const [prefixOrModule, localName] = separator < 0 ? [module, base] : [base.slice(0, separator), base.slice(separator + 1)];
-    const resolvedName = separator < 0 ? prefixOrModule! : options.prefixModules?.[prefixOrModule!] ?? prefixOrModule!;
-    return nativeModule(resolvedName) ? `${resolvedName}:${localName}` : undefined;
+    const [prefixOrModule, localName] =
+      separator < 0
+        ? [module, base]
+        : [base.slice(0, separator), base.slice(separator + 1)];
+    const resolvedName =
+      separator < 0
+        ? prefixOrModule!
+        : (options.prefixModules?.[prefixOrModule!] ?? prefixOrModule!);
+    return nativeModule(resolvedName)
+      ? `${resolvedName}:${localName}`
+      : undefined;
   };
-  const qualifiedValue = (value: string, contextNode?: Node): string | undefined => {
+  const qualifiedValue = (
+    value: string,
+    contextNode?: Node,
+  ): string | undefined => {
     const separator = value.indexOf(":");
-    if (separator < 0) return nativeModule(module) ? `${module}:${value}` : undefined;
+    if (separator < 0) {
+      return nativeModule(module) ? `${module}:${value}` : undefined;
+    }
     const prefix = value.slice(0, separator);
     const localName = value.slice(separator + 1);
     // RFC 7950 §9.10.4: XML-encoded identityrefs carry XML prefixes bound in
     // the instance document; resolve them through the value node first, then
     // through the expression's prefix map and bare module names.
-    const xmlNamespace = contextNode && xmlNamespaceForPrefix(contextNode, prefix);
+    const xmlNamespace =
+      contextNode && xmlNamespaceForPrefix(contextNode, prefix);
     if (xmlNamespace) {
-      const ownerModule = schema.modules.find(candidate => childOf(candidate, "namespace")?.argument === xmlNamespace);
-      if (ownerModule) return `${ownerModule.argument}:${localName}`;
+      const ownerModule = schema.modules.find(
+        (candidate) =>
+          childOf(candidate, "namespace")?.argument === xmlNamespace,
+      );
+      if (ownerModule) {
+        return `${ownerModule.argument}:${localName}`;
+      }
     }
-    if (options.prefixModules?.[prefix]) return `${options.prefixModules[prefix]}:${localName}`;
+    if (options.prefixModules?.[prefix]) {
+      return `${options.prefixModules[prefix]}:${localName}`;
+    }
     return nativeModule(prefix) ? value : undefined;
   };
   const positions = collectOptionPositions(schema.modules);
   const resolveLeafref = createLeafrefResolver(schema, options);
-  const instanceIdentifierCache = new Map<string, ReturnType<typeof compileYangXPath>>();
+  const instanceIdentifierCache = new Map<
+    string,
+    ReturnType<typeof compileYangXPath>
+  >();
   const instanceIdentifierDocument = options.instanceIdentifierStore;
   // Note: `current` cannot live here. RFC 7950 section 10.1 requires the
   // original context node even inside predicates, and the redoable evaluator
@@ -246,39 +366,68 @@ export function createYangFunctionLibrary(options: YangXPathFunctionOptions): Re
     "derived-from": (context, item, ...bases) => {
       const members = nodeSetMembers(item);
       const baseIds = bases
-        .map(base => qualifiedBase(requireString(base, "derived-from")))
+        .map((base) => qualifiedBase(requireString(base, "derived-from")))
         .filter((base): base is string => Boolean(base));
-      return members.some(member => {
-        if (member.nodeType !== 1) return false;
+      return members.some((member) => {
+        if (member.nodeType !== 1) {
+          return false;
+        }
         const element = member as Element;
         const schemaNode = schemaNodeForElement(schema, element);
-        if (schemaNode && schemaNode.resolvedType !== "identityref") return false;
+        if (schemaNode && schemaNode.resolvedType !== "identityref") {
+          return false;
+        }
         const value = qualifiedValue(element.textContent ?? "", element);
-        return Boolean(value && baseIds.some(base => isIdentityDerivedFrom(schema, value, base)));
+        return Boolean(
+          value &&
+          baseIds.some((base) => isIdentityDerivedFrom(schema, value, base)),
+        );
       });
     },
     // RFC 7950 §10.3.1: follow a leafref or instance-identifier reference.
     deref: (context, item) => {
       const nodes = nodeSetMembers(item);
       const target = nodes[0]!;
-      if (!target || target.nodeType !== 1) return [];
+      if (!target || target.nodeType !== 1) {
+        return [];
+      }
       const schemaNode = schemaNodeForElement(schema, target as Element);
-      if (schemaNode?.resolvedType === "leafref") return resolveLeafref(schemaNode, target as Element) ?? [];
-      if (schemaNode?.resolvedType === "instance-identifier") return resolveInstanceIdentifier(target as Element, instanceIdentifierCache, instanceIdentifierDocument);
+      if (schemaNode?.resolvedType === "leafref") {
+        return resolveLeafref(schemaNode, target as Element) ?? [];
+      }
+      if (schemaNode?.resolvedType === "instance-identifier") {
+        return resolveInstanceIdentifier(
+          target as Element,
+          instanceIdentifierCache,
+          instanceIdentifierDocument,
+        );
+      }
       // RFC 7950 §10.3.1: non-reference nodes return an empty node-set.
       return [];
     },
     "derived-from-or-self": (context, item, ...bases) => {
       const baseIds = bases
-        .map(base => qualifiedBase(requireString(base, "derived-from-or-self")))
+        .map((base) =>
+          qualifiedBase(requireString(base, "derived-from-or-self")),
+        )
         .filter((base): base is string => Boolean(base));
-      return nodeSetMembers(item).some(member => {
-        if (member.nodeType !== 1) return false;
+      return nodeSetMembers(item).some((member) => {
+        if (member.nodeType !== 1) {
+          return false;
+        }
         const element = member as Element;
         const schemaNode = schemaNodeForElement(schema, element);
-        if (schemaNode && schemaNode.resolvedType !== "identityref") return false;
+        if (schemaNode && schemaNode.resolvedType !== "identityref") {
+          return false;
+        }
         const value = qualifiedValue(element.textContent ?? "", element);
-        return Boolean(value && baseIds.some(base => value === base || isIdentityDerivedFrom(schema, value, base)));
+        return Boolean(
+          value &&
+          baseIds.some(
+            (base) =>
+              value === base || isIdentityDerivedFrom(schema, value, base),
+          ),
+        );
       });
     },
     // RFC 7950 section 10.6. Patterns are implicitly anchored XML Schema regexes.
@@ -286,7 +435,11 @@ export function createYangFunctionLibrary(options: YangXPathFunctionOptions): Re
       const value = requireString(item, "re-match");
       const source = requireString(pattern, "re-match");
       const compiled = compileXsdPattern(source);
-      if (!compiled) throw new Error(`re-match pattern '${source}' is not a supported XML Schema regular expression`);
+      if (!compiled) {
+        throw new Error(
+          `re-match pattern '${source}' is not a supported XML Schema regular expression`,
+        );
+      }
       return compiled.test(value);
     },
     // RFC 7950 section 10.5.1: the first node's own enumeration type decides
@@ -294,26 +447,37 @@ export function createYangFunctionLibrary(options: YangXPathFunctionOptions): Re
     // of consulting a schema-wide name table (ambiguous names stay local).
     "enum-value": (context, item) => {
       const target = nodeSetMembers(item)[0];
-      if (!target || target.nodeType !== 1) return NaN;
+      if (!target || target.nodeType !== 1) {
+        return NaN;
+      }
       const schemaNode = schemaNodeForElement(schema, target as Element);
-      if (!schemaNode) return NaN;
-      return enumPositionOf(schemaNode, (target as Element).textContent ?? "") ?? NaN;
+      if (!schemaNode) {
+        return NaN;
+      }
+      return (
+        enumPositionOf(schemaNode, (target as Element).textContent ?? "") ?? NaN
+      );
     },
     // RFC 7950 section 10.9.
     "bit-is-set": (context, bits, bit) => {
       const value = requireString(bits, "bit-is-set");
       const name = requireString(bit, "bit-is-set");
-      if (!positions.bits.has(name)) throw new Error(`bit-is-set: bit '${name}' is not uniquely defined in the compiled schema`);
+      if (!positions.bits.has(name)) {
+        throw new Error(
+          `bit-is-set: bit '${name}' is not uniquely defined in the compiled schema`,
+        );
+      }
       return value.split(/\s+/).includes(name);
     },
   };
   // The evaluator's map resolver keys functions by local name only, so both
   // `current()` and `yang:current(...)` reach the same implementation.
   const registered: Record<string, XPathFunction> = {};
-  for (const [name, implementation] of Object.entries(library)) registered[name] = implementation;
+  for (const [name, implementation] of Object.entries(library)) {
+    registered[name] = implementation;
+  }
   return registered;
 }
-
 
 interface OptionPositions {
   enums: ReadonlyMap<string, number | "ambiguous">;
@@ -321,7 +485,9 @@ interface OptionPositions {
 }
 
 /** Map option names to declared positions; conflicting declarations across typedefs stay ambiguous. */
-function collectOptionPositions(modules: readonly YangModule[]): OptionPositions {
+function collectOptionPositions(
+  modules: readonly YangModule[],
+): OptionPositions {
   const enums = new Map<string, number | "ambiguous">();
   const bits = new Map<string, number | "ambiguous">();
   let currentMap: Map<string, number | "ambiguous"> | undefined;
@@ -329,16 +495,32 @@ function collectOptionPositions(modules: readonly YangModule[]): OptionPositions
   const visit = (statement: YangStatement): void => {
     if (statement.keyword === "enum" || statement.keyword === "bit") {
       const map = currentMap!;
-      const positionStatement = childOf(statement, statement.keyword === "enum" ? "value" : "position");
-      const position = positionStatement?.argument !== undefined && /^-?\d+$/.test(positionStatement.argument)
-        ? Number(positionStatement.argument) : defaultPosition;
+      const positionStatement = childOf(
+        statement,
+        statement.keyword === "enum" ? "value" : "position",
+      );
+      const position =
+        positionStatement?.argument !== undefined &&
+        /^-?\d+$/.test(positionStatement.argument)
+          ? Number(positionStatement.argument)
+          : defaultPosition;
       const existing = map.get(statement.argument ?? "");
-      map.set(statement.argument ?? "", existing === undefined || existing === position ? position : "ambiguous");
+      map.set(
+        statement.argument ?? "",
+        existing === undefined || existing === position
+          ? position
+          : "ambiguous",
+      );
       defaultPosition = position + 1;
       return;
     }
     if (statement.keyword === "type") {
-      const kind = statement.argument === "enumeration" ? "enum" : statement.argument === "bits" ? "bit" : undefined;
+      const kind =
+        statement.argument === "enumeration"
+          ? "enum"
+          : statement.argument === "bits"
+            ? "bit"
+            : undefined;
       if (kind) {
         const optionName = kind === "enum" ? "enum" : "bit";
         currentMap = kind === "enum" ? enums : bits;
@@ -350,6 +532,6 @@ function collectOptionPositions(modules: readonly YangModule[]): OptionPositions
     }
     statement.children.forEach(visit);
   };
-  modules.forEach(module => visit(module));
+  modules.forEach((module) => visit(module));
   return { enums, bits };
 }
