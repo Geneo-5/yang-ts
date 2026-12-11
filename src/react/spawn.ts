@@ -11,7 +11,10 @@ import type { YangRunnerOptions } from "./runner.js";
 export function spawnYangWorker(options?: { name?: string }): Worker {
   // `type` must stay static (Vite/webpack parse this shape literally); any
   // dynamic spawn options come after it.
-  return new Worker(new URL("./worker-glue.js", import.meta.url), { type: "module", name: options?.name ?? "" });
+  return new Worker(new URL("./worker-glue.js", import.meta.url), {
+    type: "module",
+    name: options?.name ?? "",
+  });
 }
 
 export type { YangRunnerOptions };
