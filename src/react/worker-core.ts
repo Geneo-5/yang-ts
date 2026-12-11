@@ -6,13 +6,17 @@
  */
 import { parseYang } from "../yang/parser.js";
 import { resolveModuleSet } from "../yang/module-set.js";
-import { compileYangModules, type CompiledYangSchema } from "../yang/compiler.js";
+import {
+  compileYangModules,
+  type CompiledYangSchema,
+} from "../yang/compiler.js";
 import { validateDataTree } from "../validation/validate-instance.js";
 import { evaluateCandidates } from "../validation/candidates.js";
 import { createFormModel } from "../forms/form-model.js";
 import { yangJsonToDocument } from "../restconf/yang-json.js";
 import type {
-  YangCompileRequest, YangCompileResult,
+  YangCompileRequest,
+  YangCompileResult,
   YangWorkerRequest,
 } from "./worker-protocol.js";
 
@@ -24,18 +28,31 @@ export interface YangTaskEnvironment {
 }
 
 /** Compiled schema (incl. diagnostics) for a set of inline sources. */
-export async function compileSources(request: YangCompileRequest): Promise<YangCompileResult> {
-  const modules = request.sources.map(source => parseYang(source));
-  const moduleSet = await resolveModuleSet(modules, { async loadModule() { return undefined; } });
+export async function compileSources(
+  request: YangCompileRequest,
+): Promise<YangCompileResult> {
+  const modules = request.sources.map((source) => parseYang(source));
+  const moduleSet = await resolveModuleSet(modules, {
+    async loadModule() {
+      return undefined;
+    },
+  });
   const schema = compileYangModules(moduleSet, {
-    ...(request.enabledFeatures ? { enabledFeatures: new Set(request.enabledFeatures) } : {}),
-    ...(request.maxSchemaNodes !== undefined ? { budget: { maxSchemaNodes: request.maxSchemaNodes } } : {}),
+    ...(request.enabledFeatures
+      ? { enabledFeatures: new Set(request.enabledFeatures) }
+      : {}),
+    ...(request.maxSchemaNodes !== undefined
+      ? { budget: { maxSchemaNodes: request.maxSchemaNodes } }
+      : {}),
   });
   return { schema, diagnostics: schema.diagnostics };
 }
 
 /** Dispatch one request to the engine; throws on unknown kinds (protocol bugs are loud). */
-export async function handleYangTask(request: YangWorkerRequest, env: YangTaskEnvironment): Promise<unknown> {
+export async function handleYangTask(
+  request: YangWorkerRequest,
+  env: YangTaskEnvironment,
+): Promise<unknown> {
   if (request.kind === "cancel") {
     // Cancellation is signalled by the runner rejecting the corresponding
     // task; long tasks stop cooperatively through `env.signal` (validate).
@@ -48,30 +65,54 @@ export async function handleYangTask(request: YangWorkerRequest, env: YangTaskEn
   if (request.kind === "validate-json") {
     const schema = request.schema as CompiledYangSchema;
     // The adapter replaces the document's root; an almost-empty placeholder supplies the DOM.
-    const document = yangJsonToDocument(schema, request.json, { document: env.parseXml("<root/>") });
+    const document = yangJsonToDocument(schema, request.json, {
+      document: env.parseXml("<root/>"),
+    });
     return validateDataTree(schema, document, {
-      ...(request.includeState !== undefined ? { includeState: request.includeState } : {}),
-      ...(request.deadlineMs !== undefined ? { deadlineMs: request.deadlineMs } : {}),
+      ...(request.includeState !== undefined
+        ? { includeState: request.includeState }
+        : {}),
+      ...(request.deadlineMs !== undefined
+        ? { deadlineMs: request.deadlineMs }
+        : {}),
       ...(env.signal ? { signal: env.signal } : {}),
     });
   }
   const schema = request.schema as CompiledYangSchema;
-  const instance = request.instance === undefined ? undefined : env.parseXml(request.instance);
+  const instance =
+    request.instance === undefined ? undefined : env.parseXml(request.instance);
   switch (request.kind) {
     case "validate":
-      if (!instance) throw new Error("A validate request requires an `instance` XML string");
+      if (!instance) {
+        throw new Error("A validate request requires an `instance` XML string");
+      }
       return validateDataTree(schema, instance, {
-        ...(request.includeState !== undefined ? { includeState: request.includeState } : {}),
-        ...(request.deadlineMs !== undefined ? { deadlineMs: request.deadlineMs } : {}),
+        ...(request.includeState !== undefined
+          ? { includeState: request.includeState }
+          : {}),
+        ...(request.deadlineMs !== undefined
+          ? { deadlineMs: request.deadlineMs }
+          : {}),
         ...(env.signal ? { signal: env.signal } : {}),
       });
     case "candidates":
-      if (!instance) throw new Error("A candidates request requires an `instance` XML string");
-      return evaluateCandidates(schema, instance, request.path ?? "", env.signal ? { signal: env.signal } : {});
+      if (!instance) {
+        throw new Error(
+          "A candidates request requires an `instance` XML string",
+        );
+      }
+      return evaluateCandidates(
+        schema,
+        instance,
+        request.path ?? "",
+        env.signal ? { signal: env.signal } : {},
+      );
     case "form-model":
       return createFormModel(schema, {});
   }
-  throw new Error(`Unknown YANG worker request '${(request as { kind?: string }).kind}'`);
+  throw new Error(
+    `Unknown YANG worker request '${(request as { kind?: string }).kind}'`,
+  );
 }
 
 /** Error the runner recognizes as a cancelled task (maps to a `cancelled` reply). */
