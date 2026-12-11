@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { buildAccessibleTree, compileYangModules, createConstraintEvaluator, parseYang, resolveModuleSet } from "../src/index.js";
+import {
+  buildAccessibleTree,
+  compileYangModules,
+  createConstraintEvaluator,
+  parseYang,
+  resolveModuleSet,
+} from "../src/index.js";
 import { compileModuleExpression } from "../src/xpath/evaluate-constraints.js";
 import type { CompiledYangSchema } from "../src/yang/compiler.js";
 import { parseXml } from "./dom.js";
@@ -11,17 +17,27 @@ import { parseXml } from "./dom.js";
 
 async function compile(source: string): Promise<CompiledYangSchema> {
   const module = parseYang(source);
-  const moduleSet = await resolveModuleSet([module], { async loadModule() { return undefined; } });
+  const moduleSet = await resolveModuleSet([module], {
+    async loadModule() {
+      return undefined;
+    },
+  });
   return compileYangModules(moduleSet);
 }
 
 function treeOf(schema: CompiledYangSchema, namespace: string, inner: string) {
-  return buildAccessibleTree(schema, parseXml(`<root xmlns="${namespace}">${inner}</root>`), { context: "datastore-state" });
+  return buildAccessibleTree(
+    schema,
+    parseXml(`<root xmlns="${namespace}">${inner}</root>`),
+    { context: "datastore-state" },
+  );
 }
 
 function elementNamed(tree: ReturnType<typeof treeOf>, name: string): Element {
   const found = Array.from(tree.document.getElementsByTagName(name))[0];
-  if (!found) throw new Error(`missing element ${name}`);
+  if (!found) {
+    throw new Error(`missing element ${name}`);
+  }
   return found;
 }
 
@@ -33,7 +49,9 @@ describe("constraint evaluator coverage: library construction arms", () => {
       container root { leaf v { type string; must "count(node) >= 0"; } }
     }`);
     const tree = treeOf(schema, "urn:noprefix", "<v>x</v>");
-    const items = createConstraintEvaluator(schema).evaluateNode(elementNamed(tree, "v"));
+    const items = createConstraintEvaluator(schema).evaluateNode(
+      elementNamed(tree, "v"),
+    );
     expect(items).toHaveLength(1);
     expect(items[0]?.status).toBe("met");
   });
@@ -46,7 +64,9 @@ describe("constraint evaluator coverage: library construction arms", () => {
       container root { leaf v { type string; must "count(node) >= 0"; } }
     }`);
     const tree = treeOf(schema, "urn:importer", "<v>x</v>");
-    const items = createConstraintEvaluator(schema).evaluateNode(elementNamed(tree, "v"));
+    const items = createConstraintEvaluator(schema).evaluateNode(
+      elementNamed(tree, "v"),
+    );
     expect(items).toHaveLength(1);
     expect(items[0]?.status).toBe("met");
   });
@@ -59,7 +79,9 @@ describe("constraint evaluator coverage: library construction arms", () => {
       container root { leaf v { type string; must "count(node) >= 0"; } }
     }`);
     const tree = treeOf(schema, "urn:brokenimport", "<v>x</v>");
-    const items = createConstraintEvaluator(schema).evaluateNode(elementNamed(tree, "v"));
+    const items = createConstraintEvaluator(schema).evaluateNode(
+      elementNamed(tree, "v"),
+    );
     expect(items).toHaveLength(1);
     expect(items[0]?.status).toBeDefined();
   });
@@ -78,7 +100,7 @@ describe("constraint evaluator coverage: library construction arms", () => {
     });
     const items = evaluator.evaluateNode(elementNamed(tree, "v"));
     expect(items).toHaveLength(2);
-    expect(items.every(item => item.pending === undefined)).toBe(true);
+    expect(items.every((item) => item.pending === undefined)).toBe(true);
   });
 });
 
@@ -96,10 +118,12 @@ describe("constraint evaluator coverage: compilation failure arms", () => {
       }
     }`);
     const tree = treeOf(schema, "urn:unknown", "<jail><v>x</v></jail>");
-    const items = createConstraintEvaluator(schema).evaluateNode(elementNamed(tree, "jail"));
+    const items = createConstraintEvaluator(schema).evaluateNode(
+      elementNamed(tree, "jail"),
+    );
     expect(items).toHaveLength(2);
-    expect(items.every(item => item.status === "indeterminate")).toBe(true);
-    expect(items.every(item => item.pending === undefined)).toBe(true);
+    expect(items.every((item) => item.status === "indeterminate")).toBe(true);
+    expect(items.every((item) => item.pending === undefined)).toBe(true);
   });
 
   it("reports an absolute unknown-prefix must as indeterminate without a pending verdict", async () => {
@@ -114,7 +138,9 @@ describe("constraint evaluator coverage: compilation failure arms", () => {
       }
     }`);
     const tree = treeOf(schema, "urn:abs", "<jail><v>x</v></jail>");
-    const items = createConstraintEvaluator(schema).evaluateNode(elementNamed(tree, "jail"));
+    const items = createConstraintEvaluator(schema).evaluateNode(
+      elementNamed(tree, "jail"),
+    );
     expect(items).toHaveLength(1);
     expect(items[0]?.status).toBe("indeterminate");
     expect(items[0]?.pending).toBeUndefined();
@@ -129,7 +155,9 @@ describe("constraint evaluator coverage: compilation failure with mount points",
       container root { leaf v { type string; must "not a valid expression"; } }
     }`);
     const tree = treeOf(schema, "urn:invalid", "<v>x</v>");
-    const items = createConstraintEvaluator(schema).evaluateNode(elementNamed(tree, "v"));
+    const items = createConstraintEvaluator(schema).evaluateNode(
+      elementNamed(tree, "v"),
+    );
     expect(items).toHaveLength(1);
     expect(items[0]?.status).toBe("indeterminate");
   });
@@ -141,7 +169,9 @@ describe("constraint evaluator coverage: compilation failure with mount points",
       container root { leaf v { type string; when "not a valid expression"; } }
     }`);
     const tree = treeOf(schema, "urn:invalidwhen", "<v>x</v>");
-    const items = createConstraintEvaluator(schema).evaluateNode(elementNamed(tree, "v"));
+    const items = createConstraintEvaluator(schema).evaluateNode(
+      elementNamed(tree, "v"),
+    );
     expect(items).toHaveLength(1);
     expect(items[0]?.kind).toBe("when");
     expect(items[0]?.status).toBe("indeterminate");
@@ -160,8 +190,14 @@ describe("constraint evaluator coverage: compilation failure with mount points",
         leaf name { type string; }
       }
     }`);
-    const tree = treeOf(schema, "urn:mounted", "<jail><v>x</v></jail><name>y</name>");
-    const items = createConstraintEvaluator(schema).evaluateNode(elementNamed(tree, "jail"));
+    const tree = treeOf(
+      schema,
+      "urn:mounted",
+      "<jail><v>x</v></jail><name>y</name>",
+    );
+    const items = createConstraintEvaluator(schema).evaluateNode(
+      elementNamed(tree, "jail"),
+    );
     expect(items).toHaveLength(1);
     expect(items[0]?.pending).toBeUndefined();
   });
@@ -181,8 +217,14 @@ describe("constraint evaluator coverage: mount-point boundary arms", () => {
         leaf name { type string; }
       }
     }`);
-    const tree = treeOf(schema, "urn:boundary", "<jail><v>x</v></jail><name>y</name>");
-    const items = createConstraintEvaluator(schema).evaluateNode(elementNamed(tree, "jail"));
+    const tree = treeOf(
+      schema,
+      "urn:boundary",
+      "<jail><v>x</v></jail><name>y</name>",
+    );
+    const items = createConstraintEvaluator(schema).evaluateNode(
+      elementNamed(tree, "jail"),
+    );
     expect(items).toHaveLength(1);
     expect(items[0]?.status).toBe("indeterminate");
     expect(items[0]?.pending?.code).toBe("pending.schema-mount-boundary");
@@ -201,7 +243,9 @@ describe("constraint evaluator coverage: mount-point boundary arms", () => {
       }
     }`);
     const tree = treeOf(schema, "urn:nested", "<jail><v>x</v></jail>");
-    const items = createConstraintEvaluator(schema).evaluateNode(elementNamed(tree, "jail"));
+    const items = createConstraintEvaluator(schema).evaluateNode(
+      elementNamed(tree, "jail"),
+    );
     expect(items).toHaveLength(1);
     expect(items[0]?.status).toBe("indeterminate");
     expect(items[0]?.pending?.code).toBe("pending.schema-mount-boundary");
@@ -220,7 +264,9 @@ describe("constraint evaluator coverage: mount-point boundary arms", () => {
       }
     }`);
     const tree = treeOf(schema, "urn:catchall", "<jail><v>x</v></jail>");
-    const items = createConstraintEvaluator(schema).evaluateNode(elementNamed(tree, "jail"));
+    const items = createConstraintEvaluator(schema).evaluateNode(
+      elementNamed(tree, "jail"),
+    );
     expect(items).toHaveLength(1);
     expect(items[0]?.pending?.code).toBe("pending.schema-mount-boundary");
   });
@@ -238,7 +284,9 @@ describe("constraint evaluator coverage: mount-point boundary arms", () => {
       }
     }`);
     const tree = treeOf(schema, "urn:plain", "<jail><v>x</v></jail>");
-    const items = createConstraintEvaluator(schema).evaluateNode(elementNamed(tree, "jail"));
+    const items = createConstraintEvaluator(schema).evaluateNode(
+      elementNamed(tree, "jail"),
+    );
     expect(items).toHaveLength(1);
     expect(items[0]?.pending).toBeUndefined();
   });
@@ -254,7 +302,9 @@ describe("constraint evaluator coverage: mount-point boundary arms", () => {
       }
     }`);
     const tree = treeOf(schema, "urn:outward", "<jail><v>x</v></jail>");
-    const items = createConstraintEvaluator(schema).evaluateNode(elementNamed(tree, "v"));
+    const items = createConstraintEvaluator(schema).evaluateNode(
+      elementNamed(tree, "v"),
+    );
     expect(items).toHaveLength(1);
     expect(items[0]?.pending).toBeUndefined();
   });
@@ -268,7 +318,9 @@ describe("constraint evaluator coverage: step scanner arms", () => {
       container root { leaf v { type string; must "'it''s' = 'it''s'"; } }
     }`);
     const tree = treeOf(schema, "urn:quote", "<v>x</v>");
-    const items = createConstraintEvaluator(schema).evaluateNode(elementNamed(tree, "v"));
+    const items = createConstraintEvaluator(schema).evaluateNode(
+      elementNamed(tree, "v"),
+    );
     expect(items).toHaveLength(1);
     // The doubled-quote literal reaches the step scanner (arm fired); the
     // compiled evaluator does not accept the literal, so the verdict is
@@ -283,7 +335,9 @@ describe("constraint evaluator coverage: step scanner arms", () => {
       container root { leaf v { type string; must "$v = 'a'"; } }
     }`);
     const tree = treeOf(schema, "urn:variable", "<v>x</v>");
-    const items = createConstraintEvaluator(schema).evaluateNode(elementNamed(tree, "v"));
+    const items = createConstraintEvaluator(schema).evaluateNode(
+      elementNamed(tree, "v"),
+    );
     expect(items).toHaveLength(1);
     expect(items[0]?.pending).toBeUndefined();
   });
@@ -295,7 +349,9 @@ describe("constraint evaluator coverage: step scanner arms", () => {
       container root { leaf v { type string; must ""; } }
     }`);
     const tree = treeOf(schema, "urn:empty", "<v>x</v>");
-    const items = createConstraintEvaluator(schema).evaluateNode(elementNamed(tree, "v"));
+    const items = createConstraintEvaluator(schema).evaluateNode(
+      elementNamed(tree, "v"),
+    );
     expect(items).toHaveLength(1);
     expect(items[0]?.pending).toBeUndefined();
   });
@@ -312,7 +368,9 @@ describe("constraint evaluator coverage: when holder arms", () => {
       }
     }`);
     const tree = treeOf(schema, "urn:rootown", "<v>x</v>");
-    const items = createConstraintEvaluator(schema).evaluateNode(tree.document.documentElement!);
+    const items = createConstraintEvaluator(schema).evaluateNode(
+      tree.document.documentElement!,
+    );
     expect(items).toHaveLength(1);
     expect(items[0]?.kind).toBe("when");
     expect(items[0]?.status).toBe("met");
@@ -326,7 +384,9 @@ describe("constraint evaluator coverage: compileModuleExpression arms", () => {
       namespace "urn:defaults"; prefix d;
       container root { leaf v { type string; } }
     }`);
-    expect(compileModuleExpression(schema, "defaults", "count(node) >= 0")).toBeDefined();
+    expect(
+      compileModuleExpression(schema, "defaults", "count(node) >= 0"),
+    ).toBeDefined();
   });
 
   it("returns undefined for a document that is not part of the schema", async () => {
@@ -335,6 +395,13 @@ describe("constraint evaluator coverage: compileModuleExpression arms", () => {
       namespace "urn:bogus"; prefix bo;
       container root { leaf v { type string; } }
     }`);
-    expect(compileModuleExpression(schema, "bogus", "count(node) >= 0", "not-a-document")).toBeUndefined();
+    expect(
+      compileModuleExpression(
+        schema,
+        "bogus",
+        "count(node) >= 0",
+        "not-a-document",
+      ),
+    ).toBeUndefined();
   });
 });
