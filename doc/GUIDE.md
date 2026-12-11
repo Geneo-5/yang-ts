@@ -600,7 +600,7 @@ Le round-trip est garanti : l'état écrit relu donne les mêmes segments via `p
 
 ## 6.9 Balise auto-widget (`yangFieldSpec`, `useYangField`, `<YangField>`, roadmap Stage 10.4.11)
 
-Une seule balise native pour un nœud adressable par chemin — un `FormField.path` ou un `FormModel.choices[].path`, les mêmes chaînes que la machinerie instance-identifier et `error-path` échangent. `yangFieldSpec` (cœur, barre principale) décide du widget à partir du type YANG résolu et transporte les données de contrainte ; `useYangField` et `<YangField>` (sous-chemin React) rendent ce widget en éléments natifs — zéro style, pas de kit d'UI : le hôte possède la mise en page et l'apparence. C'est l'exception délibérée à la couche headless (décision utilisateur 2026-12-08).
+Une seule balise native pour un nœud adressable par chemin — un `FormField.path` ou un `FormModel.choices[].path`, les mêmes chaînes que la machinerie instance-identifier et `error-path` échangent. `yangFieldSpec` (cœur, barre principale) décide du widget à partir du type YANG résolu et transporte les données de contrainte ; `useYangField` et `<YangField>` (sous-chemin React) rendent ce widget en éléments natifs — zéro style, pas de kit d'UI : le hôte possède la mise en page et l'apparence. Un prop `className` est transmis tel quel au contrôle émis (ou au `<fieldset>` des widgets de groupe) pour que l'hôte puisse l'habiller sans quitter la balise. C'est l'exception délibérée à la couche headless (décision utilisateur 2026-12-08).
 
 ```ts
 import { yangFieldSpec } from "yang-browser-engine";

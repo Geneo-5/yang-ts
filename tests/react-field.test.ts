@@ -566,3 +566,140 @@ describe("<YangField> — select widgets and defensive branches", () => {
     view.unmount();
   });
 });
+
+describe("<YangField> — className passthrough", () => {
+  it("applies className to the switch checkbox", async () => {
+    const model = await fieldModel();
+    const view = mount(
+      createElement(YangField, {
+        model,
+        path: "/enabled",
+        value: false,
+        onChange: () => {},
+        className: "form-check-input",
+      }),
+    );
+    const input = view.container.querySelector(
+      'input[role="switch"]',
+    ) as HTMLInputElement;
+    expect(input.className).toBe("form-check-input");
+    view.unmount();
+  });
+
+  it("applies className to the text and number inputs", async () => {
+    const model = await fieldModel();
+    const textView = mount(
+      createElement(YangField, {
+        model,
+        path: "/text",
+        value: "abc",
+        onChange: () => {},
+        className: "form-control",
+      }),
+    );
+    expect(
+      (
+        textView.container.querySelector(
+          'input[type="text"]',
+        ) as HTMLInputElement
+      ).className,
+    ).toBe("form-control");
+    textView.unmount();
+    const numberView = mount(
+      createElement(YangField, {
+        model,
+        path: "/count",
+        value: 5,
+        onChange: () => {},
+        className: "form-control",
+      }),
+    );
+    expect(
+      (
+        numberView.container.querySelector(
+          'input[type="number"]',
+        ) as HTMLInputElement
+      ).className,
+    ).toBe("form-control");
+    numberView.unmount();
+  });
+
+  it("applies className to the select and to group fieldsets", async () => {
+    const model = await fieldModel();
+    const radioView = mount(
+      createElement(YangField, {
+        model,
+        path: "/enFew",
+        value: "alpha",
+        onChange: () => {},
+        className: "form-check",
+      }),
+    );
+    expect(
+      (radioView.container.querySelector("fieldset") as HTMLFieldSetElement)
+        .className,
+    ).toBe("form-check");
+    radioView.unmount();
+    const bitsView = mount(
+      createElement(YangField, {
+        model,
+        path: "/positioned",
+        value: ["b"],
+        onChange: () => {},
+        className: "bits-group",
+      }),
+    );
+    expect(
+      (bitsView.container.querySelector("fieldset") as HTMLFieldSetElement)
+        .className,
+    ).toBe("bits-group");
+    bitsView.unmount();
+  });
+
+  it("applies className to a large-enumeration select and a choice select", async () => {
+    const model = await createFormModel(
+      await compile(`module sel { yang-version 1.1;
+        namespace "urn:sel"; prefix s;
+        leaf many { type enumeration {
+          enum one; enum two; enum three; enum four; enum five; enum six;
+        } }
+        choice big {
+          case c1 { leaf l1 { type string; } }
+          case c2 { leaf l2 { type string; } }
+          case c3 { leaf l3 { type string; } }
+          case c4 { leaf l4 { type string; } }
+          case c5 { leaf l5 { type string; } }
+        }
+      }`),
+      { module: "sel" },
+    );
+    const enumView = mount(
+      createElement(YangField, {
+        model,
+        path: "/many",
+        value: "two",
+        onChange: () => {},
+        className: "form-select",
+      }),
+    );
+    expect(
+      (enumView.container.querySelector("select") as HTMLSelectElement)
+        .className,
+    ).toBe("form-select");
+    enumView.unmount();
+    const choiceView = mount(
+      createElement(YangField, {
+        model,
+        path: "/big",
+        value: undefined,
+        onChange: () => {},
+        className: "form-select",
+      }),
+    );
+    expect(
+      (choiceView.container.querySelector("select") as HTMLSelectElement)
+        .className,
+    ).toBe("form-select");
+    choiceView.unmount();
+  });
+});

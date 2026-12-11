@@ -4,8 +4,9 @@
  * 10.4.11 — the ONE native-element balise over `yangFieldSpec`. Given a node
  * addressable by path, renders the widget the spec picks and carries the §212
  * value contract through `onChange`. Native elements only, zero styling, no
- * UI kit: the host owns layout and look. Controlled throughout — no effects,
- * no state, safe under StrictMode.
+ * UI kit: the host owns layout and look — `className` is the single passthrough
+ * for it (applied to the emitted control, or to the fieldset for group widgets).
+ * Controlled throughout — no effects, no state, safe under StrictMode.
  */
 import {
   createElement,
@@ -32,6 +33,8 @@ export interface YangFieldProps {
   onChange: (value: YangFieldValue) => void;
   /** Radio/fieldset name; defaults to the addressed path (leaf-list entries pass their own discriminator). */
   name?: string;
+  /** Single styling passthrough: applied to the emitted control (input/select), or to the fieldset for group widgets. */
+  className?: string;
   options?: YangFieldSpecOptions;
 }
 
@@ -55,10 +58,14 @@ export function useYangField(
   );
 }
 
-function fieldset(spec: YangFieldSpec, children: ReactNode[]): ReactElement {
+function fieldset(
+  spec: YangFieldSpec,
+  children: ReactNode[],
+  className?: string,
+): ReactElement {
   return createElement(
     "fieldset",
-    { title: spec.help },
+    { title: spec.help, className },
     createElement("legend", null, spec.label),
     ...children,
   );
@@ -81,6 +88,7 @@ function choiceControl(
         name,
         title: spec.help,
         "aria-label": spec.label,
+        className: props.className,
         value: selected ?? "",
         disabled,
         onChange: (event: ChangeEvent<HTMLSelectElement>) => {
@@ -135,7 +143,7 @@ function choiceControl(
       ),
     );
   });
-  return fieldset(spec, children);
+  return fieldset(spec, children, props.className);
 }
 
 function fieldControl(
@@ -153,6 +161,7 @@ function fieldControl(
         name,
         title: spec.help,
         "aria-label": spec.label,
+        className: props.className,
         checked: value === true,
         disabled,
         onChange: (event: ChangeEvent<HTMLInputElement>) =>
@@ -165,6 +174,7 @@ function fieldControl(
         name,
         title: spec.help,
         "aria-label": spec.label,
+        className: props.className,
         checked: present,
         disabled,
         onChange: (event: ChangeEvent<HTMLInputElement>) =>
@@ -187,7 +197,7 @@ function fieldControl(
           ` ${option.label}`,
         ),
       );
-      return fieldset(spec, children);
+      return fieldset(spec, children, props.className);
     }
     case "select":
       return createElement(
@@ -196,6 +206,7 @@ function fieldControl(
           name,
           title: spec.help,
           "aria-label": spec.label,
+          className: props.className,
           value: typeof value === "string" ? value : "",
           disabled,
           onChange: (event: ChangeEvent<HTMLSelectElement>) =>
@@ -239,7 +250,7 @@ function fieldControl(
           ` ${option.label}`,
         ),
       );
-      return fieldset(spec, children);
+      return fieldset(spec, children, props.className);
     }
     case "number": {
       const numeric =
@@ -249,6 +260,7 @@ function fieldControl(
         name,
         title: spec.help,
         "aria-label": spec.label,
+        className: props.className,
         min: spec.min,
         max: spec.max,
         step: spec.step,
@@ -271,6 +283,7 @@ function fieldControl(
         name,
         title: spec.help,
         "aria-label": spec.label,
+        className: props.className,
         inputMode: spec.inputmode,
         pattern: spec.pattern,
         minLength: spec.minLength,
@@ -286,6 +299,7 @@ function fieldControl(
         name,
         title: `${spec.yangType || "unknown"}: ${spec.reason ?? "unsupported"}`,
         "aria-label": spec.label,
+        className: props.className,
         value: value == null ? "" : String(value),
         disabled: true,
       });
