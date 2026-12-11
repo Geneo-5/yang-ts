@@ -41,14 +41,21 @@ try {
   cert = readFileSync(path.join(certsDir, "client.pem"), "utf8");
   key = readFileSync(path.join(certsDir, "client.key"), "utf8");
 } catch {
-  console.error("test PKI missing — run tests/interop/certs/generate-test-pki.sh first");
+  console.error(
+    "test PKI missing — run tests/interop/certs/generate-test-pki.sh first",
+  );
   process.exit(2);
 }
 
 const agent = new Agent({ connect: { ca, cert, key, allowH2: true } });
-const rawFetch = (url, init = {}) => undiciFetch(url, { ...init, dispatcher: agent });
+const rawFetch = (url, init = {}) =>
+  undiciFetch(url, { ...init, dispatcher: agent });
 
-const { createRestconfGetRequest, createRestconfAddRequest, createRestconfDeleteRequest } = await import("../../dist/restconf/paths.js");
+const {
+  createRestconfGetRequest,
+  createRestconfAddRequest,
+  createRestconfDeleteRequest,
+} = await import("../../dist/restconf/paths.js");
 
 const ARTIST = "Stage12 Fields Artist";
 const JUKEBOX_MODULE = "example-jukebox";
@@ -58,7 +65,11 @@ const LIBRARY = [
 ];
 const ARTIST_PATH = [
   ...LIBRARY,
-  { module: JUKEBOX_MODULE, name: "artist", keys: [{ name: "name", value: ARTIST }] },
+  {
+    module: JUKEBOX_MODULE,
+    name: "artist",
+    keys: [{ name: "name", value: ARTIST }],
+  },
 ];
 
 const SERVER_WIRING = {
@@ -68,12 +79,16 @@ const SERVER_WIRING = {
     // Container-level reads crash jetconf 0.3.6 (AttributeError in node_get_ii —
     // connection dropped, staging AND running paths). Recorded, never worked around:
     // fields/depth outcomes for jetconf are recorded as crashes, not faked.
-    containerCrash: "container read crashes jetconf 0.3.6 (AttributeError in node_get_ii — connection dropped, staging and running paths) — recorded, never worked around",
+    containerCrash:
+      "container read crashes jetconf 0.3.6 (AttributeError in node_get_ii — connection dropped, staging and running paths) — recorded, never worked around",
     commit: async (origin) => {
-      const res = await rawFetch(`${origin}/restconf/operations/jetconf:conf-commit`, {
-        method: "POST",
-        headers: { accept: "application/yang-data+json" },
-      });
+      const res = await rawFetch(
+        `${origin}/restconf/operations/jetconf:conf-commit`,
+        {
+          method: "POST",
+          headers: { accept: "application/yang-data+json" },
+        },
+      );
       return res.status;
     },
   },
@@ -81,7 +96,8 @@ const SERVER_WIRING = {
 };
 
 const SKIP_REASON = {
-  freeconf: "answered-but-broken at root (every probe 500 — demo wiring gap, car model not the shared one) — listing not testable honestly",
+  freeconf:
+    "answered-but-broken at root (every probe 500 — demo wiring gap, car model not the shared one) — listing not testable honestly",
 };
 
 const raw = process.env.INTEROP_SERVERS ?? "";
@@ -89,12 +105,21 @@ const servers = [];
 if (raw.trim()) {
   for (const pair of raw.split(",")) {
     const at = pair.indexOf("=");
-    if (at < 1) throw new Error(`INTEROP_SERVERS entry needs name=origin, got "${pair}"`);
-    servers.push({ name: pair.slice(0, at).trim(), origin: pair.slice(at + 1).trim().replace(/\/$/, "") });
+    if (at < 1)
+      throw new Error(`INTEROP_SERVERS entry needs name=origin, got "${pair}"`);
+    servers.push({
+      name: pair.slice(0, at).trim(),
+      origin: pair
+        .slice(at + 1)
+        .trim()
+        .replace(/\/$/, ""),
+    });
   }
 }
 if (servers.length === 0) {
-  console.error('set INTEROP_SERVERS="name=https://origin,..." (one entry per running server)');
+  console.error(
+    'set INTEROP_SERVERS="name=https://origin,..." (one entry per running server)',
+  );
   process.exit(2);
 }
 
@@ -104,14 +129,21 @@ const localMemberName = (member) => {
 };
 
 function artistMember(body) {
-  if (typeof body !== "object" || body === null || Array.isArray(body)) return { shape: "not-an-object" };
+  if (typeof body !== "object" || body === null || Array.isArray(body))
+    return { shape: "not-an-object" };
   for (const [member, value] of Object.entries(body)) {
-    if (localMemberName(member) === "artist") return { shape: Array.isArray(value) ? "array" : typeof value, value };
+    if (localMemberName(member) === "artist")
+      return { shape: Array.isArray(value) ? "array" : typeof value, value };
   }
   for (const value of Object.values(body)) {
-    if (typeof value !== "object" || value === null || Array.isArray(value)) continue;
+    if (typeof value !== "object" || value === null || Array.isArray(value))
+      continue;
     for (const [member, nested] of Object.entries(value)) {
-      if (localMemberName(member) === "artist") return { shape: Array.isArray(nested) ? "array" : typeof nested, value: nested };
+      if (localMemberName(member) === "artist")
+        return {
+          shape: Array.isArray(nested) ? "array" : typeof nested,
+          value: nested,
+        };
     }
   }
   return { shape: "absent" };
@@ -120,7 +152,14 @@ function artistMember(body) {
 const matrix = [];
 for (const { name, origin } of servers) {
   const wiring = SERVER_WIRING[name];
-  const row = { name, origin, answered: false, fields: null, depth: null, error: null };
+  const row = {
+    name,
+    origin,
+    answered: false,
+    fields: null,
+    depth: null,
+    error: null,
+  };
   if (!wiring) {
     row.skipped = true;
     row.reason = SKIP_REASON[name] ?? "no wiring recorded for this server";
@@ -131,14 +170,26 @@ for (const { name, origin } of servers) {
     // Seed one artist (pre-flight delete first — stale-state cleanup).
     try {
       const stale = createRestconfDeleteRequest(ARTIST_PATH, wiring.writeRoot);
-      await rawFetch(`${origin}${stale.path}`, { method: "DELETE", headers: { accept: "application/yang-data+json" } });
+      await rawFetch(`${origin}${stale.path}`, {
+        method: "DELETE",
+        headers: { accept: "application/yang-data+json" },
+      });
       if (wiring.commit) await wiring.commit(origin);
-    } catch { /* stale-state cleanup — errors swallowed, recorded by the seed result */ }
+    } catch {
+      /* stale-state cleanup — errors swallowed, recorded by the seed result */
+    }
 
-    const add = createRestconfAddRequest(LIBRARY, { module: JUKEBOX_MODULE, name: "artist", data: { name: ARTIST } }, wiring.writeRoot);
+    const add = createRestconfAddRequest(
+      LIBRARY,
+      { module: JUKEBOX_MODULE, name: "artist", data: { name: ARTIST } },
+      wiring.writeRoot,
+    );
     const seed = await rawFetch(`${origin}${add.path}`, {
       method: "POST",
-      headers: { "content-type": "application/yang-data+json", accept: "application/yang-data+json" },
+      headers: {
+        "content-type": "application/yang-data+json",
+        accept: "application/yang-data+json",
+      },
       body: JSON.stringify(add.body),
     });
     row.seeded = seed.status;
@@ -146,45 +197,74 @@ for (const { name, origin } of servers) {
 
     // fields read — engine-built expression, raw fetch (records what the server does with it).
     try {
-      const fieldsReq = createRestconfGetRequest(LIBRARY, wiring.runningRoot, { fields: "example-jukebox:artist(name)" });
-      const fieldsRes = await rawFetch(`${origin}${fieldsReq.path}`, { headers: { accept: "application/yang-data+json" } });
+      const fieldsReq = createRestconfGetRequest(LIBRARY, wiring.runningRoot, {
+        fields: "example-jukebox:artist(name)",
+      });
+      const fieldsRes = await rawFetch(`${origin}${fieldsReq.path}`, {
+        headers: { accept: "application/yang-data+json" },
+      });
       const fieldsBody = await fieldsRes.json().catch(() => null);
       const fieldsMember = artistMember(fieldsBody);
       row.fields = {
         status: fieldsRes.status,
         shape: fieldsMember.shape,
-        entries: Array.isArray(fieldsMember.value) ? fieldsMember.value.length : null,
+        entries: Array.isArray(fieldsMember.value)
+          ? fieldsMember.value.length
+          : null,
         keysSeen: Array.isArray(fieldsMember.value)
-          ? [...new Set(fieldsMember.value.flatMap((entry) => (typeof entry === "object" && entry ? Object.keys(entry).map(localMemberName) : [])))].sort()
+          ? [
+              ...new Set(
+                fieldsMember.value.flatMap((entry) =>
+                  typeof entry === "object" && entry
+                    ? Object.keys(entry).map(localMemberName)
+                    : [],
+                ),
+              ),
+            ].sort()
           : null,
       };
     } catch (error) {
       row.fields = wiring.containerCrash
         ? { status: "transport", crash: wiring.containerCrash }
-        : { status: "transport", error: error instanceof Error ? error.message : String(error) };
+        : {
+            status: "transport",
+            error: error instanceof Error ? error.message : String(error),
+          };
     }
 
     // depth=1 read — engine-built query, raw fetch.
     try {
-      const depthReq = createRestconfGetRequest(LIBRARY, wiring.runningRoot, { depth: 1 });
-      const depthRes = await rawFetch(`${origin}${depthReq.path}`, { headers: { accept: "application/yang-data+json" } });
+      const depthReq = createRestconfGetRequest(LIBRARY, wiring.runningRoot, {
+        depth: 1,
+      });
+      const depthRes = await rawFetch(`${origin}${depthReq.path}`, {
+        headers: { accept: "application/yang-data+json" },
+      });
       const depthBody = await depthRes.json().catch(() => null);
       const depthMember = artistMember(depthBody);
       row.depth = {
         status: depthRes.status,
         shape: depthMember.shape,
-        entries: Array.isArray(depthMember.value) ? depthMember.value.length : null,
+        entries: Array.isArray(depthMember.value)
+          ? depthMember.value.length
+          : null,
       };
     } catch (error) {
       row.depth = wiring.containerCrash
         ? { status: "transport", crash: wiring.containerCrash }
-        : { status: "transport", error: error instanceof Error ? error.message : String(error) };
+        : {
+            status: "transport",
+            error: error instanceof Error ? error.message : String(error),
+          };
     }
 
     // Cleanup.
     try {
       const del = createRestconfDeleteRequest(ARTIST_PATH, wiring.writeRoot);
-      const delRes = await rawFetch(`${origin}${del.path}`, { method: "DELETE", headers: { accept: "application/yang-data+json" } });
+      const delRes = await rawFetch(`${origin}${del.path}`, {
+        method: "DELETE",
+        headers: { accept: "application/yang-data+json" },
+      });
       row.deleted = delRes.status;
       if (wiring.commit) await wiring.commit(origin);
     } catch (error) {
@@ -205,15 +285,22 @@ for (const row of matrix) {
   }
   const describe = (outcome) => {
     if (!outcome) return "—";
-    if (outcome.crash) return `transport(crash: ${outcome.crash.split(" — ")[0]})`;
+    if (outcome.crash)
+      return `transport(crash: ${outcome.crash.split(" — ")[0]})`;
     if (outcome.error) return `transport(${outcome.error})`;
     return `${outcome.status}/${outcome.shape}(${outcome.entries ?? "—"})`;
   };
-  const fields = row.fields ? `fields=${describe(row.fields)}${row.fields.keysSeen ? ` keys=[${row.fields.keysSeen.join(",")}]` : ""}` : "fields=—";
+  const fields = row.fields
+    ? `fields=${describe(row.fields)}${row.fields.keysSeen ? ` keys=[${row.fields.keysSeen.join(",")}]` : ""}`
+    : "fields=—";
   const depth = row.depth ? `depth=${describe(row.depth)}` : "depth=—";
-  console.log(`LISTING     ${row.name.padEnd(10)} seeded=${row.seeded ?? "—"} ${fields} ${depth}${row.error ? ` error=${row.error}` : ""}`);
+  console.log(
+    `LISTING     ${row.name.padEnd(10)} seeded=${row.seeded ?? "—"} ${fields} ${depth}${row.error ? ` error=${row.error}` : ""}`,
+  );
 }
-console.log("\nlisting-matrix (recorded, never assumed — Stage 12 fields/depth, 10.4.9.10):");
+console.log(
+  "\nlisting-matrix (recorded, never assumed — Stage 12 fields/depth, 10.4.9.10):",
+);
 console.log(JSON.stringify(matrix, null, 2));
 
 const tested = matrix.filter((r) => !r.skipped);
