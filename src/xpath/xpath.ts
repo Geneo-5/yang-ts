@@ -10,18 +10,30 @@ const {
   XNumber,
   XNodeSet,
 } = xpathRuntime as unknown as {
-  NamespaceResolver: new () => { getNamespace: (prefix: string, node: Node) => string | null | undefined };
-  FunctionResolver: new () => { getFunction: (name: string, namespace: string | null) => unknown };
+  NamespaceResolver: new () => {
+    getNamespace: (prefix: string, node: Node) => string | null | undefined;
+  };
+  FunctionResolver: new () => {
+    getFunction: (name: string, namespace: string | null) => unknown;
+  };
   VariableResolver: new () => unknown;
   XString: new (value: string) => unknown;
   XBoolean: new (value: boolean) => unknown;
   XNumber: new (value: number) => unknown;
-  XNodeSet: new () => { addArray: (nodes: Node[]) => void; toArray: () => Node[] };
+  XNodeSet: new () => {
+    addArray: (nodes: Node[]) => void;
+    toArray: () => Node[];
+  };
 };
 
 export interface YangXPathEvaluationOptions {
   node: Node;
-  functions?: Record<string, XPathFunction> | ((name: string, namespace: string | null) => XPathFunction | null | undefined);
+  functions?:
+    | Record<string, XPathFunction>
+    | ((
+        name: string,
+        namespace: string | null,
+      ) => XPathFunction | null | undefined);
   /**
    * RFC 8528 §4 (option 1): the synthetic transport wrapper injected around a
    * jail plus its graft. When set, absolute paths anchor at this element and
@@ -52,7 +64,10 @@ function isNamePart(character: string | undefined): boolean {
 }
 
 /** Add an explicit module namespace to unprefixed XPath node tests (YANG 1.1, section 6.4.1). */
-export function qualifyYangXPathNodeTests(expression: string, namespacePrefix: string): string {
+export function qualifyYangXPathNodeTests(
+  expression: string,
+  namespacePrefix: string,
+): string {
   const replacements: Array<{ start: number; end: number }> = [];
   let index = 0;
   while (index < expression.length) {
@@ -60,39 +75,67 @@ export function qualifyYangXPathNodeTests(expression: string, namespacePrefix: s
     if (character === "'" || character === '"') {
       const quote = character;
       index++;
-      while (index < expression.length && expression[index] !== quote) index++;
+      while (index < expression.length && expression[index] !== quote) {
+        index++;
+      }
       index++;
       continue;
     }
-    if (!isNameStart(character)) { index++; continue; }
+    if (!isNameStart(character)) {
+      index++;
+      continue;
+    }
     const start = index++;
-    while (isNamePart(expression[index])) index++;
+    while (isNamePart(expression[index])) {
+      index++;
+    }
     const end = index;
     let previous = start - 1;
-    while (previous >= 0 && /\s/.test(expression[previous]!)) previous--;
+    while (previous >= 0 && /\s/.test(expression[previous]!)) {
+      previous--;
+    }
     let next = end;
-    while (next < expression.length && /\s/.test(expression[next]!)) next++;
+    while (next < expression.length && /\s/.test(expression[next]!)) {
+      next++;
+    }
     const token = expression.slice(start, end);
     const previousCharacter = expression[previous];
     const nextCharacter = expression[next];
-    const isAxisStep = previousCharacter === ":" && expression.slice(0, previous + 1).endsWith("::");
-    const isPrefixedName = nextCharacter === ":" || (previousCharacter === ":" && !isAxisStep);
-    const isFunctionOrAxis = nextCharacter === "(" || expression.slice(next, next + 2) === "::";
-    const isVariableOrAttribute = previousCharacter === "$" || previousCharacter === "@";
-    const isOperator = ["and", "or", "div", "mod"].includes(token)
-      && previous >= 0
-      && /[A-Za-z0-9_.\])'\"]/.test(previousCharacter!);
-    if (!isPrefixedName && !isFunctionOrAxis && !isVariableOrAttribute && !isOperator) replacements.push({ start, end });
+    const isAxisStep =
+      previousCharacter === ":" &&
+      expression.slice(0, previous + 1).endsWith("::");
+    const isPrefixedName =
+      nextCharacter === ":" || (previousCharacter === ":" && !isAxisStep);
+    const isFunctionOrAxis =
+      nextCharacter === "(" || expression.slice(next, next + 2) === "::";
+    const isVariableOrAttribute =
+      previousCharacter === "$" || previousCharacter === "@";
+    const isOperator =
+      ["and", "or", "div", "mod"].includes(token) &&
+      previous >= 0 &&
+      /[A-Za-z0-9_.\])'\"]/.test(previousCharacter!);
+    if (
+      !isPrefixedName &&
+      !isFunctionOrAxis &&
+      !isVariableOrAttribute &&
+      !isOperator
+    ) {
+      replacements.push({ start, end });
+    }
   }
-  return replacements.reduceRight((qualified, replacement) =>
-    `${qualified.slice(0, replacement.start)}${namespacePrefix}:${qualified.slice(replacement.start)}`,
-  expression);
+  return replacements.reduceRight(
+    (qualified, replacement) =>
+      `${qualified.slice(0, replacement.start)}${namespacePrefix}:${qualified.slice(replacement.start)}`,
+    expression,
+  );
 }
 
 function unusedPrefix(expression: string): string {
   let suffix = 0;
   let prefix = "__yang_ns";
-  while (new RegExp(`(?:^|[^A-Za-z0-9_.-])${prefix}\\s*:`).test(expression)) prefix = `__yang_ns${++suffix}`;
+  while (new RegExp(`(?:^|[^A-Za-z0-9_.-])${prefix}\\s*:`).test(expression)) {
+    prefix = `__yang_ns${++suffix}`;
+  }
   return prefix;
 }
 
@@ -109,18 +152,23 @@ const builtInFunctions = new FunctionResolver();
 
 /** Converts native JavaScript types to their XPath library equivalent (library convertValue). */
 function convertValue(value: unknown): unknown {
-  if (value === null ||
+  if (
+    value === null ||
     typeof value === "undefined" ||
     value instanceof XString ||
     value instanceof XBoolean ||
     value instanceof XNumber ||
-    value instanceof XNodeSet) {
+    value instanceof XNodeSet
+  ) {
     return value;
   }
   switch (typeof value) {
-    case "string": return new XString(value);
-    case "boolean": return new XBoolean(value);
-    case "number": return new XNumber(value);
+    case "string":
+      return new XString(value);
+    case "boolean":
+      return new XBoolean(value);
+    case "number":
+      return new XNumber(value);
   }
   // assume node(s)
   const ns = new XNodeSet();
@@ -130,9 +178,16 @@ function convertValue(value: unknown): unknown {
 
 /** Wraps a custom function so its arguments are evaluated expressions (library makeEvaluator). */
 function makeCustomEvaluator(func: XPathFunction) {
-  return function (this: unknown, context: unknown, ...args: Array<{ evaluate: (ctx: unknown) => unknown }>) {
-    const evaluated = args.map(arg => arg.evaluate(context));
-    const result = func.apply(this, [context, ...evaluated] as Parameters<XPathFunction>);
+  return function (
+    this: unknown,
+    context: unknown,
+    ...args: Array<{ evaluate: (ctx: unknown) => unknown }>
+  ) {
+    const evaluated = args.map((arg) => arg.evaluate(context));
+    const result = func.apply(this, [
+      context,
+      ...evaluated,
+    ] as Parameters<XPathFunction>);
     return convertValue(result);
   };
 }
@@ -144,17 +199,23 @@ function buildManualContext(
   const extra = options.functions;
   const context: Record<string, unknown> = {
     namespaceResolver: {
-      getNamespace: (prefix: string, node: Node) => namespaces[prefix] || domNamespaceFallback.getNamespace(prefix, node),
+      getNamespace: (prefix: string, node: Node) =>
+        namespaces[prefix] || domNamespaceFallback.getNamespace(prefix, node),
     },
     functionResolver: {
       getFunction: (name: string, namespace: string | null) => {
         // RFC 7950 section 10.1: current() returns the original context node even
         // inside predicates, where the evaluator's own contextNode has advanced.
         // An extra library may override it, exactly as the public path's spread does.
-        const found = typeof extra === "function"
-          ? extra(name, namespace) ?? (name === "current" ? () => options.node : undefined)
-          : extra?.[name] ?? (name === "current" ? () => options.node : undefined);
-        if (found) return makeCustomEvaluator(found as XPathFunction);
+        const found =
+          typeof extra === "function"
+            ? (extra(name, namespace) ??
+              (name === "current" ? () => options.node : undefined))
+            : (extra?.[name] ??
+              (name === "current" ? () => options.node : undefined));
+        if (found) {
+          return makeCustomEvaluator(found as XPathFunction);
+        }
         return builtInFunctions.getFunction(name, namespace);
       },
     },
@@ -166,7 +227,9 @@ function buildManualContext(
     caseInsensitive: false,
     allowAnyNamespaceForNoPrefix: false,
   };
-  if (options.virtualRoot) context.virtualRoot = options.virtualRoot;
+  if (options.virtualRoot) {
+    context.virtualRoot = options.virtualRoot;
+  }
   return context;
 }
 
@@ -192,23 +255,37 @@ export function compileYangXPath(
     allowAnyNamespaceForNoPrefix: false,
   });
   const evaluate = (options: YangXPathEvaluationOptions) => {
-    if (!options.virtualRoot) return parsed.evaluate(evaluationOptions(options));
+    if (!options.virtualRoot) {
+      return parsed.evaluate(evaluationOptions(options));
+    }
     const context = buildManualContext(options, namespaces);
-    return (parsed as unknown as { expression: { evaluate: (ctx: Record<string, unknown>) => XPathResult } }).expression.evaluate(context);
+    return (
+      parsed as unknown as {
+        expression: { evaluate: (ctx: Record<string, unknown>) => XPathResult };
+      }
+    ).expression.evaluate(context);
   };
   const select = (options: YangXPathEvaluationOptions) => {
-    if (!options.virtualRoot) return parsed.select(evaluationOptions(options));
+    if (!options.virtualRoot) {
+      return parsed.select(evaluationOptions(options));
+    }
     const context = buildManualContext(options, namespaces);
-    const result = (parsed as unknown as { expression: { evaluate: (ctx: Record<string, unknown>) => { toArray: () => Node[] } } }).expression.evaluate(context);
+    const result = (
+      parsed as unknown as {
+        expression: {
+          evaluate: (ctx: Record<string, unknown>) => { toArray: () => Node[] };
+        };
+      }
+    ).expression.evaluate(context);
     return result.toArray();
   };
   return {
     source: expression,
     qualifiedSource,
     evaluate,
-    evaluateBoolean: options => evaluate(options).booleanValue(),
-    evaluateNumber: options => evaluate(options).numberValue(),
-    evaluateString: options => evaluate(options).stringValue(),
+    evaluateBoolean: (options) => evaluate(options).booleanValue(),
+    evaluateNumber: (options) => evaluate(options).numberValue(),
+    evaluateString: (options) => evaluate(options).stringValue(),
     select,
   };
 }
