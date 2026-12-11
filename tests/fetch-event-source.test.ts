@@ -6,23 +6,39 @@ function sseResponse(chunks: string[], status = 200): Response {
   const encoder = new TextEncoder();
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
-      for (const chunk of chunks) controller.enqueue(encoder.encode(chunk));
+      for (const chunk of chunks) {
+        controller.enqueue(encoder.encode(chunk));
+      }
       controller.close();
     },
   });
-  return new Response(stream, { status, headers: { "Content-Type": "text/event-stream" } });
+  return new Response(stream, {
+    status,
+    headers: { "Content-Type": "text/event-stream" },
+  });
 }
 
 function pendingResponse(): Response {
-  const stream = new ReadableStream<Uint8Array>({ start() { /* never enqueues, never closes */ } });
-  return new Response(stream, { status: 200, headers: { "Content-Type": "text/event-stream" } });
+  const stream = new ReadableStream<Uint8Array>({
+    start() {
+      /* never enqueues, never closes */
+    },
+  });
+  return new Response(stream, {
+    status: 200,
+    headers: { "Content-Type": "text/event-stream" },
+  });
 }
 
 async function waitFor(predicate: () => boolean, ms = 800): Promise<void> {
   const deadline = Date.now() + ms;
   while (!predicate()) {
-    if (Date.now() > deadline) throw new Error("waitFor timed out");
-    await new Promise(resolve => { setTimeout(resolve, 5); });
+    if (Date.now() > deadline) {
+      throw new Error("waitFor timed out");
+    }
+    await new Promise((resolve) => {
+      setTimeout(resolve, 5);
+    });
   }
 }
 
@@ -32,13 +48,16 @@ describe("createFetchEventSource", () => {
     let opened = false;
     const source = createFetchEventSource({
       url: "https://host/stream",
-      fetchImpl: async () => sseResponse(["id: 1\ndata: hello\n\ndata: world\n\n"]),
+      fetchImpl: async () =>
+        sseResponse(["id: 1\ndata: hello\n\ndata: world\n\n"]),
     });
-    source.onopen = () => { opened = true; };
-    source.onmessage = message => messages.push(message);
+    source.onopen = () => {
+      opened = true;
+    };
+    source.onmessage = (message) => messages.push(message);
     await waitFor(() => messages.length === 2);
     expect(opened).toBe(true);
-    expect(messages.map(message => message.data)).toEqual(["hello", "world"]);
+    expect(messages.map((message) => message.data)).toEqual(["hello", "world"]);
     expect(messages[1]?.id).toBe("1");
     expect(source.lastEventId).toBe("1");
     source.close();
@@ -68,7 +87,7 @@ describe("createFetchEventSource", () => {
     const seen: Array<{ method: string; path: string }> = [];
     const source = createFetchEventSource({
       url: "https://host/s",
-      headers: request => {
+      headers: (request) => {
         seen.push(request);
         return { Accept: "text/event-stream; charset=utf-8", "x-host": "yes" };
       },
@@ -108,11 +127,13 @@ describe("createFetchEventSource", () => {
       fetchImpl: async (_url: string | URL | Request, init?: RequestInit) => {
         calls++;
         lastEventIds.push(new Headers(init?.headers).get("last-event-id"));
-        if (calls === 1) return sseResponse(["id: 7\ndata: first\n\n"]);
+        if (calls === 1) {
+          return sseResponse(["id: 7\ndata: first\n\n"]);
+        }
         return sseResponse(["data: second\n\n"]);
       },
     });
-    source.onmessage = message => messages.push(message.data);
+    source.onmessage = (message) => messages.push(message.data);
     await waitFor(() => messages.includes("second"));
     expect(lastEventIds[0]).toBeNull();
     expect(lastEventIds[1]).toBe("7");
@@ -126,7 +147,9 @@ describe("createFetchEventSource", () => {
       reconnect: { delayMs: 60_000, maxDelayMs: 60_000 },
       fetchImpl: async () => {
         calls++;
-        return calls === 1 ? sseResponse(["retry: 1\ndata: first\n\n"]) : sseResponse(["data: second\n\n"]);
+        return calls === 1
+          ? sseResponse(["retry: 1\ndata: first\n\n"])
+          : sseResponse(["data: second\n\n"]);
       },
     });
     await waitFor(() => calls >= 2, 1500);
@@ -143,11 +166,15 @@ describe("createFetchEventSource", () => {
       reconnect: { delayMs: 1, maxDelayMs: 5 },
       fetchImpl: async () => {
         calls++;
-        return calls === 1 ? sseResponse([], 500) : sseResponse(["data: ok\n\n"]);
+        return calls === 1
+          ? sseResponse([], 500)
+          : sseResponse(["data: ok\n\n"]);
       },
     });
-    source.onerror = () => { errors++; };
-    source.onmessage = message => messages.push(message.data);
+    source.onerror = () => {
+      errors++;
+    };
+    source.onmessage = (message) => messages.push(message.data);
     await waitFor(() => messages.includes("ok"));
     expect(errors).toBeGreaterThanOrEqual(1);
     source.close();
@@ -167,7 +194,9 @@ describe("createFetchEventSource", () => {
     });
     await waitFor(() => calls === 1);
     controller.abort();
-    await new Promise(resolve => { setTimeout(resolve, 50); });
+    await new Promise((resolve) => {
+      setTimeout(resolve, 50);
+    });
     expect(calls).toBe(1);
     source.close();
   });
@@ -178,7 +207,7 @@ describe("createFetchEventSource", () => {
       url: "https://host/s",
       fetchImpl: async () => pendingResponse(),
     });
-    source.onmessage = message => messages.push(message.data);
+    source.onmessage = (message) => messages.push(message.data);
     source.close();
     source.close();
     expect(messages).toEqual([]);
