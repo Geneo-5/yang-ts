@@ -3,7 +3,7 @@
 A real RESTCONF server — **clicon/clixon 7.9.0** — and a small static site that
 talks to it through the yang-ts engine. It exists to show what the engine can do
 against a live server: discovery, compile of the server's own library model, and
-a leaf read/edit cycle.
+a multi-leaf read/edit cycle with generated form fields.
 
 This is a **demo**, not part of CI. Images are built and verified by hand; they
 are not exercised by the gate.
@@ -37,8 +37,15 @@ docker run -d --name yang-ts-demo-clixon -p 18082:80 yang-ts-demo-clixon
 
 The deb ships **no demo model** — only the server library (`clixon-config` +
 `clixon-restconf` + `clixon-autocli` + `clixon-lib` + `ietf-*`). The site embeds
-the whole library and edits one safe leaf of the server's own configuration:
-`CLICON_CLI_TAB_MODE` (CLI tab mode, int8, default 8). The model is made servable
+the whole library and edits six safe leaves of the server's own configuration,
+each rendered as a `YangField` generated from the compiled model:
+`CLICON_CLI_TAB_MODE` (int8, default 8), `CLICON_EVENT_SELECT` (bool, default false),
+`CLICON_LOG_STRING_LIMIT` (uint32, default 0), `CLICON_CLI_LINESCROLLING` (int32,
+default 1), `CLICON_VALIDATE_TARGET_STATE` (bool, default true),
+`CLICON_NACM_AUTOCLI` (bool, default false). Discovery lists every feature-declaring
+module in a scrollable table; the bootstrap PUT carries the three mandatory leaves
+plus every demo leaf (drafted value, else the read value, else the yang default).
+The model is made servable
 by copying `clixon-config@2026-06-01.yang` into `/yang-main` (the Stage 12
 main-dir pattern) — imports still resolve from the untouched library.
 
@@ -54,6 +61,9 @@ main-dir pattern) — imports still resolve from the untouched library.
 - Leaf edits answer on the wire (204) and re-read reflects the new value; whether
   the running server applies them live beyond the datastore is recorded honestly —
   config is typically startup-applied.
+- RPCs exist in the library (`clixon-lib:debug`, `ping`, `stats`, `commit`,
+  `process-control`, …) but are not offered — they are server-admin operations
+  (process management, commit), not safe demo targets.
 
 ## Maintenance
 
