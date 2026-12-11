@@ -2,7 +2,12 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { parseYang, resolveModuleSet, compileYangModules, validateDataTree } from "../src/index.js";
+import {
+  parseYang,
+  resolveModuleSet,
+  compileYangModules,
+  validateDataTree,
+} from "../src/index.js";
 import { parseXml } from "./dom.js";
 
 /**
@@ -27,8 +32,11 @@ function walk(directory: string): string[] {
   const result: string[] = [];
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
     const file = path.join(directory, entry.name);
-    if (entry.isDirectory()) result.push(...walk(file));
-    else if (entry.name.endsWith(".yang")) result.push(file);
+    if (entry.isDirectory()) {
+      result.push(...walk(file));
+    } else if (entry.name.endsWith(".yang")) {
+      result.push(file);
+    }
   }
   return result.sort();
 }
@@ -43,7 +51,9 @@ async function corpus(): Promise<Map<string, string>> {
   for (const file of walk(fixturesDir)) {
     const source = readFileSync(file, "utf8");
     const name = parseYang(source).argument;
-    if (name === undefined) throw new Error(`fixture without a module name: ${file}`);
+    if (name === undefined) {
+      throw new Error(`fixture without a module name: ${file}`);
+    }
     byName.set(name, source);
   }
   return byName;
@@ -58,13 +68,18 @@ describe("latency budgets (audit backlog)", () => {
       for (let index = 0; index < REPS; index++) {
         const started = performance.now();
         const moduleSet = await resolveModuleSet([parseYang(source)], {
-          async loadModule(imported) { return byName.get(imported); },
+          async loadModule(imported) {
+            return byName.get(imported);
+          },
         });
         compileYangModules(moduleSet);
         times.push(performance.now() - started);
       }
       const observed = p95(times);
-      expect(observed, `compile ${name}: p95 ${observed.toFixed(1)} ms exceeds ${COMPILE_BUDGET_MS} ms budget`).toBeLessThan(COMPILE_BUDGET_MS);
+      expect(
+        observed,
+        `compile ${name}: p95 ${observed.toFixed(1)} ms exceeds ${COMPILE_BUDGET_MS} ms budget`,
+      ).toBeLessThan(COMPILE_BUDGET_MS);
     }
   }, 180_000);
 
@@ -72,9 +87,15 @@ describe("latency budgets (audit backlog)", () => {
     const byName = await corpus();
     const source = byName.get("oven");
     expect(source, "oven fixture missing from the corpus").toBeDefined();
-    const moduleSet = await resolveModuleSet([parseYang(source!)], { async loadModule() { return undefined; } });
+    const moduleSet = await resolveModuleSet([parseYang(source!)], {
+      async loadModule() {
+        return undefined;
+      },
+    });
     const schema = compileYangModules(moduleSet);
-    const doc = parseXml('<oven xmlns="urn:sysrepo:oven"><turned-on>true</turned-on><temperature>180</temperature></oven>');
+    const doc = parseXml(
+      '<oven xmlns="urn:sysrepo:oven"><turned-on>true</turned-on><temperature>180</temperature></oven>',
+    );
     // The measurement must exercise a real validation, not an early-exit error path.
     expect(validateDataTree(schema, doc).status).toBe("valid");
     const times: number[] = [];
@@ -84,6 +105,9 @@ describe("latency budgets (audit backlog)", () => {
       times.push(performance.now() - started);
     }
     const observed = p95(times);
-    expect(observed, `validate oven: p95 ${observed.toFixed(1)} ms exceeds ${VALIDATE_BUDGET_MS} ms budget`).toBeLessThan(VALIDATE_BUDGET_MS);
+    expect(
+      observed,
+      `validate oven: p95 ${observed.toFixed(1)} ms exceeds ${VALIDATE_BUDGET_MS} ms budget`,
+    ).toBeLessThan(VALIDATE_BUDGET_MS);
   }, 60_000);
 });
