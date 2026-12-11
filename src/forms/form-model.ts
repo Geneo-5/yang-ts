@@ -307,6 +307,7 @@ const valueValidator = createValueValidator({ validateCrossReference });
  * intentionally have no canonical form under RFC 7950 §§9.10.4/9.13.3).
  */
 
+// eslint-disable-next-line complexity -- ROADMAP refactor candidate (40); ceiling tightens as it splits
 export function canonicalFormOf(
   field: FormField,
   value: unknown,

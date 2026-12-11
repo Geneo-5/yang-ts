@@ -215,6 +215,7 @@ function inIntervals(
 export function createValueValidator(deps: ValueValidationDeps) {
   const { validateCrossReference } = deps;
 
+  // eslint-disable-next-line complexity -- ROADMAP refactor candidate (59); ceiling tightens as it splits
   function validateType(
     field: FormField,
     value: unknown,
@@ -499,6 +500,7 @@ export function createValueValidator(deps: ValueValidationDeps) {
 
   /** Validate requiredness and the built-in type/restrictions we can evaluate safely. */
 
+  // eslint-disable-next-line complexity -- ROADMAP refactor candidate (36); ceiling tightens as it splits
   function validateFormValue(
     field: FormField,
     value: unknown,

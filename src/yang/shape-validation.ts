@@ -331,6 +331,7 @@ export function validateStatementShape(
     }
   };
   const validateCardinality = (root: YangModule): void => {
+    // eslint-disable-next-line complexity -- ROADMAP refactor candidate (38); ceiling tightens as it splits
     const visit = (statement: YangStatement, owner: YangModule): void => {
       for (const keyword of singletonChildren[statement.keyword] ?? []) {
         const occurrences = childrenOf(statement, keyword);

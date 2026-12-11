@@ -232,6 +232,7 @@ export function createNodeBuilder(deps: NodeBuilderDeps): NodeBuilder {
     // Prefixes of type/uses references resolve in the document that carries the
     // statement (module or submodule, RFC 7950 §5.6.2), not in the namespace module.
     sourceModule: YangModule = owner,
+    // eslint-disable-next-line complexity -- ROADMAP refactor candidate (88); ceiling tightens as it splits
   ): CompiledSchemaNode[] => {
     expandedNodes++;
     if (

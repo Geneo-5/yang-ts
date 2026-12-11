@@ -42,6 +42,7 @@ export interface WalkContext {
  * node they are held on (RFC 7950 §7.5.3/§7.21.5 evaluation contexts).
  */
 
+// eslint-disable-next-line complexity -- ROADMAP refactor candidate (40); ceiling tightens as it splits
 export function walkFields(
   schema: CompiledYangSchema,
   nodes: readonly CompiledSchemaNode[],
