@@ -8,8 +8,14 @@ function walk(directory: string): string[] {
   const out: string[] = [];
   for (const entry of readdirSync(directory)) {
     const full = `${directory}/${entry}`;
-    if (statSync(full).isDirectory()) out.push(...walk(full));
-    else if (full.endsWith(".ts") || (full.endsWith(".js") && !full.endsWith(".d.ts"))) out.push(full);
+    if (statSync(full).isDirectory()) {
+      out.push(...walk(full));
+    } else if (
+      full.endsWith(".ts") ||
+      (full.endsWith(".js") && !full.endsWith(".d.ts"))
+    ) {
+      out.push(full);
+    }
   }
   return out;
 }
@@ -42,7 +48,9 @@ describe("browser readiness audit", () => {
       // The `yang-browser-engine` CLI (Roadmap 8.1) is a build-time Node
       // tool by design: it only ever runs in npm scripts and CI, never in
       // the browser runtime the engine ships.
-    ].filter(file => !file.includes("/src/bin/") && !file.includes("/dist/bin/"));
+    ].filter(
+      (file) => !file.includes("/src/bin/") && !file.includes("/dist/bin/"),
+    );
     expect(sources.length).toBeGreaterThan(10);
     const offenders: string[] = [];
     for (const file of sources) {
@@ -50,9 +58,13 @@ describe("browser readiness audit", () => {
       const nextSubPath = /\/(src|dist)\/next\//.test(file);
       // In the ./next sub-path, remove the build-time-inlined constants first:
       // everything else — including any other process.env reach — stays forbidden.
-      const scannable = nextSubPath ? text.replace(INLINED_ENV_PATTERN, "/* inlined */") : text;
+      const scannable = nextSubPath
+        ? text.replace(INLINED_ENV_PATTERN, "/* inlined */")
+        : text;
       for (const pattern of FORBIDDEN) {
-        if (pattern.test(scannable)) offenders.push(`${file}: ${pattern}`);
+        if (pattern.test(scannable)) {
+          offenders.push(`${file}: ${pattern}`);
+        }
       }
     }
     expect(offenders).toEqual([]);
@@ -60,7 +72,10 @@ describe("browser readiness audit", () => {
 
   it("ships exactly the documented package surface", () => {
     const pkg = JSON.parse(readFileSync(`${root}/package.json`, "utf8")) as {
-      files: string[]; exports: Record<string, Record<string, string>>; sideEffects: boolean; type: string;
+      files: string[];
+      exports: Record<string, Record<string, string>>;
+      sideEffects: boolean;
+      type: string;
     };
     expect(pkg.sideEffects).toBe(false);
     expect(pkg.type).toBe("module");
@@ -68,23 +83,41 @@ describe("browser readiness audit", () => {
     // React-free for non-React users (react is an OPTIONAL peer dependency).
     // Stage 8.5 adds `./next` for the static-export config helper.
     expect(Object.keys(pkg.exports)).toEqual([".", "./next", "./react"]);
-    expect(pkg.exports["."]).toMatchObject({ types: "./dist/index.d.ts", import: "./dist/index.js" });
-    expect(pkg.exports["./react"]).toMatchObject({ types: "./dist/react/index.d.ts", import: "./dist/react/index.js" });
-    const missing = (pkg.files as string[]).filter(entry => !existsSync(`${root}/${entry}`));
+    expect(pkg.exports["."]).toMatchObject({
+      types: "./dist/index.d.ts",
+      import: "./dist/index.js",
+    });
+    expect(pkg.exports["./react"]).toMatchObject({
+      types: "./dist/react/index.d.ts",
+      import: "./dist/react/index.js",
+    });
+    const missing = (pkg.files as string[]).filter(
+      (entry) => !existsSync(`${root}/${entry}`),
+    );
     // `dist` only exists after a build; every other declared file must be checked in.
-    expect(missing.filter(entry => entry !== "dist")).toEqual([]);
+    expect(missing.filter((entry) => entry !== "dist")).toEqual([]);
   });
 
   it("exports only the browser-safe dependency for XPath evaluation", () => {
-    const pkgDeps = JSON.parse(readFileSync(`${root}/package.json`, "utf8")) as { dependencies: Record<string, string> };
+    const pkgDeps = JSON.parse(
+      readFileSync(`${root}/package.json`, "utf8"),
+    ) as { dependencies: Record<string, string> };
     expect(Object.keys(pkgDeps.dependencies)).toEqual(["xpath"]);
-    const xpathPackage = JSON.parse(readFileSync(`${root}/node_modules/xpath/package.json`, "utf8")) as {
-      main?: string; browser?: string | Record<string, string>;
+    const xpathPackage = JSON.parse(
+      readFileSync(`${root}/node_modules/xpath/package.json`, "utf8"),
+    ) as {
+      main?: string;
+      browser?: string | Record<string, string>;
     };
     expect(xpathPackage.browser).toBeUndefined();
     if (xpathPackage.main) {
-      const entry = readFileSync(`${root}/node_modules/xpath/${xpathPackage.main}`, "utf8");
-      expect(/\brequire\(/.test(entry) || /\bfrom ["']node:/.test(entry)).toBe(false);
+      const entry = readFileSync(
+        `${root}/node_modules/xpath/${xpathPackage.main}`,
+        "utf8",
+      );
+      expect(/\brequire\(/.test(entry) || /\bfrom ["']node:/.test(entry)).toBe(
+        false,
+      );
     }
   });
 });
