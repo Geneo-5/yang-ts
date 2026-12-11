@@ -29,21 +29,34 @@ function linksOf(doc: Document): Element[] {
   const all = doc.getElementsByTagName("*");
   for (let i = 0; i < all.length; i++) {
     const element = all[i]!;
-    if ((element.localName || element.nodeName) === "Link" && element.getAttribute("rel") === "restconf") found.push(element);
+    if (
+      (element.localName || element.nodeName) === "Link" &&
+      element.getAttribute("rel") === "restconf"
+    ) {
+      found.push(element);
+    }
   }
   return found;
 }
 
-export async function discoverRestconfRoot(options: DiscoverRestconfRootOptions): Promise<string> {
+export async function discoverRestconfRoot(
+  options: DiscoverRestconfRootOptions,
+): Promise<string> {
   const base = new URL(options.baseUrl);
   const url = new URL("/.well-known/host-meta", base);
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
-  if (!fetchImpl) return FALLBACK_ROOT;
+  if (!fetchImpl) {
+    return FALLBACK_ROOT;
+  }
 
   let text: string;
   try {
-    const response = await fetchImpl(url, { headers: { Accept: "application/xrd+xml" } });
-    if (!response.ok) return FALLBACK_ROOT;
+    const response = await fetchImpl(url, {
+      headers: { Accept: "application/xrd+xml" },
+    });
+    if (!response.ok) {
+      return FALLBACK_ROOT;
+    }
     text = await response.text();
   } catch {
     return FALLBACK_ROOT;
@@ -55,23 +68,35 @@ export async function discoverRestconfRoot(options: DiscoverRestconfRootOptions)
       doc = options.parseXml(text);
     } else {
       const Parser = (globalThis as { DOMParser?: typeof DOMParser }).DOMParser;
-      if (!Parser) return FALLBACK_ROOT;
+      if (!Parser) {
+        return FALLBACK_ROOT;
+      }
       doc = new Parser().parseFromString(text, "application/xml");
     }
   } catch {
     return FALLBACK_ROOT;
   }
-  if (!doc || !doc.documentElement) return FALLBACK_ROOT;
-  if (doc.getElementsByTagName("parsererror").length > 0) return FALLBACK_ROOT;
+  if (!doc || !doc.documentElement) {
+    return FALLBACK_ROOT;
+  }
+  if (doc.getElementsByTagName("parsererror").length > 0) {
+    return FALLBACK_ROOT;
+  }
 
   const links = linksOf(doc);
-  if (links.length === 0) return FALLBACK_ROOT;
+  if (links.length === 0) {
+    return FALLBACK_ROOT;
+  }
   if (links.length > 1) {
-    throw new Error(`host-meta returned ${links.length} restconf links; exactly one is required (RFC 8040 §3.1)`);
+    throw new Error(
+      `host-meta returned ${links.length} restconf links; exactly one is required (RFC 8040 §3.1)`,
+    );
   }
 
   const href = links[0]!.getAttribute("href");
-  if (!href) return FALLBACK_ROOT;
+  if (!href) {
+    return FALLBACK_ROOT;
+  }
   let resolved: URL;
   try {
     resolved = new URL(href, base);
@@ -79,11 +104,15 @@ export async function discoverRestconfRoot(options: DiscoverRestconfRootOptions)
     return FALLBACK_ROOT;
   }
   if (resolved.origin !== base.origin) {
-    throw new Error(`host-meta restconf link points to a different origin (${resolved.origin}); refusing to borrow its path`);
+    throw new Error(
+      `host-meta restconf link points to a different origin (${resolved.origin}); refusing to borrow its path`,
+    );
   }
   const path = resolved.pathname.replace(/\/+$/, "");
   if (path === "") {
-    throw new Error("host-meta restconf link resolves to the origin root; the request builders cannot address it");
+    throw new Error(
+      "host-meta restconf link resolves to the origin root; the request builders cannot address it",
+    );
   }
   return path;
 }
