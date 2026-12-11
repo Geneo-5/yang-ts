@@ -20,43 +20,79 @@ export interface YangLibraryModuleEntry {
 const jsonHeaders = { accept: "application/yang-data+json" };
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return value !== null && typeof value === "object" ? value as Record<string, unknown> : undefined;
+  return value !== null && typeof value === "object"
+    ? (value as Record<string, unknown>)
+    : undefined;
 }
 
-function firstRecord(object: Record<string, unknown>, keys: readonly string[]): Record<string, unknown> | undefined {
+function firstRecord(
+  object: Record<string, unknown>,
+  keys: readonly string[],
+): Record<string, unknown> | undefined {
   for (const key of keys) {
     const record = asRecord(object[key]);
-    if (record) return record;
+    if (record) {
+      return record;
+    }
   }
   return undefined;
 }
 
 function normalizeEntry(row: unknown): YangLibraryModuleEntry | undefined {
   const object = asRecord(row);
-  if (!object) return undefined;
+  if (!object) {
+    return undefined;
+  }
   const name = typeof object["name"] === "string" ? object["name"] : undefined;
-  if (!name) return undefined;
-  const revision = typeof object["revision"] === "string" && object["revision"] ? object["revision"] : undefined;
-  const namespace = typeof object["namespace"] === "string" ? object["namespace"] : undefined;
-  const conformance = object["conformance-type"] === "import" ? "import" as const
-    : object["conformance-type"] === "implement" ? "implement" as const : undefined;
+  if (!name) {
+    return undefined;
+  }
+  const revision =
+    typeof object["revision"] === "string" && object["revision"]
+      ? object["revision"]
+      : undefined;
+  const namespace =
+    typeof object["namespace"] === "string" ? object["namespace"] : undefined;
+  const conformance =
+    object["conformance-type"] === "import"
+      ? ("import" as const)
+      : object["conformance-type"] === "implement"
+        ? ("implement" as const)
+        : undefined;
   const rawLocation = object["location"];
-  const location = rawLocation === undefined ? undefined
-    : typeof rawLocation === "string" ? rawLocation
-      : Array.isArray(rawLocation) ? rawLocation.filter((item): item is string => typeof item === "string") : undefined;
-  const schema = typeof object["schema"] === "string" && object["schema"] ? object["schema"] : undefined;
+  const location =
+    rawLocation === undefined
+      ? undefined
+      : typeof rawLocation === "string"
+        ? rawLocation
+        : Array.isArray(rawLocation)
+          ? rawLocation.filter(
+              (item): item is string => typeof item === "string",
+            )
+          : undefined;
+  const schema =
+    typeof object["schema"] === "string" && object["schema"]
+      ? object["schema"]
+      : undefined;
   const features = readStringList(object["feature"]);
   const deviations = readDeviationRefs(object["deviation"]);
   return {
-    name, ...(revision ? { revision } : {}), ...(namespace ? { namespace } : {}),
-    ...(conformance ? { conformance } : {}), ...(location ? { location } : {}), ...(schema ? { schema } : {}),
-    ...(features ? { features } : {}), ...(deviations ? { deviations } : {}),
+    name,
+    ...(revision ? { revision } : {}),
+    ...(namespace ? { namespace } : {}),
+    ...(conformance ? { conformance } : {}),
+    ...(location ? { location } : {}),
+    ...(schema ? { schema } : {}),
+    ...(features ? { features } : {}),
+    ...(deviations ? { deviations } : {}),
   };
 }
 
 function readStringList(raw: unknown): string[] | undefined {
   const list = Array.isArray(raw) ? raw : raw !== undefined ? [raw] : [];
-  const values = list.filter((item): item is string => typeof item === "string" && item.length > 0);
+  const values = list.filter(
+    (item): item is string => typeof item === "string" && item.length > 0,
+  );
   return values.length ? values : undefined;
 }
 
@@ -65,17 +101,25 @@ function readDeviationRefs(raw: unknown): string[] | undefined {
   const list = Array.isArray(raw) ? raw : raw !== undefined ? [raw] : [];
   const names: string[] = [];
   for (const item of list) {
-    if (typeof item === "string" && item) { names.push(item); continue; }
+    if (typeof item === "string" && item) {
+      names.push(item);
+      continue;
+    }
     const record = asRecord(item);
-    const name = record && typeof record["name"] === "string" ? record["name"] : undefined;
-    if (name) names.push(name);
+    const name =
+      record && typeof record["name"] === "string" ? record["name"] : undefined;
+    if (name) {
+      names.push(name);
+    }
   }
   return names.length ? names : undefined;
 }
 
 function rowsToEntries(rows: unknown): YangLibraryModuleEntry[] {
   const list = Array.isArray(rows) ? rows : rows !== undefined ? [rows] : [];
-  return list.map(normalizeEntry).filter((entry): entry is YangLibraryModuleEntry => entry !== undefined);
+  return list
+    .map(normalizeEntry)
+    .filter((entry): entry is YangLibraryModuleEntry => entry !== undefined);
 }
 
 /** Modules and submodules of an ietf-yang-library payload (RFC 7895 / RFC 8525). */
@@ -98,40 +142,76 @@ export interface YangLibraryInventory {
  */
 export function yangLibraryInventory(payload: unknown): YangLibraryInventory {
   const object = asRecord(payload);
-  if (!object) throw new Error("YANG Library payload is not a JSON object");
-  const modulesState = firstRecord(object, ["ietf-yang-library:modules-state", "modules-state"]);
-  if (modulesState) return inventoryOfModuleRows(modulesState["module"]);
-  const yangLibrary = firstRecord(object, ["ietf-yang-library:yang-library", "yang-library"]);
+  if (!object) {
+    throw new Error("YANG Library payload is not a JSON object");
+  }
+  const modulesState = firstRecord(object, [
+    "ietf-yang-library:modules-state",
+    "modules-state",
+  ]);
+  if (modulesState) {
+    return inventoryOfModuleRows(modulesState["module"]);
+  }
+  const yangLibrary = firstRecord(object, [
+    "ietf-yang-library:yang-library",
+    "yang-library",
+  ]);
   if (yangLibrary) {
     const sets = yangLibrary["module-set"];
-    const setList = Array.isArray(sets) ? sets : sets !== undefined ? [sets] : [];
-    return setList.reduce<YangLibraryInventory>((inventory, set) => {
-      const record = asRecord(set);
-      if (!record) return inventory;
-      // RFC 8525: an import-only module can only be imported, so missing
-      // conformance-type rows default to `import`.
-      const importOnly = rowsToEntries(record["import-only-module"])
-        .map(entry => entry.conformance ? entry : { ...entry, conformance: "import" as const });
-      return {
-        modules: [...inventory.modules, ...rowsToEntries(record["module"]), ...importOnly],
-        submodules: [...inventory.submodules,
-          ...submodulesOfRows(record["module"]),
-          ...submodulesOfRows(record["import-only-module"]),
-        ],
-      };
-    }, { modules: [], submodules: [] });
+    const setList = Array.isArray(sets)
+      ? sets
+      : sets !== undefined
+        ? [sets]
+        : [];
+    return setList.reduce<YangLibraryInventory>(
+      (inventory, set) => {
+        const record = asRecord(set);
+        if (!record) {
+          return inventory;
+        }
+        // RFC 8525: an import-only module can only be imported, so missing
+        // conformance-type rows default to `import`.
+        const importOnly = rowsToEntries(record["import-only-module"]).map(
+          (entry) =>
+            entry.conformance
+              ? entry
+              : { ...entry, conformance: "import" as const },
+        );
+        return {
+          modules: [
+            ...inventory.modules,
+            ...rowsToEntries(record["module"]),
+            ...importOnly,
+          ],
+          submodules: [
+            ...inventory.submodules,
+            ...submodulesOfRows(record["module"]),
+            ...submodulesOfRows(record["import-only-module"]),
+          ],
+        };
+      },
+      { modules: [], submodules: [] },
+    );
   }
   if (object["module"]) {
     const inventory = inventoryOfModuleRows(object["module"]);
-    return { modules: inventory.modules, submodules: [...inventory.submodules, ...rowsToEntries(object["submodule"])] };
+    return {
+      modules: inventory.modules,
+      submodules: [
+        ...inventory.submodules,
+        ...rowsToEntries(object["submodule"]),
+      ],
+    };
   }
-  throw new Error("YANG Library payload has no module list (expected modules-state or yang-library module-set)");
+  throw new Error(
+    "YANG Library payload has no module list (expected modules-state or yang-library module-set)",
+  );
 }
 
 /** Flatten the `submodule` lists nested in each module/import-only-module row. */
 function submodulesOfRows(rows: unknown): YangLibraryModuleEntry[] {
   const list = Array.isArray(rows) ? rows : rows !== undefined ? [rows] : [];
-  return list.flatMap(row => {
+  return list.flatMap((row) => {
     const record = asRecord(row);
     return record ? rowsToEntries(record["submodule"]) : [];
   });
@@ -157,15 +237,23 @@ export interface InventoryCompileInputs {
  * and the deviation module names to load alongside the implement modules.
  * Loading itself is the host's job: the names are answered, never fetched.
  */
-export function compileInputsFromInventory(inventory: YangLibraryInventory): InventoryCompileInputs {
+export function compileInputsFromInventory(
+  inventory: YangLibraryInventory,
+): InventoryCompileInputs {
   const enabledFeatures = new Set<string>();
   const deviationModules: string[] = [];
   const seen = new Set<string>();
   for (const entry of inventory.modules) {
-    if (entry.conformance === "import") continue;
-    for (const feature of entry.features ?? []) enabledFeatures.add(`${entry.name}:${feature}`);
+    if (entry.conformance === "import") {
+      continue;
+    }
+    for (const feature of entry.features ?? []) {
+      enabledFeatures.add(`${entry.name}:${feature}`);
+    }
     for (const deviation of entry.deviations ?? []) {
-      if (seen.has(deviation)) continue;
+      if (seen.has(deviation)) {
+        continue;
+      }
       seen.add(deviation);
       deviationModules.push(deviation);
     }
@@ -212,9 +300,17 @@ export interface RestconfLoaderOptions {
    * text, or `undefined` to fall through. A throw surfaces as a module-set
    * diagnostic, never a crash. The host owns authentication and caching.
    */
-  schemaSource?: (module: { name: string; revision?: string; namespace?: string }) => Promise<string | undefined> | string | undefined;
+  schemaSource?: (module: {
+    name: string;
+    revision?: string;
+    namespace?: string;
+  }) => Promise<string | undefined> | string | undefined;
   /** Schema source template used when an entry carries no `location` URL. */
-  schemaUrlTemplate?: (module: { name: string; revision?: string; namespace?: string }) => string;
+  schemaUrlTemplate?: (module: {
+    name: string;
+    revision?: string;
+    namespace?: string;
+  }) => string;
   /**
    * Opt in to the RFC 6022 `get-schema` fallback (after `schemaUrlTemplate`,
    * before the `yang?module=` probe): POST
@@ -248,33 +344,57 @@ function normalizeRoot(root: string): string {
  * (library and schema fallback alike) with a one-time note. An explicit
  * `restconfRoot` is never stripped.
  */
-function resolveBase(options: RestconfLoaderOptions): { origin: string; root: string; deprecated: boolean } {
+function resolveBase(options: RestconfLoaderOptions): {
+  origin: string;
+  root: string;
+  deprecated: boolean;
+} {
   const root = normalizeRoot(options.restconfRoot ?? "/restconf");
   const raw = options.baseUrl.replace(/\/+$/, "");
-  if (options.restconfRoot !== undefined) return { origin: raw, root, deprecated: false };
+  if (options.restconfRoot !== undefined) {
+    return { origin: raw, root, deprecated: false };
+  }
   if (root !== "/" && raw.endsWith(root)) {
-    console.warn(`createRestconfModuleLoader: baseUrl ending with the RESTCONF root ('${root}') is deprecated — pass the server origin as baseUrl and restconfRoot explicitly (removed in the next major)`);
-    return { origin: raw.slice(0, raw.length - root.length), root, deprecated: true };
+    console.warn(
+      `createRestconfModuleLoader: baseUrl ending with the RESTCONF root ('${root}') is deprecated — pass the server origin as baseUrl and restconfRoot explicitly (removed in the next major)`,
+    );
+    return {
+      origin: raw.slice(0, raw.length - root.length),
+      root,
+      deprecated: true,
+    };
   }
   return { origin: raw, root, deprecated: false };
 }
 
 /** RFC 8040 §3.1: RESTCONF data resources live under the `/data` subtree. */
 function dataResource(resource: string): string {
-  if (/^[\w+.-]+:\/\//.test(resource) || /^(data|operations)\/+/.test(resource)) return resource;
+  if (
+    /^[\w+.-]+:\/\//.test(resource) ||
+    /^(data|operations)\/+/.test(resource)
+  ) {
+    return resource;
+  }
   return `data/${resource}`;
 }
 
 /** Revision at which ietf-yang-library switched from RFC 7895 to RFC 8525. */
 export const RFC8525_LIBRARY_REVISION = "2019-01-04";
 
-function leafText(payload: unknown, keys: readonly string[]): string | undefined {
+function leafText(
+  payload: unknown,
+  keys: readonly string[],
+): string | undefined {
   const object = asRecord(payload);
-  if (!object) return undefined;
+  if (!object) {
+    return undefined;
+  }
   for (const key of keys) {
     const raw = object[key];
     const value = Array.isArray(raw) ? raw[0] : raw;
-    if (typeof value === "string" && value) return value;
+    if (typeof value === "string" && value) {
+      return value;
+    }
   }
   return undefined;
 }
@@ -289,25 +409,49 @@ async function detectLibraryFlavour(
   libraryBase: string,
   fetchImpl: typeof fetch,
   signal: AbortSignal | undefined,
-): Promise<"ietf-yang-library:yang-library" | "ietf-yang-library:modules-state"> {
+): Promise<
+  "ietf-yang-library:yang-library" | "ietf-yang-library:modules-state"
+> {
   const url = joinUrl(libraryBase, "yang-library-version");
   let response: Response;
   try {
-    response = await fetchImpl(url, { headers: jsonHeaders, ...(signal ? { signal } : {}) });
+    response = await fetchImpl(url, {
+      headers: jsonHeaders,
+      ...(signal ? { signal } : {}),
+    });
   } catch (error) {
-    throw new Error(`YANG Library flavour detection failed for ${url}: ${error instanceof Error ? error.message : String(error)}`);
+    throw new Error(
+      `YANG Library flavour detection failed for ${url}: ${error instanceof Error ? error.message : String(error)}`,
+    );
   }
-  if (response.status === 404) return "ietf-yang-library:modules-state";
-  if (!response.ok) throw new Error(`YANG Library flavour detection failed: ${response.status} for ${url}`);
+  if (response.status === 404) {
+    return "ietf-yang-library:modules-state";
+  }
+  if (!response.ok) {
+    throw new Error(
+      `YANG Library flavour detection failed: ${response.status} for ${url}`,
+    );
+  }
   let payload: unknown;
   try {
     payload = await response.json();
   } catch {
-    throw new Error(`YANG Library flavour detection failed: unreadable yang-library-version body for ${url}`);
+    throw new Error(
+      `YANG Library flavour detection failed: unreadable yang-library-version body for ${url}`,
+    );
   }
-  const version = leafText(payload, ["ietf-restconf:yang-library-version", "yang-library-version"]);
-  if (!version) throw new Error(`YANG Library flavour detection failed: yang-library-version leaf missing in ${url}`);
-  return version >= RFC8525_LIBRARY_REVISION ? "ietf-yang-library:yang-library" : "ietf-yang-library:modules-state";
+  const version = leafText(payload, [
+    "ietf-restconf:yang-library-version",
+    "yang-library-version",
+  ]);
+  if (!version) {
+    throw new Error(
+      `YANG Library flavour detection failed: yang-library-version leaf missing in ${url}`,
+    );
+  }
+  return version >= RFC8525_LIBRARY_REVISION
+    ? "ietf-yang-library:yang-library"
+    : "ietf-yang-library:modules-state";
 }
 
 /**
@@ -320,99 +464,201 @@ async function detectLibraryFlavour(
  * mismatches (10.2.1, 10.2.2) share one request instead of fetching the
  * library a second time.
  */
-export function createRestconfModuleLoader(options: RestconfLoaderOptions): YangModuleLoader & { inventory: () => Promise<YangLibraryInventory> } {
+export function createRestconfModuleLoader(
+  options: RestconfLoaderOptions,
+): YangModuleLoader & { inventory: () => Promise<YangLibraryInventory> } {
   const fetchImpl = options.fetchImpl ?? globalThis.fetch?.bind(globalThis);
-  if (!fetchImpl) throw new Error("No fetch implementation available: pass fetchImpl in RestconfLoaderOptions");
+  if (!fetchImpl) {
+    throw new Error(
+      "No fetch implementation available: pass fetchImpl in RestconfLoaderOptions",
+    );
+  }
 
   const { origin, root, deprecated } = resolveBase(options);
   // Deprecated form freezes the pre-10.1.2 URLs exactly; the new form puts the
   // library under the root and the schema fallback at the server root.
-  const libraryBase = deprecated ? options.baseUrl.replace(/\/+$/, "") : `${origin}${root === "/" ? "" : root}`;
+  const libraryBase = deprecated
+    ? options.baseUrl.replace(/\/+$/, "")
+    : `${origin}${root === "/" ? "" : root}`;
   let entriesPromise: Promise<YangLibraryInventory> | undefined;
   const inventory = (): Promise<YangLibraryInventory> => {
     entriesPromise ??= (async () => {
-      if (options.libraryPayload !== undefined) return yangLibraryInventory(options.libraryPayload);
-      const resource = options.libraryResource === "auto"
-        ? await detectLibraryFlavour(libraryBase, fetchImpl, options.signal)
-        : options.libraryResource ?? "ietf-yang-library:modules-state";
-      const url = /^[\w+.-]+:\/\//.test(resource) ? resource : joinUrl(libraryBase, dataResource(resource));
-      const response = await fetchImpl(url, { headers: jsonHeaders, ...(options.signal ? { signal: options.signal } : {}) });
-      if (!response.ok) throw new Error(`YANG Library request failed: ${response.status} for ${url}`);
+      if (options.libraryPayload !== undefined) {
+        return yangLibraryInventory(options.libraryPayload);
+      }
+      const resource =
+        options.libraryResource === "auto"
+          ? await detectLibraryFlavour(libraryBase, fetchImpl, options.signal)
+          : (options.libraryResource ?? "ietf-yang-library:modules-state");
+      const url = /^[\w+.-]+:\/\//.test(resource)
+        ? resource
+        : joinUrl(libraryBase, dataResource(resource));
+      const response = await fetchImpl(url, {
+        headers: jsonHeaders,
+        ...(options.signal ? { signal: options.signal } : {}),
+      });
+      if (!response.ok) {
+        throw new Error(
+          `YANG Library request failed: ${response.status} for ${url}`,
+        );
+      }
       return yangLibraryInventory(await response.json());
     })();
     return entriesPromise;
   };
 
   const getSchemaEnabled = async (): Promise<boolean> => {
-    if (!options.getSchema) return false;
+    if (!options.getSchema) {
+      return false;
+    }
     const pool = await inventory();
-    return pool.modules.some(entry => entry.name === "ietf-netconf-monitoring" && entry.conformance !== "import");
+    return pool.modules.some(
+      (entry) =>
+        entry.name === "ietf-netconf-monitoring" &&
+        entry.conformance !== "import",
+    );
   };
 
-  const callGetSchema = async (module: YangLibraryModuleEntry): Promise<YangDocument> => {
+  const callGetSchema = async (
+    module: YangLibraryModuleEntry,
+  ): Promise<YangDocument> => {
     const path = `${root === "/" ? "" : root}/operations/ietf-netconf-monitoring:get-schema`;
-    const url = joinUrl(deprecated ? options.baseUrl.replace(/\/+$/, "") : origin, path);
-    const input: Record<string, string> = { identifier: module.name, format: "yang" };
-    if (module.revision) input.version = module.revision;
+    const url = joinUrl(
+      deprecated ? options.baseUrl.replace(/\/+$/, "") : origin,
+      path,
+    );
+    const input: Record<string, string> = {
+      identifier: module.name,
+      format: "yang",
+    };
+    if (module.revision) {
+      input.version = module.revision;
+    }
     let response: Response;
     try {
       response = await fetchImpl(url, {
         method: "POST",
-        headers: { "Content-Type": "application/yang-data+json", Accept: "application/yang-data+json" },
+        headers: {
+          "Content-Type": "application/yang-data+json",
+          Accept: "application/yang-data+json",
+        },
         body: JSON.stringify({ "ietf-netconf-monitoring:input": input }),
         ...(options.signal ? { signal: options.signal } : {}),
       });
     } catch (error) {
-      throw new Error(`get-schema unavailable for '${module.name}': ${error instanceof Error ? error.message : String(error)}`);
+      throw new Error(
+        `get-schema unavailable for '${module.name}': ${error instanceof Error ? error.message : String(error)}`,
+      );
     }
-    if (!response.ok) throw new Error(`get-schema unavailable for '${module.name}': ${response.status} for ${url}`);
+    if (!response.ok) {
+      throw new Error(
+        `get-schema unavailable for '${module.name}': ${response.status} for ${url}`,
+      );
+    }
     let payload: unknown;
     try {
       payload = await response.json();
     } catch {
-      throw new Error(`get-schema unavailable for '${module.name}': unreadable response for ${url}`);
+      throw new Error(
+        `get-schema unavailable for '${module.name}': unreadable response for ${url}`,
+      );
     }
-    const output = asRecord(asRecord(payload)?.["ietf-netconf-monitoring:output"]);
+    const output = asRecord(
+      asRecord(payload)?.["ietf-netconf-monitoring:output"],
+    );
     const data = output?.["data"];
     if (typeof data !== "string" || !data) {
-      throw new Error(`get-schema unavailable for '${module.name}': output carries no schema text for ${url}`);
+      throw new Error(
+        `get-schema unavailable for '${module.name}': output carries no schema text for ${url}`,
+      );
     }
     return data;
   };
 
   const fetchSource = async (url: string): Promise<YangDocument> => {
-    const response = await fetchImpl(url, { headers: { accept: "application/yang" }, ...(options.signal ? { signal: options.signal } : {}) });
-    if (!response.ok) throw new Error(`Schema request failed: ${response.status} for ${url}`);
+    const response = await fetchImpl(url, {
+      headers: { accept: "application/yang" },
+      ...(options.signal ? { signal: options.signal } : {}),
+    });
+    if (!response.ok) {
+      throw new Error(`Schema request failed: ${response.status} for ${url}`);
+    }
     return response.text();
   };
 
-  const sourceText = async (module: YangLibraryModuleEntry): Promise<YangDocument | undefined> => {
-    const locations = module.location === undefined ? [] : Array.isArray(module.location) ? module.location : [module.location];
+  const sourceText = async (
+    module: YangLibraryModuleEntry,
+  ): Promise<YangDocument | undefined> => {
+    const locations =
+      module.location === undefined
+        ? []
+        : Array.isArray(module.location)
+          ? module.location
+          : [module.location];
     const advertised = locations[0] ?? module.schema;
-    if (advertised) return fetchSource(advertised);
-    const callbackText = await options.schemaSource?.({ name: module.name, ...(module.revision ? { revision: module.revision } : {}), ...(module.namespace ? { namespace: module.namespace } : {}) });
-    if (callbackText !== undefined) return callbackText;
-    const template = options.schemaUrlTemplate?.({ name: module.name, ...(module.revision ? { revision: module.revision } : {}), ...(module.namespace ? { namespace: module.namespace } : {}) });
-    if (template) return fetchSource(template);
-    if (await getSchemaEnabled()) return callGetSchema(module);
-    return fetchSource(joinUrl(deprecated ? options.baseUrl.replace(/\/+$/, "") : origin, `yang?module=${encodeURIComponent(module.name)}${module.revision ? `&revision=${encodeURIComponent(module.revision)}` : ""}`));
+    if (advertised) {
+      return fetchSource(advertised);
+    }
+    const callbackText = await options.schemaSource?.({
+      name: module.name,
+      ...(module.revision ? { revision: module.revision } : {}),
+      ...(module.namespace ? { namespace: module.namespace } : {}),
+    });
+    if (callbackText !== undefined) {
+      return callbackText;
+    }
+    const template = options.schemaUrlTemplate?.({
+      name: module.name,
+      ...(module.revision ? { revision: module.revision } : {}),
+      ...(module.namespace ? { namespace: module.namespace } : {}),
+    });
+    if (template) {
+      return fetchSource(template);
+    }
+    if (await getSchemaEnabled()) {
+      return callGetSchema(module);
+    }
+    return fetchSource(
+      joinUrl(
+        deprecated ? options.baseUrl.replace(/\/+$/, "") : origin,
+        `yang?module=${encodeURIComponent(module.name)}${module.revision ? `&revision=${encodeURIComponent(module.revision)}` : ""}`,
+      ),
+    );
   };
 
-  const find = async (kind: "module" | "submodule", name: string, revision?: string): Promise<YangLibraryModuleEntry | undefined> => {
+  const find = async (
+    kind: "module" | "submodule",
+    name: string,
+    revision?: string,
+  ): Promise<YangLibraryModuleEntry | undefined> => {
     // Submodules live in the RFC 8525 nested `submodule` lists; RFC 7895
     // payloads list none, so those rows fall back to the flat module rows.
     const pool = await inventory();
-    const rows = kind === "module" ? pool.modules : [...pool.submodules, ...pool.modules];
-    const candidates = rows.filter(entry => entry.name === name
-      && (revision === undefined || entry.revision === revision || entry.revision === undefined));
-    if (candidates.length === 0) return undefined;
+    const rows =
+      kind === "module" ? pool.modules : [...pool.submodules, ...pool.modules];
+    const candidates = rows.filter(
+      (entry) =>
+        entry.name === name &&
+        (revision === undefined ||
+          entry.revision === revision ||
+          entry.revision === undefined),
+    );
+    if (candidates.length === 0) {
+      return undefined;
+    }
     if (revision !== undefined) {
-      const pinned = candidates.find(entry => entry.revision === revision);
-      if (pinned) return pinned;
-      if (candidates.length > 1) return undefined;
+      const pinned = candidates.find((entry) => entry.revision === revision);
+      if (pinned) {
+        return pinned;
+      }
+      if (candidates.length > 1) {
+        return undefined;
+      }
     }
     // Newest revision wins when the caller left the revision to the server.
-    return candidates.sort((a, b) => (b.revision ?? "").localeCompare(a.revision ?? ""))[0];
+    return candidates.sort((a, b) =>
+      (b.revision ?? "").localeCompare(a.revision ?? ""),
+    )[0];
   };
 
   return {
