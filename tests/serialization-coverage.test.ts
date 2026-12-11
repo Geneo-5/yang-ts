@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { compileYangModules, parseYang, resolveModuleSet } from "../src/index.js";
+import {
+  compileYangModules,
+  parseYang,
+  resolveModuleSet,
+} from "../src/index.js";
 import {
   COMPILED_SCHEMA_FORMAT,
   CompiledSchemaFormatError,
@@ -7,9 +11,16 @@ import {
   serializeCompiledSchema,
 } from "../src/yang/serialization.js";
 
-async function compile(source: string, options?: Parameters<typeof compileYangModules>[1]) {
+async function compile(
+  source: string,
+  options?: Parameters<typeof compileYangModules>[1],
+) {
   const module = parseYang(source);
-  const moduleSet = await resolveModuleSet([module], { async loadModule() { return undefined; } });
+  const moduleSet = await resolveModuleSet([module], {
+    async loadModule() {
+      return undefined;
+    },
+  });
   return compileYangModules(moduleSet, options);
 }
 
@@ -18,13 +29,21 @@ function asLoaded(schema: ReturnType<typeof compileYangModules>) {
   return JSON.parse(JSON.stringify(serializeCompiledSchema(schema)));
 }
 
-function expectFormatError(payload: unknown, code: CompiledSchemaFormatError["code"], messagePart?: string) {
+function expectFormatError(
+  payload: unknown,
+  code: CompiledSchemaFormatError["code"],
+  messagePart?: string,
+) {
   try {
     deserializeCompiledSchema(payload);
   } catch (error) {
     expect(error).toBeInstanceOf(CompiledSchemaFormatError);
     expect((error as CompiledSchemaFormatError).code).toBe(code);
-    if (messagePart) expect((error as CompiledSchemaFormatError).message).toContain(messagePart);
+    if (messagePart) {
+      expect((error as CompiledSchemaFormatError).message).toContain(
+        messagePart,
+      );
+    }
     return;
   }
   throw new Error(`expected a ${code} deserialization error`);
@@ -45,7 +64,9 @@ describe("serialization coverage: serialize-side arms", () => {
       } catch (error) {
         expect(error).toBeInstanceOf(CompiledSchemaFormatError);
         expect((error as CompiledSchemaFormatError).code).toBe("structure");
-        expect((error as CompiledSchemaFormatError).message).toContain("Expected a CompiledYangSchema object");
+        expect((error as CompiledSchemaFormatError).message).toContain(
+          "Expected a CompiledYangSchema object",
+        );
       }
     }
   });
@@ -57,8 +78,12 @@ describe("serialization coverage: serialize-side arms", () => {
       serializeCompiledSchema(new Foo() as never);
       throw new Error("expected an unsupported-value error");
     } catch (error) {
-      expect((error as CompiledSchemaFormatError).code).toBe("unsupported-value");
-      expect((error as CompiledSchemaFormatError).message).toContain("the schema holds a Foo instance");
+      expect((error as CompiledSchemaFormatError).code).toBe(
+        "unsupported-value",
+      );
+      expect((error as CompiledSchemaFormatError).message).toContain(
+        "the schema holds a Foo instance",
+      );
     }
     const withSymbol = asLoaded(schema);
     withSymbol.schema.roots[0].poison = Symbol("x");
@@ -66,7 +91,9 @@ describe("serialization coverage: serialize-side arms", () => {
       serializeCompiledSchema(withSymbol.schema);
       throw new Error("expected an unsupported-value error");
     } catch (error) {
-      expect((error as CompiledSchemaFormatError).message).toContain("a symbol");
+      expect((error as CompiledSchemaFormatError).message).toContain(
+        "a symbol",
+      );
     }
     const withBigint = asLoaded(schema);
     withBigint.schema.roots[0].poison = BigInt(1);
@@ -74,7 +101,9 @@ describe("serialization coverage: serialize-side arms", () => {
       serializeCompiledSchema(withBigint.schema);
       throw new Error("expected an unsupported-value error");
     } catch (error) {
-      expect((error as CompiledSchemaFormatError).message).toContain("a bigint");
+      expect((error as CompiledSchemaFormatError).message).toContain(
+        "a bigint",
+      );
     }
   });
 
@@ -90,8 +119,12 @@ describe("serialization coverage: serialize-side arms", () => {
       serializeCompiledSchema(withUndefined.schema);
       throw new Error("expected an unsupported-value error");
     } catch (error) {
-      expect((error as CompiledSchemaFormatError).code).toBe("unsupported-value");
-      expect((error as CompiledSchemaFormatError).message).toContain("roots[0]");
+      expect((error as CompiledSchemaFormatError).code).toBe(
+        "unsupported-value",
+      );
+      expect((error as CompiledSchemaFormatError).message).toContain(
+        "roots[0]",
+      );
     }
   });
 
@@ -109,7 +142,11 @@ describe("serialization coverage: envelope and primitive arms", () => {
   it("names the missing version in the refusal", async () => {
     const schema = await compile(FACTORY);
     const payload = serializeCompiledSchema(schema);
-    expectFormatError({ format: COMPILED_SCHEMA_FORMAT, schema: payload.schema }, "version", "missing");
+    expectFormatError(
+      { format: COMPILED_SCHEMA_FORMAT, schema: payload.schema },
+      "version",
+      "missing",
+    );
   });
 
   it("describes primitive values in string refusals", async () => {
@@ -149,8 +186,16 @@ describe("serialization coverage: node-level refusals", () => {
     broken.schema.roots[0].source.location = "nope";
     expectFormatError(broken, "structure", "location must be an object");
     const broken2 = await payload();
-    broken2.schema.roots[0].source.location = { offset: "x", line: 1, column: 2 };
-    expectFormatError(broken2, "structure", "location needs numeric offset, line and column");
+    broken2.schema.roots[0].source.location = {
+      offset: "x",
+      line: 1,
+      column: 2,
+    };
+    expectFormatError(
+      broken2,
+      "structure",
+      "location needs numeric offset, line and column",
+    );
   });
 
   it("refuses malformed source statements", async () => {
@@ -158,7 +203,11 @@ describe("serialization coverage: node-level refusals", () => {
     broken.schema.roots[0].source = "nope";
     expectFormatError(broken, "structure", "expected a statement object");
     const broken2 = await payload();
-    broken2.schema.roots[0].source = { keyword: 42, children: [], location: { offset: 0, line: 1, column: 1 } };
+    broken2.schema.roots[0].source = {
+      keyword: 42,
+      children: [],
+      location: { offset: 0, line: 1, column: 1 },
+    };
     expectFormatError(broken2, "structure", "keyword must be a string");
     const broken3 = await payload();
     broken3.schema.roots[0].source = { keyword: "container", children: [] };
@@ -177,7 +226,11 @@ describe("serialization coverage: node-level refusals", () => {
   it("refuses non-array feature requirements", async () => {
     const broken = await payload();
     broken.schema.roots[0].featureRequirements = "nope";
-    expectFormatError(broken, "structure", "featureRequirements must be an array");
+    expectFormatError(
+      broken,
+      "structure",
+      "featureRequirements must be an array",
+    );
   });
 });
 
@@ -200,15 +253,38 @@ describe("serialization coverage: operation and module refusals", () => {
 
   it("refuses modules that are not module statements and modules without a name", async () => {
     const broken = await payload();
-    broken.schema.modules = [{ keyword: "container", argument: "x", children: [], location: { offset: 0, line: 1, column: 1 } }];
-    expectFormatError(broken, "structure", "expected a module or submodule statement");
+    broken.schema.modules = [
+      {
+        keyword: "container",
+        argument: "x",
+        children: [],
+        location: { offset: 0, line: 1, column: 1 },
+      },
+    ];
+    expectFormatError(
+      broken,
+      "structure",
+      "expected a module or submodule statement",
+    );
     const broken2 = await payload();
-    broken2.schema.modules = [{ keyword: "module", children: [], location: { offset: 0, line: 1, column: 1 } }];
+    broken2.schema.modules = [
+      {
+        keyword: "module",
+        children: [],
+        location: { offset: 0, line: 1, column: 1 },
+      },
+    ];
     expectFormatError(broken2, "structure", "module name is required");
   });
 
   it("refuses non-array top-level collections", async () => {
-    for (const key of ["operations", "identities", "diagnostics", "modules", "submodules"]) {
+    for (const key of [
+      "operations",
+      "identities",
+      "diagnostics",
+      "modules",
+      "submodules",
+    ]) {
       const broken = await payload();
       broken.schema[key] = "nope";
       expectFormatError(broken, "structure", `schema: ${key} must be an array`);
@@ -218,7 +294,9 @@ describe("serialization coverage: operation and module refusals", () => {
 
 describe("serialization coverage: real revived shapes", () => {
   it("revives mount-point nodes and their index", async () => {
-    const schema = await compile(`module mounted { yang-version 1.1; namespace "urn:mounted"; prefix m; container root { mount-point "root"; leaf name { type string; } } }`);
+    const schema = await compile(
+      `module mounted { yang-version 1.1; namespace "urn:mounted"; prefix m; container root { mount-point "root"; leaf name { type string; } } }`,
+    );
     expect(schema.mountPoints["mounted:root"]).toHaveLength(1);
     const revived = deserializeCompiledSchema(asLoaded(schema));
     expect(revived).toEqual(schema);
@@ -228,25 +306,36 @@ describe("serialization coverage: real revived shapes", () => {
   });
 
   it("revives feature-disabled enum values", async () => {
-    const schema = await compile(`module gated { yang-version 1.1; namespace "urn:gated"; prefix g; feature advanced; typedef base-enum { type enumeration { enum manual; enum turbo { if-feature advanced; } } } container c { leaf mode { type base-enum; } } }`, { enabledFeatures: new Set() });
+    const schema = await compile(
+      `module gated { yang-version 1.1; namespace "urn:gated"; prefix g; feature advanced; typedef base-enum { type enumeration { enum manual; enum turbo { if-feature advanced; } } } container c { leaf mode { type base-enum; } } }`,
+      { enabledFeatures: new Set() },
+    );
     const leaf = schema.roots[0]!.children[0]!;
     expect(leaf.featureDisabledValues).toEqual(["turbo"]);
     const revived = deserializeCompiledSchema(asLoaded(schema));
     expect(revived).toEqual(schema);
-    expect(revived.roots[0]!.children[0]!.featureDisabledValues).toEqual(["turbo"]);
+    expect(revived.roots[0]!.children[0]!.featureDisabledValues).toEqual([
+      "turbo",
+    ]);
   });
 
   it("derives parentSchemaPath for nested actions", async () => {
-    const schema = await compile(`module nested { yang-version 1.1; namespace "urn:nested"; prefix n; container c { action a { input { leaf x { type string; } } } } }`);
+    const schema = await compile(
+      `module nested { yang-version 1.1; namespace "urn:nested"; prefix n; container c { action a { input { leaf x { type string; } } } } }`,
+    );
     expect(schema.operations).toHaveLength(1);
     expect(schema.operations[0]!.schemaPath).toHaveLength(2);
     const revived = deserializeCompiledSchema(asLoaded(schema));
     expect(revived).toEqual(schema);
-    expect(revived.operations[0]!.parentSchemaPath).toEqual([{ module: "nested", name: "c" }]);
+    expect(revived.operations[0]!.parentSchemaPath).toEqual([
+      { module: "nested", name: "c" },
+    ]);
   });
 
   it("revives diagnostics from a broken compilation", async () => {
-    const schema = await compile(`module broken { yang-version 1.1; namespace "urn:broken"; prefix b; container c { leaf l { type widget; } } }`);
+    const schema = await compile(
+      `module broken { yang-version 1.1; namespace "urn:broken"; prefix b; container c { leaf l { type widget; } } }`,
+    );
     expect(schema.diagnostics.length).toBeGreaterThan(0);
     const revived = deserializeCompiledSchema(asLoaded(schema));
     expect(revived).toEqual(schema);
