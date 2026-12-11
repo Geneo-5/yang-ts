@@ -1,8 +1,8 @@
 {
-    "car" : {},
-    "fc-restconf" : {
-        "web" : {
-            "port": ":8080"
-        }
+  "car": {},
+  "fc-restconf": {
+    "web": {
+      "port": ":8080"
     }
+  }
 }
