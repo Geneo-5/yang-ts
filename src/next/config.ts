@@ -49,7 +49,8 @@ export function withYangEngine(
         "The engine needs no server runtime, so drop the override or drop the helper.",
     );
   }
-  const images: { [key: string]: unknown; unoptimized?: boolean | undefined } = { ...config.images };
+  const images: { [key: string]: unknown; unoptimized?: boolean | undefined } =
+    { ...config.images };
   if (images.unoptimized === false) {
     throw new Error(
       "withYangEngine requires images.unoptimized: true — an exported site has no image optimizer server to call.",
@@ -59,15 +60,24 @@ export function withYangEngine(
   config.images = images;
   config.output = "export";
   if (options.basePath !== undefined) {
-    if (config.basePath === undefined) config.basePath = options.basePath;
-    if (config.assetPrefix === undefined) config.assetPrefix = options.basePath;
+    if (config.basePath === undefined) {
+      config.basePath = options.basePath;
+    }
+    if (config.assetPrefix === undefined) {
+      config.assetPrefix = options.basePath;
+    }
     // One source feeds basePath, assetPrefix and the inlined constant the
     // browser reads (yangAssetUrl) — an explicit caller entry is never overridden.
     const env: { [key: string]: unknown } = { ...config.env };
-    if (env.NEXT_PUBLIC_BASE_PATH === undefined) env.NEXT_PUBLIC_BASE_PATH = options.basePath;
+    if (env.NEXT_PUBLIC_BASE_PATH === undefined) {
+      env.NEXT_PUBLIC_BASE_PATH = options.basePath;
+    }
     config.env = env;
   }
-  if (options.trailingSlash !== undefined && config.trailingSlash === undefined) {
+  if (
+    options.trailingSlash !== undefined &&
+    config.trailingSlash === undefined
+  ) {
     config.trailingSlash = options.trailingSlash;
   }
   return config;
