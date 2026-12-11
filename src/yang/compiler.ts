@@ -11,18 +11,33 @@ import { createFamilyIndex, type ScopeLevel } from "./family-index.js";
 import { createIdentityCompiler } from "./identities.js";
 
 /** The document (module or submodule) named `documentName`, or `undefined`. */
-export function documentOf(schema: CompiledYangSchema, documentName: string): YangModule | undefined {
-  return schema.modules.find(module => module.argument === documentName)
-    ?? schema.submodules.find(submodule => submodule.argument === documentName);
+export function documentOf(
+  schema: CompiledYangSchema,
+  documentName: string,
+): YangModule | undefined {
+  return (
+    schema.modules.find((module) => module.argument === documentName) ??
+    schema.submodules.find((submodule) => submodule.argument === documentName)
+  );
 }
 
 /** The namespace URN that unprefixed node tests of expressions belong to (RFC 7950 §6.4.1). */
-export function documentNamespace(schema: CompiledYangSchema, documentName: string): string | undefined {
+export function documentNamespace(
+  schema: CompiledYangSchema,
+  documentName: string,
+): string | undefined {
   const doc = documentOf(schema, documentName);
-  if (!doc) return undefined;
+  if (!doc) {
+    return undefined;
+  }
   const belongsTo = childOf(doc, "belongs-to");
-  const parent = belongsTo && schema.modules.find(module => module.argument === belongsTo.argument);
-  return childOf(doc, "namespace")?.argument ?? (parent ? childOf(parent, "namespace")?.argument : undefined);
+  const parent =
+    belongsTo &&
+    schema.modules.find((module) => module.argument === belongsTo.argument);
+  return (
+    childOf(doc, "namespace")?.argument ??
+    (parent ? childOf(parent, "namespace")?.argument : undefined)
+  );
 }
 
 /**
@@ -33,27 +48,55 @@ export function documentNamespace(schema: CompiledYangSchema, documentName: stri
  * and imports. Prefixes of other submodules (siblings) are never in scope.
  * A document's own declarations win over the parent's on collision.
  */
-export function documentNamespacePrefixes(schema: CompiledYangSchema, documentName: string): Record<string, string> {
+export function documentNamespacePrefixes(
+  schema: CompiledYangSchema,
+  documentName: string,
+): Record<string, string> {
   const map: Record<string, string> = {};
   const put = (prefix: string | undefined, namespace: string | undefined) => {
-    if (prefix && namespace && map[prefix] === undefined) map[prefix] = namespace;
+    if (prefix && namespace && map[prefix] === undefined) {
+      map[prefix] = namespace;
+    }
   };
   const doc = documentOf(schema, documentName);
-  if (!doc) return map;
+  if (!doc) {
+    return map;
+  }
   const belongsTo = childOf(doc, "belongs-to");
-  const parent = belongsTo && schema.modules.find(module => module.argument === belongsTo.argument);
+  const parent =
+    belongsTo &&
+    schema.modules.find((module) => module.argument === belongsTo.argument);
   if (belongsTo && parent) {
     // The submodule's belongs-to prefix resolves in the parent's namespace.
-    for (const importNode of [...childrenOf(parent, "import"), ...childrenOf(doc, "import")]) {
-      const imported = schema.modules.find(module => module.argument === importNode.argument);
-      put(childOf(importNode, "prefix")?.argument, imported && childOf(imported, "namespace")?.argument);
+    for (const importNode of [
+      ...childrenOf(parent, "import"),
+      ...childrenOf(doc, "import"),
+    ]) {
+      const imported = schema.modules.find(
+        (module) => module.argument === importNode.argument,
+      );
+      put(
+        childOf(importNode, "prefix")?.argument,
+        imported && childOf(imported, "namespace")?.argument,
+      );
     }
-    put(childOf(parent, "prefix")?.argument, childOf(parent, "namespace")?.argument);
-    put(childOf(belongsTo, "prefix")?.argument, childOf(parent, "namespace")?.argument);
+    put(
+      childOf(parent, "prefix")?.argument,
+      childOf(parent, "namespace")?.argument,
+    );
+    put(
+      childOf(belongsTo, "prefix")?.argument,
+      childOf(parent, "namespace")?.argument,
+    );
   } else {
     for (const importNode of childrenOf(doc, "import")) {
-      const imported = schema.modules.find(module => module.argument === importNode.argument);
-      put(childOf(importNode, "prefix")?.argument, imported && childOf(imported, "namespace")?.argument);
+      const imported = schema.modules.find(
+        (module) => module.argument === importNode.argument,
+      );
+      put(
+        childOf(importNode, "prefix")?.argument,
+        imported && childOf(imported, "namespace")?.argument,
+      );
     }
     put(childOf(doc, "prefix")?.argument, childOf(doc, "namespace")?.argument);
   }
@@ -66,10 +109,21 @@ export function documentNamespacePrefixes(schema: CompiledYangSchema, documentNa
  * (RFC 7950 §6.4.1). Included submodules contribute nothing; prefer
  * `documentNamespacePrefixes` when the declaring document may be a submodule.
  */
-export function moduleNamespacePrefixes(schema: CompiledYangSchema, moduleName: string): Record<string, string> {
+export function moduleNamespacePrefixes(
+  schema: CompiledYangSchema,
+  moduleName: string,
+): Record<string, string> {
   return documentNamespacePrefixes(schema, moduleName);
 }
-export type SchemaNodeKind = "container" | "list" | "leaf" | "leaf-list" | "choice" | "case" | "anydata" | "anyxml";
+export type SchemaNodeKind =
+  | "container"
+  | "list"
+  | "leaf"
+  | "leaf-list"
+  | "choice"
+  | "case"
+  | "anydata"
+  | "anyxml";
 export interface CompiledSchemaNode {
   kind: SchemaNodeKind;
   name: string;
@@ -126,12 +180,32 @@ export interface CompiledIdentity {
   source: YangStatement;
 }
 export interface CompilerDiagnostic {
-  code: "duplicate-node" | "unresolved-prefix" | "unresolved-augment" | "unresolved-grouping" |
-    "uses-cycle" | "augment-conflict" | "invalid-key" | "unresolved-type" | "typedef-cycle" |
-    "unresolved-feature" | "invalid-feature-expression" | "unresolved-deviation" | "invalid-deviation" |
-    "unresolved-refine" | "invalid-refine" | "unresolved-identity" | "identity-cycle" |
-    "invalid-augment-target" | "invalid-augment-child" | "invalid-statement-cardinality" |
-    "invalid-type-restriction" | "budget-exceeded" | "invalid-metadata" | "invalid-schema-mount" | "pending-pattern";
+  code:
+    | "duplicate-node"
+    | "unresolved-prefix"
+    | "unresolved-augment"
+    | "unresolved-grouping"
+    | "uses-cycle"
+    | "augment-conflict"
+    | "invalid-key"
+    | "unresolved-type"
+    | "typedef-cycle"
+    | "unresolved-feature"
+    | "invalid-feature-expression"
+    | "unresolved-deviation"
+    | "invalid-deviation"
+    | "unresolved-refine"
+    | "invalid-refine"
+    | "unresolved-identity"
+    | "identity-cycle"
+    | "invalid-augment-target"
+    | "invalid-augment-child"
+    | "invalid-statement-cardinality"
+    | "invalid-type-restriction"
+    | "budget-exceeded"
+    | "invalid-metadata"
+    | "invalid-schema-mount"
+    | "pending-pattern";
   message: string;
   module: string;
   source: YangStatement;
@@ -157,14 +231,25 @@ export interface YangCompilerOptions {
   };
 }
 
-const DATA_KINDS = new Set<SchemaNodeKind>(["container", "list", "leaf", "leaf-list", "choice", "case", "anydata", "anyxml"]);
+const DATA_KINDS = new Set<SchemaNodeKind>([
+  "container",
+  "list",
+  "leaf",
+  "leaf-list",
+  "choice",
+  "case",
+  "anydata",
+  "anyxml",
+]);
 
 /**
  * RFC 7952: collect the metadata substatements of a statement, keyed by
  * substatement keyword (source-linked, like `properties`). Returns `undefined`
  * when the statement carries no metadata statement.
  */
-function metadataOf(statement: YangStatement): Record<string, YangStatement[]> | undefined {
+function metadataOf(
+  statement: YangStatement,
+): Record<string, YangStatement[]> | undefined {
   const metadata: Record<string, YangStatement[]> = {};
   for (const child of childrenOf(statement, "metadata")) {
     for (const substatement of child.children) {
@@ -174,45 +259,81 @@ function metadataOf(statement: YangStatement): Record<string, YangStatement[]> |
   return Object.keys(metadata).length ? metadata : undefined;
 }
 
-const revisionOf = (module: YangModule) => childOf(module, "revision")?.argument ?? "";
-const moduleId = (module: YangModule) => `${module.argument}@${revisionOf(module)}`;
+const revisionOf = (module: YangModule) =>
+  childOf(module, "revision")?.argument ?? "";
+const moduleId = (module: YangModule) =>
+  `${module.argument}@${revisionOf(module)}`;
 
-function importedModule(context: YangModule, prefix: string, modules: readonly YangModule[]): YangModule | undefined {
-  if (childOf(context, "prefix")?.argument === prefix) return context;
+function importedModule(
+  context: YangModule,
+  prefix: string,
+  modules: readonly YangModule[],
+): YangModule | undefined {
+  if (childOf(context, "prefix")?.argument === prefix) {
+    return context;
+  }
   const belongsTo = childOf(context, "belongs-to");
   if (belongsTo && childOf(belongsTo, "prefix")?.argument === prefix) {
-    return modules.find(module => module.argument === belongsTo.argument);
+    return modules.find((module) => module.argument === belongsTo.argument);
   }
-  const importNode = childrenOf(context, "import").find(item => childOf(item, "prefix")?.argument === prefix);
+  const importNode = childrenOf(context, "import").find(
+    (item) => childOf(item, "prefix")?.argument === prefix,
+  );
   const name = importNode?.argument;
-  const candidates = modules.filter(candidate => candidate.argument === name);
-  const pinnedRevision = importNode && childOf(importNode, "revision-date")?.argument;
-  if (pinnedRevision) return candidates.find(candidate => revisionOf(candidate) === pinnedRevision);
-  return candidates.sort((a, b) => revisionOf(b).localeCompare(revisionOf(a)))[0];
+  const candidates = modules.filter((candidate) => candidate.argument === name);
+  const pinnedRevision =
+    importNode && childOf(importNode, "revision-date")?.argument;
+  if (pinnedRevision) {
+    return candidates.find(
+      (candidate) => revisionOf(candidate) === pinnedRevision,
+    );
+  }
+  return candidates.sort((a, b) =>
+    revisionOf(b).localeCompare(revisionOf(a)),
+  )[0];
 }
 
-function resolveQName(context: YangModule, qname: string, modules: readonly YangModule[]): { module: YangModule; name: string } | undefined {
+function resolveQName(
+  context: YangModule,
+  qname: string,
+  modules: readonly YangModule[],
+): { module: YangModule; name: string } | undefined {
   const split = qname.split(":");
-  if (split.length === 1) return { module: context, name: split[0]! };
-  if (split.length !== 2) return undefined;
+  if (split.length === 1) {
+    return { module: context, name: split[0]! };
+  }
+  if (split.length !== 2) {
+    return undefined;
+  }
   const module = importedModule(context, split[0]!, modules);
   return module ? { module, name: split[1]! } : undefined;
 }
 
 function dataChildren(node: YangStatement): YangStatement[] {
-  return node.children.filter(child => DATA_KINDS.has(child.keyword as SchemaNodeKind) || child.keyword === "uses");
+  return node.children.filter(
+    (child) =>
+      DATA_KINDS.has(child.keyword as SchemaNodeKind) ||
+      child.keyword === "uses",
+  );
 }
 
 /** Compile data trees and apply schema-node augments; type and expression statements remain source-linked for later passes. */
-export function compileYangModules(moduleSet: YangModuleSet, options: YangCompilerOptions = {}): CompiledYangSchema {
+export function compileYangModules(
+  moduleSet: YangModuleSet,
+  options: YangCompilerOptions = {},
+): CompiledYangSchema {
   const diagnostics: CompilerDiagnostic[] = [];
   // RFC 8528 §3.3: mount-point index keyed by `module:label`. The module where
   // a grouping is USED binds the label (per the extension's description).
   const mountPoints: Record<string, CompiledSchemaNode[]> = {};
   const addMountPoint = (node: CompiledSchemaNode): void => {
-    if (!node.mountPoint) return;
+    if (!node.mountPoint) {
+      return;
+    }
     const label = node.mountPoint.argument?.trim();
-    if (!label) return;
+    if (!label) {
+      return;
+    }
     const key = `${node.module}:${label}`;
     (mountPoints[key] ??= []).push(node);
   };
@@ -231,53 +352,101 @@ export function compileYangModules(moduleSet: YangModuleSet, options: YangCompil
     for (const node of nodes) {
       const revision = childOf(node, "revision")?.argument ?? "";
       const existing = byName.get(node.argument ?? "");
-      byName.set(node.argument ?? "", existing && (childOf(existing, "revision")?.argument ?? "") >= revision ? existing : node);
+      byName.set(
+        node.argument ?? "",
+        existing && (childOf(existing, "revision")?.argument ?? "") >= revision
+          ? existing
+          : node,
+      );
     }
     return [...byName.values()];
   };
   const modules = newestPerName(moduleSet.modules);
   const submodules = newestPerName(moduleSet.submodules);
   const roots: CompiledSchemaNode[] = [];
-  const report = (code: CompilerDiagnostic["code"], message: string, module: YangModule, source: YangStatement) =>
-    diagnostics.push({ code, message, module: module.argument, source });
+  const report = (
+    code: CompilerDiagnostic["code"],
+    message: string,
+    module: YangModule,
+    source: YangStatement,
+  ) => diagnostics.push({ code, message, module: module.argument, source });
   /** Resolve a type reference to its underlying built-in name without emitting diagnostics. */
-  const resolveBuiltinQuietly = (owner: YangModule, type: YangStatement, seen: ReadonlySet<string> = new Set(), scope: readonly ScopeLevel[] = []): string | undefined => {
+  const resolveBuiltinQuietly = (
+    owner: YangModule,
+    type: YangStatement,
+    seen: ReadonlySet<string> = new Set(),
+    scope: readonly ScopeLevel[] = [],
+  ): string | undefined => {
     const name = type.argument ?? "";
-    if (builtinTypes.has(name)) return name;
+    if (builtinTypes.has(name)) {
+      return name;
+    }
     const entry = name.includes(":")
       ? (() => {
-        const resolved = resolveQName(owner, name, modules);
-        return resolved ? familyIndexOf(resolved.module).typedefs.get(resolved.name) : undefined;
-      })()
+          const resolved = resolveQName(owner, name, modules);
+          return resolved
+            ? familyIndexOf(resolved.module).typedefs.get(resolved.name)
+            : undefined;
+        })()
       : findSymbol("typedef", scope, owner, name);
-    if (!entry) return undefined;
+    if (!entry) {
+      return undefined;
+    }
     const key = `${moduleId(entry.document)}:${entry.statement.argument ?? ""}`;
-    if (seen.has(key)) return undefined;
+    if (seen.has(key)) {
+      return undefined;
+    }
     const baseType = childOf(entry.statement, "type");
-    if (!baseType) return undefined;
-    return resolveBuiltinQuietly(entry.document, baseType, new Set([...seen, key]), entry.scope);
+    if (!baseType) {
+      return undefined;
+    }
+    return resolveBuiltinQuietly(
+      entry.document,
+      baseType,
+      new Set([...seen, key]),
+      entry.scope,
+    );
   };
-  const checkDuplicates = (nodes: readonly CompiledSchemaNode[], owner: YangModule) => {
+  const checkDuplicates = (
+    nodes: readonly CompiledSchemaNode[],
+    owner: YangModule,
+  ) => {
     const seen = new Set<string>();
     for (const node of nodes) {
       const key = `${node.module}:${node.name}`;
-      if (seen.has(key)) report("duplicate-node", `Duplicate schema node '${key}'`, owner, node.source);
+      if (seen.has(key)) {
+        report(
+          "duplicate-node",
+          `Duplicate schema node '${key}'`,
+          owner,
+          node.source,
+        );
+      }
       seen.add(key);
     }
   };
-  const submodulesFor = (module: YangModule): YangModule[] => submodules.filter(submodule =>
-    childOf(submodule, "belongs-to")?.argument === module.argument,
-  );
+  const submodulesFor = (module: YangModule): YangModule[] =>
+    submodules.filter(
+      (submodule) =>
+        childOf(submodule, "belongs-to")?.argument === module.argument,
+    );
   const parentModuleFor = (context: YangModule): YangModule => {
     const parentName = childOf(context, "belongs-to")?.argument;
-    return parentName ? modules.find(module => module.argument === parentName) ?? context : context;
+    return parentName
+      ? (modules.find((module) => module.argument === parentName) ?? context)
+      : context;
   };
   const relatedSources = (context: YangModule): YangModule[] => {
     const parent = parentModuleFor(context);
     return [parent, ...submodulesFor(parent)];
   };
-  const canonicalModule = (context: YangModule): YangModule => parentModuleFor(context);
-  const { familyIndexOf, findSymbol } = createFamilyIndex({ parentModuleFor, moduleId, submodulesFor });
+  const canonicalModule = (context: YangModule): YangModule =>
+    parentModuleFor(context);
+  const { familyIndexOf, findSymbol } = createFamilyIndex({
+    parentModuleFor,
+    moduleId,
+    submodulesFor,
+  });
   const builtinTypes = BUILTIN_TYPES;
   const { featureRequirementsEnabled } = createFeatureEvaluator({
     modules,
@@ -288,24 +457,47 @@ export function compileYangModules(moduleSet: YangModuleSet, options: YangCompil
     relatedSources,
     canonicalModule,
   });
-  const resolveType = (owner: YangModule, type: YangStatement, stack: readonly string[] = [], scope: readonly ScopeLevel[] = []): { name?: string; chain: YangStatement[]; chainModules: string[] } => {
+  const resolveType = (
+    owner: YangModule,
+    type: YangStatement,
+    stack: readonly string[] = [],
+    scope: readonly ScopeLevel[] = [],
+  ): { name?: string; chain: YangStatement[]; chainModules: string[] } => {
     const typeName = type.argument ?? "";
-    if (builtinTypes.has(typeName)) return { name: typeName, chain: [], chainModules: [] };
+    if (builtinTypes.has(typeName)) {
+      return { name: typeName, chain: [], chainModules: [] };
+    }
     const entry = typeName.includes(":")
       ? (() => {
-        const resolved = resolveQName(owner, typeName, modules);
-        return resolved ? familyIndexOf(resolved.module).typedefs.get(resolved.name) : undefined;
-      })()
+          const resolved = resolveQName(owner, typeName, modules);
+          return resolved
+            ? familyIndexOf(resolved.module).typedefs.get(resolved.name)
+            : undefined;
+        })()
       : findSymbol("typedef", scope, owner, typeName);
-    if (!entry) return { chain: [], chainModules: [] };
+    if (!entry) {
+      return { chain: [], chainModules: [] };
+    }
     const key = `${moduleId(entry.document)}:${entry.statement.argument ?? ""}`;
     if (stack.includes(key)) {
-      report("typedef-cycle", `Typedef cycle: ${[...stack, key].join(" -> ")}`, owner, type);
+      report(
+        "typedef-cycle",
+        `Typedef cycle: ${[...stack, key].join(" -> ")}`,
+        owner,
+        type,
+      );
       return { chain: [], chainModules: [] };
     }
     const baseType = childOf(entry.statement, "type");
-    if (!baseType) return { chain: [], chainModules: [] };
-    const base = resolveType(entry.document, baseType, [...stack, key], entry.scope);
+    if (!baseType) {
+      return { chain: [], chainModules: [] };
+    }
+    const base = resolveType(
+      entry.document,
+      baseType,
+      [...stack, key],
+      entry.scope,
+    );
     // chainModules[i] names the module that declared chain[i] so callers can
     // compile statements nested in each typedef (e.g. leafref paths) in the
     // typedef's own prefix context, whatever module ends up using the type.
@@ -315,144 +507,359 @@ export function compileYangModules(moduleSet: YangModuleSet, options: YangCompil
       chainModules: [entry.document.argument ?? "", ...base.chainModules],
     };
   };
-  for (const module of modules) for (const source of [module, ...submodulesFor(module)]) validateStatementShape(source, { report, resolveBuiltinQuietly: (owner, type) => resolveBuiltinQuietly(owner, type) });
+  for (const module of modules) {
+    for (const source of [module, ...submodulesFor(module)]) {
+      validateStatementShape(source, {
+        report,
+        resolveBuiltinQuietly: (owner, type) =>
+          resolveBuiltinQuietly(owner, type),
+      });
+    }
+  }
 
   const { makeNode } = createNodeBuilder({
-    modules, submodules,
+    modules,
+    submodules,
     maxSchemaNodes: options.budget?.maxSchemaNodes,
     enabledFeatures: options.enabledFeatures,
-    report, resolveQName, familyIndexOf, findSymbol, featureRequirementsEnabled,
-    resolveType, checkDuplicates, metadataOf, dataChildren, dataKinds: DATA_KINDS,
+    report,
+    resolveQName,
+    familyIndexOf,
+    findSymbol,
+    featureRequirementsEnabled,
+    resolveType,
+    checkDuplicates,
+    metadataOf,
+    dataChildren,
+    dataKinds: DATA_KINDS,
   });
 
   for (const module of modules) {
     const ownerStatements = [module, ...submodulesFor(module)];
     for (const owner of ownerStatements) {
-      for (const statement of dataChildren(owner)) roots.push(...makeNode(statement, module, "", true, [], [], [], module, owner));
+      for (const statement of dataChildren(owner)) {
+        roots.push(
+          ...makeNode(statement, module, "", true, [], [], [], module, owner),
+        );
+      }
     }
   }
-  for (const module of modules) checkDuplicates(roots.filter(node => node.module === module.argument), module);
+  for (const module of modules) {
+    checkDuplicates(
+      roots.filter((node) => node.module === module.argument),
+      module,
+    );
+  }
 
-  const { qnamePath, operationAugments, pendingAugmentActions, pendingAugmentNotifications } = createAugmentApplier({
-    roots, modules, submodulesFor, canonicalModule,
+  const {
+    qnamePath,
+    operationAugments,
+    pendingAugmentActions,
+    pendingAugmentNotifications,
+  } = createAugmentApplier({
+    roots,
+    modules,
+    submodulesFor,
+    canonicalModule,
     enabledFeatures: options.enabledFeatures,
-    resolveQName, featureRequirementsEnabled, makeNode, normalizeChoiceChildren, checkDuplicates, report,
+    resolveQName,
+    featureRequirementsEnabled,
+    makeNode,
+    normalizeChoiceChildren,
+    checkDuplicates,
+    report,
     dataKinds: DATA_KINDS,
   });
 
   const operations: CompiledOperation[] = [];
   const compileOperation = (
-    module: YangModule, statement: YangStatement, parentPath = "",
+    module: YangModule,
+    statement: YangStatement,
+    parentPath = "",
     parentSchemaPath: readonly { module: string; name: string }[] = [],
     sourceModule: YangModule = module,
   ) => {
-    if (statement.keyword !== "rpc" && statement.keyword !== "action" && statement.keyword !== "notification") return;
+    if (
+      statement.keyword !== "rpc" &&
+      statement.keyword !== "action" &&
+      statement.keyword !== "notification"
+    ) {
+      return;
+    }
     const operationPath = `${parentPath}/${statement.argument ?? ""}`;
     // RFC 7950 §6.2.1: the operation and its input/output each scope the
     // definitions declared inside them to themselves and their descendants.
-    const operationScope: ScopeLevel[] = [{ statement, document: sourceModule }];
-    const compileScope = (scope: YangStatement | undefined, name: "input" | "output") => scope
-      ? dataChildren(scope).flatMap(child => makeNode(child, module, `${operationPath}/${name}`, true,
-        [...operationScope, { statement: scope, document: sourceModule }], [], [], module, sourceModule))
-      : [];
-    const data = statement.keyword === "notification"
-      ? dataChildren(statement).flatMap(child => makeNode(child, module, operationPath, false, operationScope, [], [], module, sourceModule))
-      : [];
+    const operationScope: ScopeLevel[] = [
+      { statement, document: sourceModule },
+    ];
+    const compileScope = (
+      scope: YangStatement | undefined,
+      name: "input" | "output",
+    ) =>
+      scope
+        ? dataChildren(scope).flatMap((child) =>
+            makeNode(
+              child,
+              module,
+              `${operationPath}/${name}`,
+              true,
+              [...operationScope, { statement: scope, document: sourceModule }],
+              [],
+              [],
+              module,
+              sourceModule,
+            ),
+          )
+        : [];
+    const data =
+      statement.keyword === "notification"
+        ? dataChildren(statement).flatMap((child) =>
+            makeNode(
+              child,
+              module,
+              operationPath,
+              false,
+              operationScope,
+              [],
+              [],
+              module,
+              sourceModule,
+            ),
+          )
+        : [];
     const operationMetadata = metadataOf(statement);
     operations.push({
-      kind: statement.keyword, name: statement.argument ?? "", module: module.argument, path: operationPath, source: statement,
-      schemaPath: [...parentSchemaPath, { module: module.argument, name: statement.argument ?? "" }],
+      kind: statement.keyword,
+      name: statement.argument ?? "",
+      module: module.argument,
+      path: operationPath,
+      source: statement,
+      schemaPath: [
+        ...parentSchemaPath,
+        { module: module.argument, name: statement.argument ?? "" },
+      ],
       parentSchemaPath: [...parentSchemaPath],
       ...(operationMetadata ? { metadata: operationMetadata } : {}),
       data,
-      input: compileScope(childOf(statement, "input"), "input"), output: compileScope(childOf(statement, "output"), "output"),
+      input: compileScope(childOf(statement, "input"), "input"),
+      output: compileScope(childOf(statement, "output"), "output"),
     });
   };
   for (const module of modules) {
     for (const source of [module, ...submodulesFor(module)]) {
       for (const statement of source.children) {
-        if (statement.keyword === "rpc" || statement.keyword === "notification") compileOperation(module, statement, "", [], source);
+        if (
+          statement.keyword === "rpc" ||
+          statement.keyword === "notification"
+        ) {
+          compileOperation(module, statement, "", [], source);
+        }
       }
     }
   }
-  const collectNestedActions = (nodes: readonly CompiledSchemaNode[], parentSchemaPath: readonly { module: string; name: string }[] = []) => {
+  const collectNestedActions = (
+    nodes: readonly CompiledSchemaNode[],
+    parentSchemaPath: readonly { module: string; name: string }[] = [],
+  ) => {
     for (const node of nodes) {
-      const operationModule = modules.find(module => module.argument === node.module);
-      const nodeSchemaPath = [...parentSchemaPath, { module: node.module, name: node.name }];
-      if (operationModule) for (const action of childrenOf(node.source, "action")) compileOperation(operationModule, action, node.path, nodeSchemaPath);
+      const operationModule = modules.find(
+        (module) => module.argument === node.module,
+      );
+      const nodeSchemaPath = [
+        ...parentSchemaPath,
+        { module: node.module, name: node.name },
+      ];
+      if (operationModule) {
+        for (const action of childrenOf(node.source, "action")) {
+          compileOperation(operationModule, action, node.path, nodeSchemaPath);
+        }
+      }
       collectNestedActions(node.children, nodeSchemaPath);
     }
   };
   collectNestedActions(roots);
   for (const action of pendingAugmentActions) {
-    compileOperation(action.module, action.statement, action.parentPath, action.schemaPath, action.source);
+    compileOperation(
+      action.module,
+      action.statement,
+      action.parentPath,
+      action.schemaPath,
+      action.source,
+    );
   }
   for (const notification of pendingAugmentNotifications) {
-    compileOperation(notification.module, notification.statement, notification.parentPath, notification.schemaPath, notification.source);
+    compileOperation(
+      notification.module,
+      notification.statement,
+      notification.parentPath,
+      notification.schemaPath,
+      notification.source,
+    );
   }
   for (const augment of operationAugments) {
-    const targetSchemaPath = (augment.scope === "data" ? augment.target : augment.target.slice(0, -1))
-      .map(part => ({ module: part.module.argument, name: part.name }));
-    const operation = operations.find(candidate => candidate.schemaPath.length === targetSchemaPath.length
-      && (augment.scope !== "data" || candidate.kind === "notification")
-      && candidate.schemaPath.every((part, index) => part.module === targetSchemaPath[index]?.module && part.name === targetSchemaPath[index]?.name));
+    const targetSchemaPath = (
+      augment.scope === "data" ? augment.target : augment.target.slice(0, -1)
+    ).map((part) => ({ module: part.module.argument, name: part.name }));
+    const operation = operations.find(
+      (candidate) =>
+        candidate.schemaPath.length === targetSchemaPath.length &&
+        (augment.scope !== "data" || candidate.kind === "notification") &&
+        candidate.schemaPath.every(
+          (part, index) =>
+            part.module === targetSchemaPath[index]?.module &&
+            part.name === targetSchemaPath[index]?.name,
+        ),
+    );
     if (!operation) {
-      report("unresolved-augment", `Augment target '${augment.statement.argument ?? ""}' was not found`, augment.module, augment.statement);
+      report(
+        "unresolved-augment",
+        `Augment target '${augment.statement.argument ?? ""}' was not found`,
+        augment.module,
+        augment.statement,
+      );
       continue;
     }
     const scope = augment.scope;
     const targetNodes = operation[scope];
-    const targetPath = scope === "data" ? operation.path : `${operation.path}/${scope}`;
+    const targetPath =
+      scope === "data" ? operation.path : `${operation.path}/${scope}`;
     const inheritedConfig = scope !== "data";
-    const allowedChildren = new Set(["choice", "container", "leaf", "leaf-list", "list", "uses"]);
-    const augmentChildren = augment.statement.children.filter(child => {
-      if (allowedChildren.has(child.keyword)) return true;
-      if (DATA_KINDS.has(child.keyword as SchemaNodeKind) || child.keyword === "uses" || child.keyword === "action" || child.keyword === "notification") {
-        report("invalid-augment-child", `Statement '${child.keyword}' cannot be added to an operation parameter node`, augment.module, child);
+    const allowedChildren = new Set([
+      "choice",
+      "container",
+      "leaf",
+      "leaf-list",
+      "list",
+      "uses",
+    ]);
+    const augmentChildren = augment.statement.children.filter((child) => {
+      if (allowedChildren.has(child.keyword)) {
+        return true;
+      }
+      if (
+        DATA_KINDS.has(child.keyword as SchemaNodeKind) ||
+        child.keyword === "uses" ||
+        child.keyword === "action" ||
+        child.keyword === "notification"
+      ) {
+        report(
+          "invalid-augment-child",
+          `Statement '${child.keyword}' cannot be added to an operation parameter node`,
+          augment.module,
+          child,
+        );
       }
       return false;
     });
-    const additions = augmentChildren.flatMap(child => makeNode(child, augment.module, targetPath, inheritedConfig, [], childrenOf(augment.statement, "when").map(item => ({ statement: item, holder: targetPath })), childrenOf(augment.statement, "if-feature").map(feature => ({ module: augment.module.argument, expression: feature.argument ?? "", source: feature })), augment.module, augment.source));
+    const additions = augmentChildren.flatMap((child) =>
+      makeNode(
+        child,
+        augment.module,
+        targetPath,
+        inheritedConfig,
+        [],
+        childrenOf(augment.statement, "when").map((item) => ({
+          statement: item,
+          holder: targetPath,
+        })),
+        childrenOf(augment.statement, "if-feature").map((feature) => ({
+          module: augment.module.argument,
+          expression: feature.argument ?? "",
+          source: feature,
+        })),
+        augment.module,
+        augment.source,
+      ),
+    );
     for (const addition of additions) {
-      if (targetNodes.some(child => child.module === addition.module && child.name === addition.name)) {
-        report("augment-conflict", `Augment adds duplicate node '${addition.name}' at '${targetPath}'`, augment.module, addition.source);
-      } else targetNodes.push(addition);
+      if (
+        targetNodes.some(
+          (child) =>
+            child.module === addition.module && child.name === addition.name,
+        )
+      ) {
+        report(
+          "augment-conflict",
+          `Augment adds duplicate node '${addition.name}' at '${targetPath}'`,
+          augment.module,
+          addition.source,
+        );
+      } else {
+        targetNodes.push(addition);
+      }
     }
     checkDuplicates(targetNodes, augment.module);
   }
-  applyDeviations({ modules, roots, operations, submodulesFor, qnamePath, resolveType, report });
+  applyDeviations({
+    modules,
+    roots,
+    operations,
+    submodulesFor,
+    qnamePath,
+    resolveType,
+    report,
+  });
 
   const identities = createIdentityCompiler({
-    modules, submodulesFor,
+    modules,
+    submodulesFor,
     enabledFeatures: options.enabledFeatures,
     featureRequirementsEnabled,
-    resolveQName, canonicalModule, report,
+    resolveQName,
+    canonicalModule,
+    report,
   });
   walkMountPoints(roots);
-  return { roots, operations, identities, diagnostics, modules, submodules, mountPoints };
+  return {
+    roots,
+    operations,
+    identities,
+    diagnostics,
+    modules,
+    submodules,
+    mountPoints,
+  };
 }
 
 /** Test transitive identity derivation using module-qualified `module:name` identities. */
-export function isIdentityDerivedFrom(schema: CompiledYangSchema, identityRef: string, baseRef: string): boolean {
+export function isIdentityDerivedFrom(
+  schema: CompiledYangSchema,
+  identityRef: string,
+  baseRef: string,
+): boolean {
   const toIdentityId = (value: string): string | undefined => {
     const separator = value.indexOf(":");
-    if (separator < 0) return undefined;
+    if (separator < 0) {
+      return undefined;
+    }
     const moduleName = value.slice(0, separator);
     const identityName = value.slice(separator + 1);
-    const module = schema.modules.filter(candidate => candidate.argument === moduleName)
+    const module = schema.modules
+      .filter((candidate) => candidate.argument === moduleName)
       .sort((a, b) => revisionOf(b).localeCompare(revisionOf(a)))[0];
     return module ? `${module.argument}:${identityName}` : undefined;
   };
   const target = toIdentityId(baseRef);
   const start = toIdentityId(identityRef);
-  if (!target || !start || start === target) return false;
-  const byId = new Map<string, CompiledIdentity>(schema.identities.map(identity => [`${identity.module}:${identity.name}`, identity]));
+  if (!target || !start || start === target) {
+    return false;
+  }
+  const byId = new Map<string, CompiledIdentity>(
+    schema.identities.map((identity) => [
+      `${identity.module}:${identity.name}`,
+      identity,
+    ]),
+  );
   const visited = new Set<string>();
   const pending = [...(byId.get(start)?.bases ?? [])];
   while (pending.length) {
     const current = pending.pop()!;
-    if (current === target) return true;
-    if (visited.has(current)) continue;
+    if (current === target) {
+      return true;
+    }
+    if (visited.has(current)) {
+      continue;
+    }
     visited.add(current);
     pending.push(...(byId.get(current)?.bases ?? []));
   }
