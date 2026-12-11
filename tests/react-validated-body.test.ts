@@ -9,11 +9,18 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { createElement, type ReactElement } from "react";
 import { parseXml } from "./dom.js";
-import { handleYangTask, type YangCompileResult, type YangWorkerReply, type YangWorkerRequest } from "../src/react/index.js";
+import {
+  handleYangTask,
+  type YangCompileResult,
+  type YangWorkerReply,
+  type YangWorkerRequest,
+} from "../src/react/index.js";
 import { useValidatedGetBody } from "../src/react/index.js";
 import type { CompiledYangSchema } from "../src/yang/compiler.js";
 
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+(
+  globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
 
 const SCHEMA_SOURCE = `module w { yang-version 1.1; namespace "urn:w"; prefix w;
   container device {
@@ -34,15 +41,24 @@ const VALID_BODY = { "w:device": { name: "r1", speed: 100 } };
 const INVALID_BODY = { "w:device": { speed: 100 } };
 
 /** Emulates the postMessage transport exactly (same contract as yang-worker.test.ts). */
-function emulateWorkerSide(onRequest: (request: YangWorkerRequest, reply: (response: YangWorkerReply) => void) => void) {
+function emulateWorkerSide(
+  onRequest: (
+    request: YangWorkerRequest,
+    reply: (response: YangWorkerReply) => void,
+  ) => void,
+) {
   return {
     sent: [] as YangWorkerRequest[],
     onmessage: null as ((event: { data: YangWorkerReply }) => void) | null,
     postMessage(message: YangWorkerRequest) {
       this.sent.push(message);
-      onRequest(message, reply => setTimeout(() => this.onmessage?.({ data: reply }), 0));
+      onRequest(message, (reply) =>
+        setTimeout(() => this.onmessage?.({ data: reply }), 0),
+      );
     },
-    terminate() { /* no-op */ },
+    terminate() {
+      /* no-op */
+    },
   };
 }
 
@@ -61,26 +77,39 @@ function Probe(props: ProbeProps): ReactElement {
     ...(props.body !== undefined ? { body: props.body } : {}),
     ...(props.worker !== undefined ? { worker: props.worker } : {}),
     ...(props.signal !== undefined ? { signal: props.signal } : {}),
-    ...(props.parseXmlOverride !== undefined ? { parseXml: props.parseXmlOverride } : {}),
+    ...(props.parseXmlOverride !== undefined
+      ? { parseXml: props.parseXmlOverride }
+      : {}),
   });
   props.onState?.(state);
   return createElement("div", null, state.status);
 }
 
 async function settle(ms = 40): Promise<void> {
-  await act(async () => { await new Promise(resolve => { setTimeout(resolve, ms); }); });
+  await act(async () => {
+    await new Promise((resolve) => {
+      setTimeout(resolve, ms);
+    });
+  });
 }
 
-function mount(element: ReactElement): { root: Root; container: HTMLDivElement } {
+function mount(element: ReactElement): {
+  root: Root;
+  container: HTMLDivElement;
+} {
   const container = document.createElement("div");
   document.body.appendChild(container);
   const root = createRoot(container);
-  act(() => { root.render(element); });
+  act(() => {
+    root.render(element);
+  });
   return { root, container };
 }
 
 async function unmount(root: Root, container: HTMLDivElement): Promise<void> {
-  await act(async () => { root.unmount(); });
+  await act(async () => {
+    root.unmount();
+  });
   container.remove();
 }
 
@@ -88,9 +117,15 @@ describe("useValidatedGetBody (10.4.8)", () => {
   it("turns a GET body into a document and validates it (main-thread fallback)", async () => {
     const schema = await compileSchema();
     let latest: ReturnType<typeof useValidatedGetBody> | undefined;
-    const { root, container } = mount(createElement(Probe, {
-      schema, body: VALID_BODY, onState: s => { latest = s; },
-    }));
+    const { root, container } = mount(
+      createElement(Probe, {
+        schema,
+        body: VALID_BODY,
+        onState: (s) => {
+          latest = s;
+        },
+      }),
+    );
     await settle();
     expect(latest?.status).toBe("done");
     expect(latest?.result?.status).toBe("valid");
@@ -100,9 +135,15 @@ describe("useValidatedGetBody (10.4.8)", () => {
   it("an invalid body rides as an invalid verdict — data, not an error", async () => {
     const schema = await compileSchema();
     let latest: ReturnType<typeof useValidatedGetBody> | undefined;
-    const { root, container } = mount(createElement(Probe, {
-      schema, body: INVALID_BODY, onState: s => { latest = s; },
-    }));
+    const { root, container } = mount(
+      createElement(Probe, {
+        schema,
+        body: INVALID_BODY,
+        onState: (s) => {
+          latest = s;
+        },
+      }),
+    );
     await settle();
     expect(latest?.status).toBe("done");
     expect(latest?.result?.status).toBe("invalid");
@@ -113,9 +154,14 @@ describe("useValidatedGetBody (10.4.8)", () => {
   it("stays idle without a body", async () => {
     const schema = await compileSchema();
     let latest: ReturnType<typeof useValidatedGetBody> | undefined;
-    const { root, container } = mount(createElement(Probe, {
-      schema, onState: s => { latest = s; },
-    }));
+    const { root, container } = mount(
+      createElement(Probe, {
+        schema,
+        onState: (s) => {
+          latest = s;
+        },
+      }),
+    );
     await settle();
     expect(latest?.status).toBe("idle");
     expect(latest?.result).toBeUndefined();
@@ -125,15 +171,32 @@ describe("useValidatedGetBody (10.4.8)", () => {
   it("a fresh literal body with identical content does not re-run (serialized key)", async () => {
     const schema = await compileSchema();
     const transport = emulateWorkerSide((request, reply) => {
-      if (request.kind === "cancel") return;
+      if (request.kind === "cancel") {
+        return;
+      }
       handleYangTask(request, { parseXml }).then(
-        value => reply({ id: request.id, type: "result", value }),
-        (error: unknown) => reply(error instanceof Error
-          ? { id: request.id, type: "error", name: error.name, message: error.message }
-          : { id: request.id, type: "error", name: "Error", message: String(error) }),
+        (value) => reply({ id: request.id, type: "result", value }),
+        (error: unknown) =>
+          reply(
+            error instanceof Error
+              ? {
+                  id: request.id,
+                  type: "error",
+                  name: error.name,
+                  message: error.message,
+                }
+              : {
+                  id: request.id,
+                  type: "error",
+                  name: "Error",
+                  message: String(error),
+                },
+          ),
       );
     });
-    const worker = transport as unknown as Parameters<typeof useValidatedGetBody>[0]["worker"];
+    const worker = transport as unknown as Parameters<
+      typeof useValidatedGetBody
+    >[0]["worker"];
     let options = { schema, body: { ...VALID_BODY } as unknown, worker };
     function Stable(): ReactElement {
       const state = useValidatedGetBody(options);
@@ -142,17 +205,31 @@ describe("useValidatedGetBody (10.4.8)", () => {
     const container = document.createElement("div");
     document.body.appendChild(container);
     const root = createRoot(container);
-    act(() => { root.render(createElement(Stable)); });
+    act(() => {
+      root.render(createElement(Stable));
+    });
     await settle();
-    const sendsAfterFirst = transport.sent.filter(m => m.kind === "validate-json").length;
+    const sendsAfterFirst = transport.sent.filter(
+      (m) => m.kind === "validate-json",
+    ).length;
     // Fresh literal, identical content — must NOT re-run.
-    options = { schema, body: { "w:device": { name: "r1", speed: 100 } }, worker };
-    act(() => { root.render(createElement(Stable)); });
+    options = {
+      schema,
+      body: { "w:device": { name: "r1", speed: 100 } },
+      worker,
+    };
+    act(() => {
+      root.render(createElement(Stable));
+    });
     await settle();
-    const sendsAfterRerender = transport.sent.filter(m => m.kind === "validate-json").length;
+    const sendsAfterRerender = transport.sent.filter(
+      (m) => m.kind === "validate-json",
+    ).length;
     expect(sendsAfterFirst).toBeGreaterThan(0);
     expect(sendsAfterRerender).toBe(sendsAfterFirst);
-    await act(async () => { root.unmount(); });
+    await act(async () => {
+      root.unmount();
+    });
     container.remove();
   });
 
@@ -160,20 +237,45 @@ describe("useValidatedGetBody (10.4.8)", () => {
     const schema = await compileSchema();
     // Worker transport: the task is genuinely in flight when the signal aborts.
     const transport = emulateWorkerSide((request, reply) => {
-      if (request.kind === "cancel") return;
+      if (request.kind === "cancel") {
+        return;
+      }
       handleYangTask(request, { parseXml }).then(
-        value => reply({ id: request.id, type: "result", value }),
-        (error: unknown) => reply(error instanceof Error
-          ? { id: request.id, type: "error", name: error.name, message: error.message }
-          : { id: request.id, type: "error", name: "Error", message: String(error) }),
+        (value) => reply({ id: request.id, type: "result", value }),
+        (error: unknown) =>
+          reply(
+            error instanceof Error
+              ? {
+                  id: request.id,
+                  type: "error",
+                  name: error.name,
+                  message: error.message,
+                }
+              : {
+                  id: request.id,
+                  type: "error",
+                  name: "Error",
+                  message: String(error),
+                },
+          ),
       );
     });
-    const worker = transport as unknown as Parameters<typeof useValidatedGetBody>[0]["worker"];
+    const worker = transport as unknown as Parameters<
+      typeof useValidatedGetBody
+    >[0]["worker"];
     const controller = new AbortController();
     let latest: ReturnType<typeof useValidatedGetBody> | undefined;
-    const { root, container } = mount(createElement(Probe, {
-      schema, body: VALID_BODY, worker, signal: controller.signal, onState: s => { latest = s; },
-    }));
+    const { root, container } = mount(
+      createElement(Probe, {
+        schema,
+        body: VALID_BODY,
+        worker,
+        signal: controller.signal,
+        onState: (s) => {
+          latest = s;
+        },
+      }),
+    );
     controller.abort();
     await settle();
     expect(latest?.status).toBe("cancelled");
@@ -182,8 +284,12 @@ describe("useValidatedGetBody (10.4.8)", () => {
 
   it("unmount cancels without a late setState", async () => {
     const schema = await compileSchema();
-    const { root, container } = mount(createElement(Probe, { schema, body: VALID_BODY }));
-    await act(async () => { root.unmount(); });
+    const { root, container } = mount(
+      createElement(Probe, { schema, body: VALID_BODY }),
+    );
+    await act(async () => {
+      root.unmount();
+    });
     container.remove();
     // No assertion beyond not crashing — the unmount path is exercised.
   });
@@ -194,9 +300,15 @@ describe("useValidatedGetBody (10.4.8)", () => {
     delete (globalThis as { DOMParser?: unknown }).DOMParser;
     try {
       let latest: ReturnType<typeof useValidatedGetBody> | undefined;
-      const { root, container } = mount(createElement(Probe, {
-        schema, body: VALID_BODY, onState: s => { latest = s; },
-      }));
+      const { root, container } = mount(
+        createElement(Probe, {
+          schema,
+          body: VALID_BODY,
+          onState: (s) => {
+            latest = s;
+          },
+        }),
+      );
       await settle();
       expect(latest?.status).toBe("error");
       expect(latest?.error).toMatch(/DOMParser|parseXml/i);
@@ -209,19 +321,43 @@ describe("useValidatedGetBody (10.4.8)", () => {
   it("worker transport path: answers identically to the fallback", async () => {
     const schema = await compileSchema();
     const transport = emulateWorkerSide((request, reply) => {
-      if (request.kind === "cancel") return;
+      if (request.kind === "cancel") {
+        return;
+      }
       handleYangTask(request, { parseXml }).then(
-        value => reply({ id: request.id, type: "result", value }),
-        (error: unknown) => reply(error instanceof Error
-          ? { id: request.id, type: "error", name: error.name, message: error.message }
-          : { id: request.id, type: "error", name: "Error", message: String(error) }),
+        (value) => reply({ id: request.id, type: "result", value }),
+        (error: unknown) =>
+          reply(
+            error instanceof Error
+              ? {
+                  id: request.id,
+                  type: "error",
+                  name: error.name,
+                  message: error.message,
+                }
+              : {
+                  id: request.id,
+                  type: "error",
+                  name: "Error",
+                  message: String(error),
+                },
+          ),
       );
     });
-    const worker = transport as unknown as Parameters<typeof useValidatedGetBody>[0]["worker"];
+    const worker = transport as unknown as Parameters<
+      typeof useValidatedGetBody
+    >[0]["worker"];
     let latest: ReturnType<typeof useValidatedGetBody> | undefined;
-    const { root, container } = mount(createElement(Probe, {
-      schema, body: VALID_BODY, worker, onState: s => { latest = s; },
-    }));
+    const { root, container } = mount(
+      createElement(Probe, {
+        schema,
+        body: VALID_BODY,
+        worker,
+        onState: (s) => {
+          latest = s;
+        },
+      }),
+    );
     await settle();
     expect(latest?.status).toBe("done");
     expect(latest?.result?.status).toBe("valid");
@@ -237,16 +373,40 @@ describe("useValidatedGetBody — rejection and cancel arms", () => {
       onmessage: null as ((event: { data: YangWorkerReply }) => void) | null,
       postMessage(message: YangWorkerRequest) {
         this.sent.push(message);
-        if (message.kind === "cancel") return;
-        setTimeout(() => this.onmessage?.({ data: { id: message.id, type: "error", name: "AdapterError", message: "adapter locator exploded" } }), 0);
+        if (message.kind === "cancel") {
+          return;
+        }
+        setTimeout(
+          () =>
+            this.onmessage?.({
+              data: {
+                id: message.id,
+                type: "error",
+                name: "AdapterError",
+                message: "adapter locator exploded",
+              },
+            }),
+          0,
+        );
       },
-      terminate() { /* no-op */ },
+      terminate() {
+        /* no-op */
+      },
     };
-    const worker = transport as unknown as Parameters<typeof useValidatedGetBody>[0]["worker"];
+    const worker = transport as unknown as Parameters<
+      typeof useValidatedGetBody
+    >[0]["worker"];
     let latest: ReturnType<typeof useValidatedGetBody> | undefined;
-    const { root, container } = mount(createElement(Probe, {
-      schema, body: VALID_BODY, worker, onState: s => { latest = s; },
-    }));
+    const { root, container } = mount(
+      createElement(Probe, {
+        schema,
+        body: VALID_BODY,
+        worker,
+        onState: (s) => {
+          latest = s;
+        },
+      }),
+    );
     await settle();
     expect(latest?.status).toBe("error");
     expect(latest?.error).toMatch(/adapter locator exploded/);
@@ -257,21 +417,51 @@ describe("useValidatedGetBody — rejection and cancel arms", () => {
     const schema = await compileSchema();
     // In-flight task: reply only after cancel lands.
     const transport = emulateWorkerSide((request, reply) => {
-      if (request.kind === "cancel") return;
+      if (request.kind === "cancel") {
+        return;
+      }
       handleYangTask(request, { parseXml }).then(
-        value => setTimeout(() => reply({ id: request.id, type: "result", value }), 30),
-        (error: unknown) => reply(error instanceof Error
-          ? { id: request.id, type: "error", name: error.name, message: error.message }
-          : { id: request.id, type: "error", name: "Error", message: String(error) }),
+        (value) =>
+          setTimeout(
+            () => reply({ id: request.id, type: "result", value }),
+            30,
+          ),
+        (error: unknown) =>
+          reply(
+            error instanceof Error
+              ? {
+                  id: request.id,
+                  type: "error",
+                  name: error.name,
+                  message: error.message,
+                }
+              : {
+                  id: request.id,
+                  type: "error",
+                  name: "Error",
+                  message: String(error),
+                },
+          ),
       );
     });
-    const worker = transport as unknown as Parameters<typeof useValidatedGetBody>[0]["worker"];
+    const worker = transport as unknown as Parameters<
+      typeof useValidatedGetBody
+    >[0]["worker"];
     let latest: ReturnType<typeof useValidatedGetBody> | undefined;
-    const { root, container } = mount(createElement(Probe, {
-      schema, body: VALID_BODY, worker, onState: s => { latest = s; },
-    }));
+    const { root, container } = mount(
+      createElement(Probe, {
+        schema,
+        body: VALID_BODY,
+        worker,
+        onState: (s) => {
+          latest = s;
+        },
+      }),
+    );
     await settle(10);
-    act(() => { latest!.cancel(); });
+    act(() => {
+      latest!.cancel();
+    });
     await settle();
     expect(latest?.status).toBe("cancelled");
     await unmount(root, container);
