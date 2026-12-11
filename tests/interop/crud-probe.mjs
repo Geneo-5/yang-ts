@@ -46,15 +46,20 @@ try {
   cert = readFileSync(path.join(certsDir, "client.pem"), "utf8");
   key = readFileSync(path.join(certsDir, "client.key"), "utf8");
 } catch {
-  console.error("test PKI missing — run tests/interop/certs/generate-test-pki.sh first");
+  console.error(
+    "test PKI missing — run tests/interop/certs/generate-test-pki.sh first",
+  );
   process.exit(2);
 }
 
 const agent = new Agent({ connect: { ca, cert, key, allowH2: true } });
-const rawFetch = (url, init = {}) => undiciFetch(url, { ...init, dispatcher: agent });
-const fetchImpl = (url, init = {}) => undiciFetch(url, { ...init, dispatcher: agent });
+const rawFetch = (url, init = {}) =>
+  undiciFetch(url, { ...init, dispatcher: agent });
+const fetchImpl = (url, init = {}) =>
+  undiciFetch(url, { ...init, dispatcher: agent });
 
-const { discoverRestconfRoot } = await import("../../dist/restconf/root-discovery.js");
+const { discoverRestconfRoot } =
+  await import("../../dist/restconf/root-discovery.js");
 const { createRestconfClient } = await import("../../dist/restconf/client.js");
 const {
   createRestconfGetRequest,
@@ -74,14 +79,19 @@ const SERVER_WIRING = {
     runningRoot: "/restconf_running",
     writeRoot: "/restconf",
     commit: async (origin) => {
-      const res = await rawFetch(`${origin}/restconf/operations/jetconf:conf-commit`, {
-        method: "POST",
-        headers: { accept: "application/yang-data+json" },
-      });
+      const res = await rawFetch(
+        `${origin}/restconf/operations/jetconf:conf-commit`,
+        {
+          method: "POST",
+          headers: { accept: "application/yang-data+json" },
+        },
+      );
       return { status: res.status };
     },
     deleteArtist: async (client, origin, artistPath, writeRoot) => {
-      const deleted = await client.send(createRestconfDeleteRequest(artistPath, writeRoot));
+      const deleted = await client.send(
+        createRestconfDeleteRequest(artistPath, writeRoot),
+      );
       await wiringCommit(origin);
       return deleted.status;
     },
@@ -94,7 +104,9 @@ const SERVER_WIRING = {
     runningRoot: "/restconf",
     writeRoot: "/restconf",
     deleteArtist: async (client, origin, artistPath, writeRoot) => {
-      const deleted = await client.send(createRestconfDeleteRequest(artistPath, writeRoot));
+      const deleted = await client.send(
+        createRestconfDeleteRequest(artistPath, writeRoot),
+      );
       return deleted.status;
     },
     gaps: [],
@@ -102,25 +114,36 @@ const SERVER_WIRING = {
 };
 
 async function wiringCommit(origin) {
-  const res = await rawFetch(`${origin}/restconf/operations/jetconf:conf-commit`, {
-    method: "POST",
-    headers: { accept: "application/yang-data+json" },
-  });
+  const res = await rawFetch(
+    `${origin}/restconf/operations/jetconf:conf-commit`,
+    {
+      method: "POST",
+      headers: { accept: "application/yang-data+json" },
+    },
+  );
   return { status: res.status };
 }
 
 const SKIP_REASON = {
-  freeconf: "answered-but-broken at root (every probe 500 — demo wiring gap, car model not the shared one) — cycle not testable honestly",
+  freeconf:
+    "answered-but-broken at root (every probe 500 — demo wiring gap, car model not the shared one) — cycle not testable honestly",
 };
 
 const raw = process.env.INTEROP_SERVERS ?? "";
-const servers = raw.split(",").map(pair => pair.trim()).filter(Boolean).map(pair => {
-  const at = pair.indexOf("=");
-  if (at < 1) throw new Error(`INTEROP_SERVERS entry needs name=origin, got "${pair}"`);
-  return { name: pair.slice(0, at), origin: pair.slice(at + 1) };
-});
+const servers = raw
+  .split(",")
+  .map((pair) => pair.trim())
+  .filter(Boolean)
+  .map((pair) => {
+    const at = pair.indexOf("=");
+    if (at < 1)
+      throw new Error(`INTEROP_SERVERS entry needs name=origin, got "${pair}"`);
+    return { name: pair.slice(0, at), origin: pair.slice(at + 1) };
+  });
 if (servers.length === 0) {
-  console.error("set INTEROP_SERVERS=\"name=https://origin,...\" (one entry per running server)");
+  console.error(
+    'set INTEROP_SERVERS="name=https://origin,..." (one entry per running server)',
+  );
   process.exit(2);
 }
 
@@ -130,13 +153,25 @@ const libraryPath = [
 ];
 const artistPath = [
   ...libraryPath,
-  { module: JUKEBOX_MODULE, name: "artist", keys: [{ name: "name", value: ARTIST }] },
+  {
+    module: JUKEBOX_MODULE,
+    name: "artist",
+    keys: [{ name: "name", value: ARTIST }],
+  },
 ];
 
 let failures = 0;
 const matrix = [];
 for (const { name, origin } of servers) {
-  const row = { name, origin, answered: false, completed: false, steps: {}, gaps: [], error: null };
+  const row = {
+    name,
+    origin,
+    answered: false,
+    completed: false,
+    steps: {},
+    gaps: [],
+    error: null,
+  };
   matrix.push(row);
 
   if (SKIP_REASON[name]) {
@@ -175,18 +210,29 @@ for (const { name, origin } of servers) {
     // Pre-flight delete (stale state from a previous run must not fail the cycle).
     try {
       await wiring.deleteArtist(client, origin, artistPath, wiring.writeRoot);
-    } catch { /* stale-state cleanup — any answer is fine */ }
+    } catch {
+      /* stale-state cleanup — any answer is fine */
+    }
 
     // POST (staging for jetconf, direct for clixon).
     try {
-      const posted = await client.send(createRestconfAddRequest(libraryPath, {
-        module: JUKEBOX_MODULE,
-        name: "artist",
-        data: { name: ARTIST },
-      }, wiring.writeRoot));
+      const posted = await client.send(
+        createRestconfAddRequest(
+          libraryPath,
+          {
+            module: JUKEBOX_MODULE,
+            name: "artist",
+            data: { name: ARTIST },
+          },
+          wiring.writeRoot,
+        ),
+      );
       row.steps.post = posted.status;
     } catch (error) {
-      row.steps.post = error && typeof error === "object" && "status" in error ? error.status : null;
+      row.steps.post =
+        error && typeof error === "object" && "status" in error
+          ? error.status
+          : null;
     }
 
     // Jetconf persists through its staging commit (raw — not engine surface).
@@ -200,47 +246,81 @@ for (const { name, origin } of servers) {
 
     // GET (running root — container reads crash jetconf's staging path).
     try {
-      const got = await client.send(createRestconfGetRequest(artistPath, wiring.runningRoot));
+      const got = await client.send(
+        createRestconfGetRequest(artistPath, wiring.runningRoot),
+      );
       row.steps.get = got.status;
       try {
         const body = await got.json();
-        const artists = body && typeof body === "object" ? body[`${JUKEBOX_MODULE}:artist`] : undefined;
-        row.steps.getName = Array.isArray(artists) && artists[0] && typeof artists[0] === "object"
-          ? artists[0].name ?? null
-          : null;
-      } catch { row.steps.getName = "<unreadable body>"; }
+        const artists =
+          body && typeof body === "object"
+            ? body[`${JUKEBOX_MODULE}:artist`]
+            : undefined;
+        row.steps.getName =
+          Array.isArray(artists) && artists[0] && typeof artists[0] === "object"
+            ? (artists[0].name ?? null)
+            : null;
+      } catch {
+        row.steps.getName = "<unreadable body>";
+      }
     } catch (error) {
-      row.steps.get = error && typeof error === "object" && "status" in error ? error.status : null;
+      row.steps.get =
+        error && typeof error === "object" && "status" in error
+          ? error.status
+          : null;
     }
 
     // HEAD.
     try {
-      const head = await client.send({ ...createRestconfGetRequest(artistPath, wiring.runningRoot), method: "HEAD" });
+      const head = await client.send({
+        ...createRestconfGetRequest(artistPath, wiring.runningRoot),
+        method: "HEAD",
+      });
       row.steps.head = head.status;
     } catch (error) {
-      row.steps.head = error && typeof error === "object" && "status" in error ? error.status : null;
+      row.steps.head =
+        error && typeof error === "object" && "status" in error
+          ? error.status
+          : null;
     }
 
     // DELETE (staging + commit for jetconf; direct for clixon).
     try {
-      row.steps.delete = await wiring.deleteArtist(client, origin, artistPath, wiring.writeRoot);
+      row.steps.delete = await wiring.deleteArtist(
+        client,
+        origin,
+        artistPath,
+        wiring.writeRoot,
+      );
     } catch (error) {
-      row.steps.delete = error && typeof error === "object" && "status" in error ? error.status : null;
+      row.steps.delete =
+        error && typeof error === "object" && "status" in error
+          ? error.status
+          : null;
     }
 
     // GET again — expect 404.
     try {
-      await client.send(createRestconfGetRequest(artistPath, wiring.runningRoot));
+      await client.send(
+        createRestconfGetRequest(artistPath, wiring.runningRoot),
+      );
       row.steps.getAfterDelete = 200; // unexpected: instance still readable
     } catch (error) {
-      row.steps.getAfterDelete = error && typeof error === "object" && "status" in error ? error.status : null;
+      row.steps.getAfterDelete =
+        error && typeof error === "object" && "status" in error
+          ? error.status
+          : null;
     }
 
     const cycleOk =
-      row.steps.post !== null && row.steps.post < 300 &&
-      row.steps.get === 200 && row.steps.getName === ARTIST &&
-      row.steps.head !== null && row.steps.head < 300 &&
-      row.steps.delete !== null && row.steps.delete < 300 &&
+      row.steps.post !== null &&
+      row.steps.post < 300 &&
+      row.steps.get === 200 &&
+      row.steps.getName === ARTIST &&
+      row.steps.head !== null &&
+      row.steps.head < 300 &&
+      row.steps.delete !== null &&
+      row.steps.delete < 300 &&
       row.steps.getAfterDelete === 404;
     row.answered = true;
     row.completed = cycleOk;
@@ -251,8 +331,12 @@ for (const { name, origin } of servers) {
     failures += 1;
   }
 
-  const steps = Object.entries(row.steps).map(([k, v]) => `${k}=${v ?? "?"}`).join(" ");
-  console.log(`${row.completed ? "CYCLE" : row.answered ? "INCOMPLETE" : "MISS    "} ${name.padEnd(10)} ${steps}${row.error ? ` (${row.error})` : ""}`);
+  const steps = Object.entries(row.steps)
+    .map(([k, v]) => `${k}=${v ?? "?"}`)
+    .join(" ");
+  console.log(
+    `${row.completed ? "CYCLE" : row.answered ? "INCOMPLETE" : "MISS    "} ${name.padEnd(10)} ${steps}${row.error ? ` (${row.error})` : ""}`,
+  );
 }
 
 console.log("\ncrud-matrix (recorded, never assumed — Stage 12.2(c)):");
