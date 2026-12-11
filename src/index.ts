@@ -3,34 +3,19 @@
  * exercised by `tests/public-api.test.ts` and `tests/bundle-smoke.test.ts`.
  * Internal helpers stay reachable through `./internal.ts` only.
  */
-export {
-  parseYang,
-  YangParseInterruptedError,
-} from "./yang/parser.js";
+export { parseYang, YangParseInterruptedError } from "./yang/parser.js";
 export { YangSyntaxError } from "./yang/ast.js";
-export {
-  resolveModuleSet,
-} from "./yang/module-set.js";
-export {
-  compileYangModules,
-} from "./yang/compiler.js";
+export { resolveModuleSet } from "./yang/module-set.js";
+export { compileYangModules } from "./yang/compiler.js";
 export {
   serializeCompiledSchema,
   deserializeCompiledSchema,
   CompiledSchemaFormatError,
 } from "./yang/serialization.js";
-export {
-  buildAccessibleTree,
-} from "./xpath/accessible-tree.js";
-export {
-  createConstraintEvaluator,
-} from "./xpath/evaluate-constraints.js";
-export {
-  validateDataTree,
-} from "./validation/validate-instance.js";
-export {
-  evaluateCandidates,
-} from "./validation/candidates.js";
+export { buildAccessibleTree } from "./xpath/accessible-tree.js";
+export { createConstraintEvaluator } from "./xpath/evaluate-constraints.js";
+export { validateDataTree } from "./validation/validate-instance.js";
+export { evaluateCandidates } from "./validation/candidates.js";
 export {
   createFormModel,
   validateFormValue,
@@ -48,48 +33,59 @@ export {
   formInputToRestconfBody,
   formPathToYangPathSegments,
 } from "./forms/restconf-body.js";
-export {
-  yangFieldSpec,
+export { yangFieldSpec } from "./forms/widget-spec.js";
+export type {
+  YangWidget,
+  YangFieldSpec,
+  YangFieldSpecOptions,
 } from "./forms/widget-spec.js";
-export type { YangWidget, YangFieldSpec, YangFieldSpecOptions } from "./forms/widget-spec.js";
 export {
   createRestconfModuleLoader,
   yangLibraryInventory,
   compileInputsFromInventory,
-} from "./restconf/library-loader.js";export {
+} from "./restconf/library-loader.js";
+export {
   createRestconfClient,
   RestconfRequestError,
   RestconfListingUnsupportedError,
   RestconfNetworkError,
 } from "./restconf/client.js";
-export type { RestconfClient, RestconfClientResponse, RestconfSendOptions, RestconfHeaderSource, RestconfExecutableRequest, RestconfRetryOptions, SubscribedNotificationError } from "./restconf/client.js";
+export type {
+  RestconfClient,
+  RestconfClientResponse,
+  RestconfSendOptions,
+  RestconfHeaderSource,
+  RestconfExecutableRequest,
+  RestconfRetryOptions,
+  SubscribedNotificationError,
+} from "./restconf/client.js";
 export {
   createRestconfNotificationStream,
   parseRestconfNotification,
   RestconfNotificationError,
 } from "./restconf/notifications.js";
-export {
-  readSchemaMounts,
-} from "./restconf/schema-mounts.js";
-export {
-  discoverMountPointInstances,
-} from "./restconf/mount-instances.js";
-export {
-  readMountedYangLibrary,
-} from "./restconf/mount-library.js";
+export { readSchemaMounts } from "./restconf/schema-mounts.js";
+export { discoverMountPointInstances } from "./restconf/mount-instances.js";
+export { readMountedYangLibrary } from "./restconf/mount-library.js";
 export {
   compileMountedSchema,
   createMountedSchemaCache,
 } from "./restconf/mounted-schema.js";
-export {
-  prepareSchemaMounts,
-} from "./restconf/prepare-mounts.js";
-export type { RestconfStreamState, RestconfStreamQuery, RestconfNotification, RestconfNotificationErrorCode, ParseRestconfNotificationOptions } from "./restconf/notifications.js";
+export { prepareSchemaMounts } from "./restconf/prepare-mounts.js";
+export type {
+  RestconfStreamState,
+  RestconfStreamQuery,
+  RestconfNotification,
+  RestconfNotificationErrorCode,
+  ParseRestconfNotificationOptions,
+} from "./restconf/notifications.js";
 export { createFetchEventSource } from "./restconf/fetch-event-source.js";
-export type { FetchEventSource, FetchEventSourceMessage, FetchEventSourceOptions } from "./restconf/fetch-event-source.js";
-export {
-  findSchemaLibraryMismatches,
-} from "./restconf/schema-mismatch.js";
+export type {
+  FetchEventSource,
+  FetchEventSourceMessage,
+  FetchEventSourceOptions,
+} from "./restconf/fetch-event-source.js";
+export { findSchemaLibraryMismatches } from "./restconf/schema-mismatch.js";
 export {
   yangJsonToDocument,
   documentToYangJson,
@@ -118,32 +114,130 @@ export {
   readRestconfRpcOutput,
 } from "./restconf/paths.js";
 
-export type { YangDocument, YangModuleSet, ModuleSetDiagnostic, ModuleSetConstraints } from "./yang/module-set.js";
-export type { CompiledSchemaNode, CompiledYangSchema } from "./yang/compiler.js";
+export type {
+  YangDocument,
+  YangModuleSet,
+  ModuleSetDiagnostic,
+  ModuleSetConstraints,
+} from "./yang/module-set.js";
+export type {
+  CompiledSchemaNode,
+  CompiledYangSchema,
+} from "./yang/compiler.js";
 export type { CompiledSchemaJson } from "./yang/serialization.js";
 export type { YangModule, YangStatement } from "./yang/ast.js";
-export type { FormField, FormControlKind, FormValidationStatus, FormRpcOperation } from "./forms/form-model.js";
+export type {
+  FormField,
+  FormControlKind,
+  FormValidationStatus,
+  FormRpcOperation,
+} from "./forms/form-model.js";
 export { conditionalHeaders } from "./restconf/conditional.js";
 export { discoverRestconfRoot } from "./restconf/root-discovery.js";
-export { discoverSubscribedNotificationStreams, establishRestconfSubscription, modifyRestconfSubscription, deleteRestconfSubscription, createRestconfSubscription, SubscriptionUriInUseError } from "./restconf/subscriptions.js";
-export type { SubscribedNotificationStream, DiscoverSubscribedNotificationStreamsOptions, EstablishSubscriptionFilter, EstablishSubscriptionOptions, EstablishedSubscription, ModifySubscriptionOptions, DeleteSubscriptionOptions, RestconfSubscription, RestconfSubscriptionOptions, RestconfSubscriptionState, SubscriptionStateChangeType, SubscriptionStateChangeNotification } from "./restconf/subscriptions.js";
-export { readYangLibraryId, watchYangLibrary } from "./restconf/library-watch.js";
-export type { LibraryFlavour, YangLibraryId, ReadYangLibraryIdOptions, WatchYangLibraryOptions, WatchYangLibraryTrigger } from "./restconf/library-watch.js";
+export {
+  discoverSubscribedNotificationStreams,
+  establishRestconfSubscription,
+  modifyRestconfSubscription,
+  deleteRestconfSubscription,
+  createRestconfSubscription,
+  SubscriptionUriInUseError,
+} from "./restconf/subscriptions.js";
+export type {
+  SubscribedNotificationStream,
+  DiscoverSubscribedNotificationStreamsOptions,
+  EstablishSubscriptionFilter,
+  EstablishSubscriptionOptions,
+  EstablishedSubscription,
+  ModifySubscriptionOptions,
+  DeleteSubscriptionOptions,
+  RestconfSubscription,
+  RestconfSubscriptionOptions,
+  RestconfSubscriptionState,
+  SubscriptionStateChangeType,
+  SubscriptionStateChangeNotification,
+} from "./restconf/subscriptions.js";
+export {
+  readYangLibraryId,
+  watchYangLibrary,
+} from "./restconf/library-watch.js";
+export type {
+  LibraryFlavour,
+  YangLibraryId,
+  ReadYangLibraryIdOptions,
+  WatchYangLibraryOptions,
+  WatchYangLibraryTrigger,
+} from "./restconf/library-watch.js";
 export type { DiscoverRestconfRootOptions } from "./restconf/root-discovery.js";
-export { createRestconfYangPatchRequest, readYangPatchStatus } from "./restconf/yang-patch.js";
-export type { YangPatchEdit, YangPatchOptions, YangPatchRequest, YangPatchOperation, YangPatchWhere, YangPatchStatus, YangPatchStatusEdit, YangPatchStatusError } from "./restconf/yang-patch.js";
+export {
+  createRestconfYangPatchRequest,
+  readYangPatchStatus,
+} from "./restconf/yang-patch.js";
+export type {
+  YangPatchEdit,
+  YangPatchOptions,
+  YangPatchRequest,
+  YangPatchOperation,
+  YangPatchWhere,
+  YangPatchStatus,
+  YangPatchStatusEdit,
+  YangPatchStatusError,
+} from "./restconf/yang-patch.js";
 export { restconfErrorToFieldPath } from "./forms/error-path.js";
-export type { RestconfErrorFieldTarget, RestconfErrorListEntry } from "./forms/error-path.js";
-export type { InstanceValidationResult, ValidationIssue, ValidationIssueCode, MountedSchemaProvider, MountedSchemaResult } from "./validation/validate-instance.js";
+export type {
+  RestconfErrorFieldTarget,
+  RestconfErrorListEntry,
+} from "./forms/error-path.js";
+export type {
+  InstanceValidationResult,
+  ValidationIssue,
+  ValidationIssueCode,
+  MountedSchemaProvider,
+  MountedSchemaResult,
+} from "./validation/validate-instance.js";
 export type { CandidateEvaluation } from "./validation/candidates.js";
-export type { ConstraintEvaluation, ConstraintEvaluator } from "./xpath/evaluate-constraints.js";
-export type { RestconfDataRequest, RestconfRpcRequest, RestconfQueryParameters, RestconfDatastore, RestconfListingRequestOptions, RestconfListEntry, YangPathSegment, YangPathKey, RestconfScalar } from "./restconf/paths.js";
-export type { RestconfLoaderOptions, YangLibraryInventory, YangLibraryModuleEntry, InventoryCompileInputs } from "./restconf/library-loader.js";
-export type { SchemaMountEntry, SchemaMountsResult, ReadSchemaMountsOptions } from "./restconf/schema-mounts.js";
+export type {
+  ConstraintEvaluation,
+  ConstraintEvaluator,
+} from "./xpath/evaluate-constraints.js";
+export type {
+  RestconfDataRequest,
+  RestconfRpcRequest,
+  RestconfQueryParameters,
+  RestconfDatastore,
+  RestconfListingRequestOptions,
+  RestconfListEntry,
+  YangPathSegment,
+  YangPathKey,
+  RestconfScalar,
+} from "./restconf/paths.js";
+export type {
+  RestconfLoaderOptions,
+  YangLibraryInventory,
+  YangLibraryModuleEntry,
+  InventoryCompileInputs,
+} from "./restconf/library-loader.js";
+export type {
+  SchemaMountEntry,
+  SchemaMountsResult,
+  ReadSchemaMountsOptions,
+} from "./restconf/schema-mounts.js";
 export type { DiscoveredMountInstance } from "./restconf/mount-instances.js";
-export type { MountedYangLibrary, MountedLibraryFlavour, ReadMountedYangLibraryOptions } from "./restconf/mount-library.js";
-export type { MountedSchemaCache, MountedSchemaCompilation, CompileMountedSchemaOptions } from "./restconf/mounted-schema.js";
-export type { PreparedSchemaMounts, PreparedMountInstance, PrepareSchemaMountsOptions, PreparedInstanceStatus } from "./restconf/prepare-mounts.js";
+export type {
+  MountedYangLibrary,
+  MountedLibraryFlavour,
+  ReadMountedYangLibraryOptions,
+} from "./restconf/mount-library.js";
+export type {
+  MountedSchemaCache,
+  MountedSchemaCompilation,
+  CompileMountedSchemaOptions,
+} from "./restconf/mounted-schema.js";
+export type {
+  PreparedSchemaMounts,
+  PreparedMountInstance,
+  PrepareSchemaMountsOptions,
+  PreparedInstanceStatus,
+} from "./restconf/prepare-mounts.js";
 export type { SchemaRevisionMismatch } from "./restconf/schema-mismatch.js";
 export type { YangJsonToDocumentOptions } from "./restconf/yang-json.js";
 export type { CompiledYangXPath } from "./xpath/xpath.js";
@@ -157,5 +251,9 @@ export interface EngineCapabilities {
   browserOnlyRuntime: true;
 }
 export const capabilities: EngineCapabilities = {
-  parser: "implemented", moduleResolution: "implemented", xpath: "implemented", validation: "partial", browserOnlyRuntime: true,
+  parser: "implemented",
+  moduleResolution: "implemented",
+  xpath: "implemented",
+  validation: "partial",
+  browserOnlyRuntime: true,
 };
