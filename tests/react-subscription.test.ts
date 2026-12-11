@@ -12,14 +12,29 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { createElement, StrictMode, type ReactElement } from "react";
 import { useRestconfSubscription } from "../src/react/index.js";
-import type { RestconfClient, RestconfExecutableRequest } from "../src/index.js";
+import type {
+  RestconfClient,
+  RestconfExecutableRequest,
+} from "../src/index.js";
 
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+(
+  globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
 
-interface EstablishCall { body: unknown }
-interface DeleteCall { body: unknown }
+interface EstablishCall {
+  body: unknown;
+}
+interface DeleteCall {
+  body: unknown;
+}
 
-function stubClient(opts: { establishBodies?: unknown[]; establishError?: unknown; sent?: { establish: EstablishCall[]; delete: DeleteCall[] } } = {}): RestconfClient {
+function stubClient(
+  opts: {
+    establishBodies?: unknown[];
+    establishError?: unknown;
+    sent?: { establish: EstablishCall[]; delete: DeleteCall[] };
+  } = {},
+): RestconfClient {
   const establish = opts.sent?.establish ?? [];
   const del = opts.sent?.delete ?? [];
   let establishIndex = 0;
@@ -28,15 +43,27 @@ function stubClient(opts: { establishBodies?: unknown[]; establishError?: unknow
       const path = request.path;
       if (path.includes(":establish-subscription")) {
         establish.push({ body: request.body });
-        if (opts.establishError) throw opts.establishError;
-        const bodies = opts.establishBodies ?? [{ id: 22, uri: "https://example.com/restconf/subscriptions/22" }];
+        if (opts.establishError) {
+          throw opts.establishError;
+        }
+        const bodies = opts.establishBodies ?? [
+          { id: 22, uri: "https://example.com/restconf/subscriptions/22" },
+        ];
         const body = bodies[Math.min(establishIndex, bodies.length - 1)];
         establishIndex++;
-        return { status: 200, headers: { get: () => null }, json: async () => body };
+        return {
+          status: 200,
+          headers: { get: () => null },
+          json: async () => body,
+        };
       }
       if (path.includes(":delete-subscription")) {
         del.push({ body: request.body });
-        return { status: 200, headers: { get: () => null }, json: async () => ({}) };
+        return {
+          status: 200,
+          headers: { get: () => null },
+          json: async () => ({}),
+        };
       }
       throw new Error(`unexpected request: ${path}`);
     },
@@ -47,25 +74,42 @@ function pendingSseResponse(frames: string[]): Response {
   const encoder = new TextEncoder();
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
-      for (const frame of frames) controller.enqueue(encoder.encode(frame));
+      for (const frame of frames) {
+        controller.enqueue(encoder.encode(frame));
+      }
       // never closes — the subscription stays open
     },
   });
-  return { ok: true, status: 200, body: stream, headers: new Headers() } as unknown as Response;
+  return {
+    ok: true,
+    status: 200,
+    body: stream,
+    headers: new Headers(),
+  } as unknown as Response;
 }
 
 function tornSseResponse(frames: string[]): Response {
   const encoder = new TextEncoder();
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
-      for (const frame of frames) controller.enqueue(encoder.encode(frame));
+      for (const frame of frames) {
+        controller.enqueue(encoder.encode(frame));
+      }
       controller.error(new Error("torn"));
     },
   });
-  return { ok: true, status: 200, body: stream, headers: new Headers() } as unknown as Response;
+  return {
+    ok: true,
+    status: 200,
+    body: stream,
+    headers: new Headers(),
+  } as unknown as Response;
 }
 
-function fetchStub(responses: Array<Response | (() => Promise<Response>)>, calls: string[] = []): typeof fetch {
+function fetchStub(
+  responses: Array<Response | (() => Promise<Response>)>,
+  calls: string[] = [],
+): typeof fetch {
   let index = 0;
   return (async (input: RequestInfo | URL): Promise<Response> => {
     const url = String(input);
@@ -77,7 +121,11 @@ function fetchStub(responses: Array<Response | (() => Promise<Response>)>, calls
 }
 
 async function settle(ms = 30): Promise<void> {
-  await act(async () => { await new Promise(resolve => { setTimeout(resolve, ms); }); });
+  await act(async () => {
+    await new Promise((resolve) => {
+      setTimeout(resolve, ms);
+    });
+  });
 }
 
 interface HookView {
@@ -86,7 +134,10 @@ interface HookView {
   unmount: () => void;
 }
 
-function mountHook(options: Parameters<typeof useRestconfSubscription>[0], strict = false): HookView {
+function mountHook(
+  options: Parameters<typeof useRestconfSubscription>[0],
+  strict = false,
+): HookView {
   const states: ReturnType<typeof useRestconfSubscription>[] = [];
   const Probe = (): ReactElement => {
     states.push(useRestconfSubscription(options));
@@ -94,32 +145,61 @@ function mountHook(options: Parameters<typeof useRestconfSubscription>[0], stric
   };
   const container = document.createElement("div");
   const root = createRoot(container);
-  const element = strict ? createElement(StrictMode, null, createElement(Probe)) : createElement(Probe);
-  act(() => { root.render(element); });
+  const element = strict
+    ? createElement(StrictMode, null, createElement(Probe))
+    : createElement(Probe);
+  act(() => {
+    root.render(element);
+  });
   return {
     last: () => states[states.length - 1]!,
-    close: () => act(() => { states[states.length - 1]!.close(); }),
-    unmount: () => { act(() => { root.unmount(); }); container.remove(); },
+    close: () =>
+      act(() => {
+        states[states.length - 1]!.close();
+      }),
+    unmount: () => {
+      act(() => {
+        root.unmount();
+      });
+      container.remove();
+    },
   };
 }
 
-const STATE_CHANGE_FRAME = "data: {\"ietf-restconf:notification\":{\"eventTime\":\"2026-12-06T10:00:00Z\",\"ietf-subscribed-notifications:subscription-started\":{\"subscription-id\":22}}}\n\n";
+const STATE_CHANGE_FRAME =
+  'data: {"ietf-restconf:notification":{"eventTime":"2026-12-06T10:00:00Z","ietf-subscribed-notifications:subscription-started":{"subscription-id":22}}}\n\n';
 
 describe("useRestconfSubscription (10.3.4.6)", () => {
   it("walks connecting → open and buffers raw notifications", async () => {
-    const sent = { establish: [] as EstablishCall[], delete: [] as DeleteCall[] };
+    const sent = {
+      establish: [] as EstablishCall[],
+      delete: [] as DeleteCall[],
+    };
     const view = mountHook({
       client: stubClient({ sent }),
       stream: "NETCONF",
-      fetchImpl: fetchStub([pendingSseResponse(["data: one\n\n", "data: two\n\n"])]),
+      fetchImpl: fetchStub([
+        pendingSseResponse(["data: one\n\n", "data: two\n\n"]),
+      ]),
     });
-    expect(view.last()).toMatchObject({ state: "connecting", notifications: [], error: undefined, subscriptionId: undefined, uri: undefined });
+    expect(view.last()).toMatchObject({
+      state: "connecting",
+      notifications: [],
+      error: undefined,
+      subscriptionId: undefined,
+      uri: undefined,
+    });
 
     await settle();
     expect(view.last().state).toBe("open");
     expect(view.last().subscriptionId).toBe(22);
-    expect(view.last().uri).toBe("https://example.com/restconf/subscriptions/22");
-    expect(view.last().notifications.map(n => n.data)).toEqual(["one", "two"]);
+    expect(view.last().uri).toBe(
+      "https://example.com/restconf/subscriptions/22",
+    );
+    expect(view.last().notifications.map((n) => n.data)).toEqual([
+      "one",
+      "two",
+    ]);
     view.unmount();
   });
 
@@ -128,10 +208,19 @@ describe("useRestconfSubscription (10.3.4.6)", () => {
       client: stubClient(),
       stream: "NETCONF",
       bufferSize: 2,
-      fetchImpl: fetchStub([pendingSseResponse(["data: one\n\n", "data: two\n\n", "data: three\n\n"])]),
+      fetchImpl: fetchStub([
+        pendingSseResponse([
+          "data: one\n\n",
+          "data: two\n\n",
+          "data: three\n\n",
+        ]),
+      ]),
     });
     await settle();
-    expect(view.last().notifications.map(n => n.data)).toEqual(["two", "three"]);
+    expect(view.last().notifications.map((n) => n.data)).toEqual([
+      "two",
+      "three",
+    ]);
     view.unmount();
   });
 
@@ -139,12 +228,17 @@ describe("useRestconfSubscription (10.3.4.6)", () => {
     const view = mountHook({
       client: stubClient(),
       stream: "NETCONF",
-      fetchImpl: fetchStub([pendingSseResponse([STATE_CHANGE_FRAME, "data: event\n\n"])]),
+      fetchImpl: fetchStub([
+        pendingSseResponse([STATE_CHANGE_FRAME, "data: event\n\n"]),
+      ]),
     });
     await settle();
     expect(view.last().stateChanges).toHaveLength(1);
-    expect(view.last().stateChanges[0]).toMatchObject({ type: "subscription-started", eventTime: "2026-12-06T10:00:00Z" });
-    expect(view.last().notifications.map(n => n.data)).toEqual(["event"]);
+    expect(view.last().stateChanges[0]).toMatchObject({
+      type: "subscription-started",
+      eventTime: "2026-12-06T10:00:00Z",
+    });
+    expect(view.last().notifications.map((n) => n.data)).toEqual(["event"]);
     view.unmount();
   });
 
@@ -162,8 +256,16 @@ describe("useRestconfSubscription (10.3.4.6)", () => {
   });
 
   it("surfaces a 409 on the GET as text and never retries", async () => {
-    const sent = { establish: [] as EstablishCall[], delete: [] as DeleteCall[] };
-    const conflict = { ok: false, status: 409, body: null, headers: new Headers() } as unknown as Response;
+    const sent = {
+      establish: [] as EstablishCall[],
+      delete: [] as DeleteCall[],
+    };
+    const conflict = {
+      ok: false,
+      status: 409,
+      body: null,
+      headers: new Headers(),
+    } as unknown as Response;
     const view = mountHook({
       client: stubClient({ sent }),
       stream: "NETCONF",
@@ -171,13 +273,16 @@ describe("useRestconfSubscription (10.3.4.6)", () => {
     });
     await settle(60);
     expect(view.last().error).toMatch(/already in use/);
-    expect(sent.establish).toHaveLength(1);   // never re-established blindly
+    expect(sent.establish).toHaveLength(1); // never re-established blindly
     expect(view.last().state).not.toBe("open");
     view.unmount();
   });
 
   it("a lost session re-establishes with a new id and clears the error on open", async () => {
-    const sent = { establish: [] as EstablishCall[], delete: [] as DeleteCall[] };
+    const sent = {
+      establish: [] as EstablishCall[],
+      delete: [] as DeleteCall[],
+    };
     const bodies = [
       { id: 22, uri: "https://example.com/restconf/subscriptions/22" },
       { id: 33, uri: "https://example.com/restconf/subscriptions/33" },
@@ -186,19 +291,27 @@ describe("useRestconfSubscription (10.3.4.6)", () => {
       client: stubClient({ establishBodies: bodies, sent }),
       stream: "NETCONF",
       reconnect: { delayMs: 5, maxDelayMs: 10 },
-      fetchImpl: fetchStub([tornSseResponse(["data: old\n\n"]), pendingSseResponse(["data: fresh\n\n"])]),
+      fetchImpl: fetchStub([
+        tornSseResponse(["data: old\n\n"]),
+        pendingSseResponse(["data: fresh\n\n"]),
+      ]),
     });
-    await settle(80);   // torn stream → reconnecting → new establish → open
+    await settle(80); // torn stream → reconnecting → new establish → open
     expect(sent.establish).toHaveLength(2);
     expect(view.last().state).toBe("open");
     expect(view.last().subscriptionId).toBe(33);
-    expect(view.last().uri).toBe("https://example.com/restconf/subscriptions/33");
+    expect(view.last().uri).toBe(
+      "https://example.com/restconf/subscriptions/33",
+    );
     expect(view.last().error).toBeUndefined();
     view.unmount();
   });
 
   it("close() closes the subscription and ignores later frames", async () => {
-    const sent = { establish: [] as EstablishCall[], delete: [] as DeleteCall[] };
+    const sent = {
+      establish: [] as EstablishCall[],
+      delete: [] as DeleteCall[],
+    };
     const view = mountHook({
       client: stubClient({ sent }),
       stream: "NETCONF",
@@ -211,12 +324,17 @@ describe("useRestconfSubscription (10.3.4.6)", () => {
     expect(view.last().state).toBe("closed");
     await settle(20);
     expect(sent.delete).toHaveLength(1);
-    expect(sent.delete[0]!.body).toEqual({ "ietf-subscribed-notifications:input": { id: 22 } });
+    expect(sent.delete[0]!.body).toEqual({
+      "ietf-subscribed-notifications:input": { id: 22 },
+    });
     view.unmount();
   });
 
   it("a host signal abort runs the same cleanup", async () => {
-    const sent = { establish: [] as EstablishCall[], delete: [] as DeleteCall[] };
+    const sent = {
+      establish: [] as EstablishCall[],
+      delete: [] as DeleteCall[],
+    };
     const controller = new AbortController();
     const view = mountHook({
       client: stubClient({ sent }),
@@ -227,7 +345,9 @@ describe("useRestconfSubscription (10.3.4.6)", () => {
     await settle();
     expect(view.last().state).toBe("open");
 
-    act(() => { controller.abort(); });
+    act(() => {
+      controller.abort();
+    });
     expect(view.last().state).toBe("closed");
     await settle(20);
     expect(sent.delete).toHaveLength(1);
@@ -235,41 +355,63 @@ describe("useRestconfSubscription (10.3.4.6)", () => {
   });
 
   it("fresh literal options with identical content do not re-open the subscription", async () => {
-    const sent = { establish: [] as EstablishCall[], delete: [] as DeleteCall[] };
+    const sent = {
+      establish: [] as EstablishCall[],
+      delete: [] as DeleteCall[],
+    };
     // client and fetchImpl are host identities — stable; only the filter literal is fresh.
     const client = stubClient({ sent });
     const fetch = fetchStub([pendingSseResponse([])]);
     const states: ReturnType<typeof useRestconfSubscription>[] = [];
     const Probe = (): ReactElement => {
       // a fresh literal every render — identical content rides the serialized key
-      states.push(useRestconfSubscription({ client, stream: "NETCONF", filter: { kind: "xpath", expression: "/example-module:foo/" }, fetchImpl: fetch }));
+      states.push(
+        useRestconfSubscription({
+          client,
+          stream: "NETCONF",
+          filter: { kind: "xpath", expression: "/example-module:foo/" },
+          fetchImpl: fetch,
+        }),
+      );
       return createElement("div");
     };
     const container = document.createElement("div");
     const root = createRoot(container);
-    act(() => { root.render(createElement(Probe)); });
+    act(() => {
+      root.render(createElement(Probe));
+    });
     await settle();
     expect(states[states.length - 1]!.state).toBe("open");
     const establishesBefore = sent.establish.length;
     // force a re-render with an identical literal
-    act(() => { root.render(createElement(Probe)); });
+    act(() => {
+      root.render(createElement(Probe));
+    });
     await settle(40);
     expect(sent.establish.length).toBe(establishesBefore);
-    act(() => { root.unmount(); });
+    act(() => {
+      root.unmount();
+    });
     container.remove();
   });
 
   it("is safe under React StrictMode double effects — one live subscription", async () => {
-    const sent = { establish: [] as EstablishCall[], delete: [] as DeleteCall[] };
+    const sent = {
+      establish: [] as EstablishCall[],
+      delete: [] as DeleteCall[],
+    };
     // a factory, not a shared response: each subscription GETs its own stream
-    const view = mountHook({
-      client: stubClient({ sent }),
-      stream: "NETCONF",
-      fetchImpl: fetchStub([async () => pendingSseResponse([])]),
-    }, true);
+    const view = mountHook(
+      {
+        client: stubClient({ sent }),
+        stream: "NETCONF",
+        fetchImpl: fetchStub([async () => pendingSseResponse([])]),
+      },
+      true,
+    );
     await settle(60);
     // The first (StrictMode) subscription is closed before it can open; exactly one establish chain ran.
-    expect(sent.establish.length).toBeLessThanOrEqual(2);   // first torn down, second live
+    expect(sent.establish.length).toBeLessThanOrEqual(2); // first torn down, second live
     expect(view.last().state).toBe("open");
     view.unmount();
   });
@@ -277,7 +419,10 @@ describe("useRestconfSubscription (10.3.4.6)", () => {
 
 describe("useRestconfSubscription — option forwarding branches", () => {
   it("forwards static headers, replay/stop times, encoding, restconfRoot and credentials", async () => {
-    const sent = { establish: [] as EstablishCall[], delete: [] as DeleteCall[] };
+    const sent = {
+      establish: [] as EstablishCall[],
+      delete: [] as DeleteCall[],
+    };
     const view = mountHook({
       client: stubClient({ sent }),
       stream: "NETCONF",
@@ -304,7 +449,10 @@ describe("useRestconfSubscription — option forwarding branches", () => {
   });
 
   it("forwards a headers provider by identity", async () => {
-    const sent = { establish: [] as EstablishCall[], delete: [] as DeleteCall[] };
+    const sent = {
+      establish: [] as EstablishCall[],
+      delete: [] as DeleteCall[],
+    };
     const headerProvider = () => ({ "x-dynamic": "yes" });
     const view = mountHook({
       client: stubClient({ sent }),
