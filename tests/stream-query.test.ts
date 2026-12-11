@@ -6,21 +6,31 @@ import { describe, expect, it, vi } from "vitest";
 import { createRestconfNotificationStream } from "../src/index.js";
 
 function discoveryFetch(location: string): typeof fetch {
-  return (async (): Promise<Response> => ({
-    ok: true,
-    status: 200,
-    json: async () => ({
-      "ietf-restconf-monitoring:restconf-state": {
-        streams: { stream: [{ name: "NETCONF", access: [{ encoding: "json", location }] }] },
-      },
-    }),
-  } as unknown as Response)) as typeof fetch;
+  return (async (): Promise<Response> =>
+    ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        "ietf-restconf-monitoring:restconf-state": {
+          streams: {
+            stream: [
+              { name: "NETCONF", access: [{ encoding: "json", location }] },
+            ],
+          },
+        },
+      }),
+    }) as unknown as Response) as typeof fetch;
 }
 
 function fakeEventSource(seen: string[]) {
   return (url: string): EventSource => {
     seen.push(url);
-    return { onopen: null, onerror: null, onmessage: null, close: vi.fn() } as unknown as EventSource;
+    return {
+      onopen: null,
+      onerror: null,
+      onmessage: null,
+      close: vi.fn(),
+    } as unknown as EventSource;
   };
 }
 
@@ -31,10 +41,16 @@ describe("stream query parameters (10.3.1)", () => {
       baseUrl: "https://host",
       fetchImpl: discoveryFetch("https://host/streams/NETCONF"),
       createEventSource: fakeEventSource(seen),
-      query: { startTime: "2026-01-01T00:00:00Z", stopTime: "2026-06-01T00:00:00Z", filter: "severity >= critical" },
+      query: {
+        startTime: "2026-01-01T00:00:00Z",
+        stopTime: "2026-06-01T00:00:00Z",
+        filter: "severity >= critical",
+      },
     });
     await stream.ready;
-    expect(seen).toEqual(["https://host/streams/NETCONF?start-time=2026-01-01T00%3A00%3A00Z&stop-time=2026-06-01T00%3A00%3A00Z&filter=severity%20%3E%3D%20critical"]);
+    expect(seen).toEqual([
+      "https://host/streams/NETCONF?start-time=2026-01-01T00%3A00%3A00Z&stop-time=2026-06-01T00%3A00%3A00Z&filter=severity%20%3E%3D%20critical",
+    ]);
     stream.close();
   });
 
@@ -62,9 +78,22 @@ describe("stream query parameters (10.3.1)", () => {
   });
 
   it("validates synchronously: empty values and unparseable times throw at call time", () => {
-    const base = { baseUrl: "https://host", fetchImpl: discoveryFetch("https://host/s"), createEventSource: fakeEventSource([]) };
-    expect(() => createRestconfNotificationStream({ ...base, query: { startTime: "not-a-date" } })).toThrow(/start-time/);
-    expect(() => createRestconfNotificationStream({ ...base, query: { stopTime: "" } })).toThrow(/stop-time/);
-    expect(() => createRestconfNotificationStream({ ...base, query: { filter: "  " } })).toThrow(/filter/);
+    const base = {
+      baseUrl: "https://host",
+      fetchImpl: discoveryFetch("https://host/s"),
+      createEventSource: fakeEventSource([]),
+    };
+    expect(() =>
+      createRestconfNotificationStream({
+        ...base,
+        query: { startTime: "not-a-date" },
+      }),
+    ).toThrow(/start-time/);
+    expect(() =>
+      createRestconfNotificationStream({ ...base, query: { stopTime: "" } }),
+    ).toThrow(/stop-time/);
+    expect(() =>
+      createRestconfNotificationStream({ ...base, query: { filter: "  " } }),
+    ).toThrow(/filter/);
   });
 });
