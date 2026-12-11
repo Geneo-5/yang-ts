@@ -42,18 +42,30 @@ function joinUrl(base: string, path: string): string {
 }
 
 function textOf(value: unknown): string | undefined {
-  if (typeof value === "string" && value.length > 0) return value;
-  if (value && typeof value === "object" && "value" in value) return textOf((value as { value: unknown }).value);
+  if (typeof value === "string" && value.length > 0) {
+    return value;
+  }
+  if (value && typeof value === "object" && "value" in value) {
+    return textOf((value as { value: unknown }).value);
+  }
   return undefined;
 }
 
 function rowsOf(payload: unknown): Record<string, unknown>[] {
-  const record = payload && typeof payload === "object" ? payload as Record<string, unknown> : {};
+  const record =
+    payload && typeof payload === "object"
+      ? (payload as Record<string, unknown>)
+      : {};
   for (const key of ["ietf-subscribed-notifications:stream", "stream"]) {
     const value = record[key];
-    if (value === undefined) continue;
+    if (value === undefined) {
+      continue;
+    }
     const list = Array.isArray(value) ? value : [value];
-    return list.filter((row): row is Record<string, unknown> => row !== null && typeof row === "object");
+    return list.filter(
+      (row): row is Record<string, unknown> =>
+        row !== null && typeof row === "object",
+    );
   }
   return [];
 }
@@ -68,28 +80,51 @@ export async function discoverSubscribedNotificationStreams(
   options: DiscoverSubscribedNotificationStreamsOptions,
 ): Promise<SubscribedNotificationStream[]> {
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
-  if (!fetchImpl) throw new Error("No fetch implementation available: pass fetchImpl in DiscoverSubscribedNotificationStreamsOptions");
+  if (!fetchImpl) {
+    throw new Error(
+      "No fetch implementation available: pass fetchImpl in DiscoverSubscribedNotificationStreamsOptions",
+    );
+  }
   const root = (options.restconfRoot ?? "/restconf").replace(/^\/+|\/+$/g, "");
-  const url = joinUrl(options.baseUrl, `${root ? `/${root}` : ""}/data/ietf-subscribed-notifications:streams/stream`);
+  const url = joinUrl(
+    options.baseUrl,
+    `${root ? `/${root}` : ""}/data/ietf-subscribed-notifications:streams/stream`,
+  );
   const response = await fetchImpl(url, {
     headers: { Accept: "application/yang-data+json" },
     ...(options.signal ? { signal: options.signal } : {}),
   });
-  if (response.status === 404) return [];
-  if (!response.ok) throw new Error(`Subscribed-notification stream discovery failed: ${response.status} for ${url}`);
+  if (response.status === 404) {
+    return [];
+  }
+  if (!response.ok) {
+    throw new Error(
+      `Subscribed-notification stream discovery failed: ${response.status} for ${url}`,
+    );
+  }
   const payload = await response.json();
   const rows: SubscribedNotificationStream[] = [];
   for (const row of rowsOf(payload)) {
     const name = textOf(row["name"]);
-    if (!name) continue;
+    if (!name) {
+      continue;
+    }
     const out: SubscribedNotificationStream = { name };
     const description = textOf(row["description"]);
-    if (description) out.description = description;
-    if ("replay-support" in row && row["replay-support"] !== false) out.replaySupport = true;
+    if (description) {
+      out.description = description;
+    }
+    if ("replay-support" in row && row["replay-support"] !== false) {
+      out.replaySupport = true;
+    }
     const creation = textOf(row["replay-log-creation-time"]);
-    if (creation) out.replayLogCreationTime = creation;
+    if (creation) {
+      out.replayLogCreationTime = creation;
+    }
     const aged = textOf(row["replay-log-aged-time"]);
-    if (aged) out.replayLogAgedTime = aged;
+    if (aged) {
+      out.replayLogAgedTime = aged;
+    }
     rows.push(out);
   }
   return rows;
@@ -125,26 +160,39 @@ export interface EstablishedSubscription {
   replayStartTimeRevision?: string;
 }
 
-function filterLeaves(filter: EstablishSubscriptionFilter, caller: string): Record<string, unknown> {
+function filterLeaves(
+  filter: EstablishSubscriptionFilter,
+  caller: string,
+): Record<string, unknown> {
   switch (filter.kind) {
     case "xpath":
-      if (!filter.expression) throw new Error(`${caller}: xpath filter expression must not be empty`);
+      if (!filter.expression) {
+        throw new Error(`${caller}: xpath filter expression must not be empty`);
+      }
       return { "stream-xpath-filter": filter.expression };
     case "subtree":
-      if (filter.spec === undefined) throw new Error(`${caller}: subtree filter spec must not be undefined`);
+      if (filter.spec === undefined) {
+        throw new Error(`${caller}: subtree filter spec must not be undefined`);
+      }
       return { "stream-subtree-filter": filter.spec };
     case "reference":
-      if (!filter.name) throw new Error(`${caller}: reference filter name must not be empty`);
+      if (!filter.name) {
+        throw new Error(`${caller}: reference filter name must not be empty`);
+      }
       return { "stream-filter-name": filter.name };
   }
 }
 
 function outputOf(payload: unknown): Record<string, unknown> | undefined {
-  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return undefined;
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    return undefined;
+  }
   const record = payload as Record<string, unknown>;
   for (const key of ["ietf-subscribed-notifications:output", "output"]) {
     const wrapper = record[key];
-    if (wrapper && typeof wrapper === "object" && !Array.isArray(wrapper)) return wrapper as Record<string, unknown>;
+    if (wrapper && typeof wrapper === "object" && !Array.isArray(wrapper)) {
+      return wrapper as Record<string, unknown>;
+    }
   }
   return record;
 }
@@ -159,34 +207,72 @@ function outputOf(payload: unknown): Record<string, unknown> | undefined {
  * `ietf-subscribed-notifications:output`. A missing `id` or `uri` throws.
  */
 export async function establishRestconfSubscription(
-  client: { send(request: import("./client.js").RestconfExecutableRequest): Promise<{ status: number; json(): Promise<unknown> }> },
+  client: {
+    send(
+      request: import("./client.js").RestconfExecutableRequest,
+    ): Promise<{ status: number; json(): Promise<unknown> }>;
+  },
   options: EstablishSubscriptionOptions,
 ): Promise<EstablishedSubscription> {
-  if (!options.stream) throw new Error("establishRestconfSubscription: stream must not be empty");
+  if (!options.stream) {
+    throw new Error("establishRestconfSubscription: stream must not be empty");
+  }
   const input: Record<string, unknown> = { stream: options.stream };
-  if (options.filter) Object.assign(input, filterLeaves(options.filter, "establishRestconfSubscription"));
-  if (options.replayStartTime) input["replay-start-time"] = options.replayStartTime;
-  if (options.stopTime) input["stop-time"] = options.stopTime;
-  if (options.encoding) input["encoding"] = options.encoding;
+  if (options.filter) {
+    Object.assign(
+      input,
+      filterLeaves(options.filter, "establishRestconfSubscription"),
+    );
+  }
+  if (options.replayStartTime) {
+    input["replay-start-time"] = options.replayStartTime;
+  }
+  if (options.stopTime) {
+    input["stop-time"] = options.stopTime;
+  }
+  if (options.encoding) {
+    input["encoding"] = options.encoding;
+  }
   const root = (options.restconfRoot ?? "/restconf").replace(/^\/+|\/+$/g, "");
   const response = await client.send({
     method: "POST",
     path: `${root ? `/${root}` : ""}/operations/ietf-subscribed-notifications:establish-subscription`,
-    headers: { "Content-Type": "application/yang-data+json", Accept: "application/yang-data+json" },
+    headers: {
+      "Content-Type": "application/yang-data+json",
+      Accept: "application/yang-data+json",
+    },
     body: { "ietf-subscribed-notifications:input": input },
   });
   const output = outputOf(await response.json());
-  if (!output) throw new Error("establishRestconfSubscription: the RPC returned no readable output");
+  if (!output) {
+    throw new Error(
+      "establishRestconfSubscription: the RPC returned no readable output",
+    );
+  }
   const id = output["id"];
-  if (typeof id !== "number" || !Number.isFinite(id)) throw new Error("establishRestconfSubscription: the RPC output carries no numeric id");
+  if (typeof id !== "number" || !Number.isFinite(id)) {
+    throw new Error(
+      "establishRestconfSubscription: the RPC output carries no numeric id",
+    );
+  }
   const uri = textOf(output["uri"]);
-  if (!uri) throw new Error("establishRestconfSubscription: the RPC output carries no uri");
+  if (!uri) {
+    throw new Error(
+      "establishRestconfSubscription: the RPC output carries no uri",
+    );
+  }
   const revision = textOf(output["replay-start-time-revision"]);
-  return revision ? { id, uri, replayStartTimeRevision: revision } : { id, uri };
+  return revision
+    ? { id, uri, replayStartTimeRevision: revision }
+    : { id, uri };
 }
 
 /** Structural client used by the subscription RPCs (establish/modify/delete). */
-type SubscriptionRpcClient = { send(request: import("./client.js").RestconfExecutableRequest): Promise<{ status: number; json(): Promise<unknown> }> };
+type SubscriptionRpcClient = {
+  send(
+    request: import("./client.js").RestconfExecutableRequest,
+  ): Promise<{ status: number; json(): Promise<unknown> }>;
+};
 
 export interface ModifySubscriptionOptions {
   /** Subscription identifier to modify (subscription-id, uint32). */
@@ -211,7 +297,9 @@ function subscriptionRpcPath(root: string, name: string): string {
 }
 
 function requireSubscriptionId(caller: string, id: number): void {
-  if (!Number.isInteger(id) || id < 0) throw new Error(`${caller}: id must be a non-negative integer`);
+  if (!Number.isInteger(id) || id < 0) {
+    throw new Error(`${caller}: id must be a non-negative integer`);
+  }
 }
 
 /**
@@ -227,13 +315,23 @@ export async function modifyRestconfSubscription(
 ): Promise<void> {
   requireSubscriptionId("modifyRestconfSubscription", options.id);
   const input: Record<string, unknown> = { id: options.id };
-  if (options.filter) Object.assign(input, filterLeaves(options.filter, "modifyRestconfSubscription"));
-  if (options.stopTime) input["stop-time"] = options.stopTime;
+  if (options.filter) {
+    Object.assign(
+      input,
+      filterLeaves(options.filter, "modifyRestconfSubscription"),
+    );
+  }
+  if (options.stopTime) {
+    input["stop-time"] = options.stopTime;
+  }
   const root = (options.restconfRoot ?? "/restconf").replace(/^\/+|\/+$/g, "");
   await client.send({
     method: "POST",
     path: subscriptionRpcPath(root, "modify-subscription"),
-    headers: { "Content-Type": "application/yang-data+json", Accept: "application/yang-data+json" },
+    headers: {
+      "Content-Type": "application/yang-data+json",
+      Accept: "application/yang-data+json",
+    },
     body: { "ietf-subscribed-notifications:input": input },
   });
 }
@@ -253,7 +351,10 @@ export async function deleteRestconfSubscription(
   await client.send({
     method: "POST",
     path: subscriptionRpcPath(root, "delete-subscription"),
-    headers: { "Content-Type": "application/yang-data+json", Accept: "application/yang-data+json" },
+    headers: {
+      "Content-Type": "application/yang-data+json",
+      Accept: "application/yang-data+json",
+    },
     body: { "ietf-subscribed-notifications:input": { id: options.id } },
   });
 }
@@ -269,7 +370,8 @@ export const SUBSCRIPTION_STATE_CHANGE_TYPES = [
   "replay-completed",
 ] as const;
 
-export type SubscriptionStateChangeType = (typeof SUBSCRIPTION_STATE_CHANGE_TYPES)[number];
+export type SubscriptionStateChangeType =
+  (typeof SUBSCRIPTION_STATE_CHANGE_TYPES)[number];
 
 /** An application state-change notification surfaced by `createRestconfSubscription`. */
 export interface SubscriptionStateChangeNotification {
@@ -281,15 +383,22 @@ export interface SubscriptionStateChangeNotification {
   data: Record<string, unknown>;
 }
 
-function stateChangeTypeOf(bodyKey: string): SubscriptionStateChangeType | undefined {
+function stateChangeTypeOf(
+  bodyKey: string,
+): SubscriptionStateChangeType | undefined {
   const colon = bodyKey.indexOf(":");
-  if (colon < 0 || colon >= bodyKey.length - 1) return undefined;
+  if (colon < 0 || colon >= bodyKey.length - 1) {
+    return undefined;
+  }
   const name = bodyKey.slice(colon + 1);
-  return (SUBSCRIPTION_STATE_CHANGE_TYPES as readonly string[]).includes(name) ? name as SubscriptionStateChangeType : undefined;
+  return (SUBSCRIPTION_STATE_CHANGE_TYPES as readonly string[]).includes(name)
+    ? (name as SubscriptionStateChangeType)
+    : undefined;
 }
 
 /** Lifecycle states of a subscription GET (same vocabulary as the notification stream). */
-export type RestconfSubscriptionState = "connecting" | "open" | "reconnecting" | "closed";
+export type RestconfSubscriptionState =
+  "connecting" | "open" | "reconnecting" | "closed";
 
 /** Thrown/surfaced when the publisher answers a subscription GET with 409 (RFC 8650 §3.4: another GET is active on the same URI). Never retried. */
 export class SubscriptionUriInUseError extends Error {
@@ -323,7 +432,9 @@ export interface RestconfSubscriptionOptions {
   /** One callback per SSE frame; the payload stays the raw `data` text. */
   onNotification?: (notification: { data: string }) => void;
   /** Application state-change notifications (RFC 8639 §2.7) surfaced separately from raw event records; never delivered via `onNotification`. */
-  onStateChangeNotification?: (notification: SubscriptionStateChangeNotification) => void;
+  onStateChangeNotification?: (
+    notification: SubscriptionStateChangeNotification,
+  ) => void;
   /** Lifecycle states: connecting → open, reconnecting between lost sessions, closed once. */
   onStateChange?: (state: RestconfSubscriptionState) => void;
   /** Errors surfaced here: establish failures, 409 conflicts, delete failures (except an idempotent no-such-subscription). */
@@ -356,19 +467,42 @@ export interface RestconfSubscription {
  * answer counts as success (the publisher may already have dropped it), any
  * other delete error goes to `onError`.
  */
-export function createRestconfSubscription(options: RestconfSubscriptionOptions): RestconfSubscription {
+export function createRestconfSubscription(
+  options: RestconfSubscriptionOptions,
+): RestconfSubscription {
   const fetchImpl = options.fetchImpl ?? globalThis.fetch?.bind(globalThis);
   const signal = options.signal;
-  const lifecycle = createSseLifecycle({ ...(options.reconnect?.delayMs !== undefined ? { delayMs: options.reconnect.delayMs } : {}), ...(options.reconnect?.maxDelayMs !== undefined ? { maxDelayMs: options.reconnect.maxDelayMs } : {}), ...(signal ? { signal } : {}) });
+  const lifecycle = createSseLifecycle({
+    ...(options.reconnect?.delayMs !== undefined
+      ? { delayMs: options.reconnect.delayMs }
+      : {}),
+    ...(options.reconnect?.maxDelayMs !== undefined
+      ? { maxDelayMs: options.reconnect.maxDelayMs }
+      : {}),
+    ...(signal ? { signal } : {}),
+  });
   const internal = new AbortController();
   const parser = createSseFrameParser({
     onData: (data) => {
-      if (lifecycle.closed) return;
+      if (lifecycle.closed) {
+        return;
+      }
       let notification;
-      try { notification = parseRestconfNotification(data); } catch { notification = undefined; }
+      try {
+        notification = parseRestconfNotification(data);
+      } catch {
+        notification = undefined;
+      }
       if (notification) {
         const type = stateChangeTypeOf(notification.notification);
-        if (type) { options.onStateChangeNotification?.({ type, eventTime: notification.eventTime, data: notification.data }); return; }
+        if (type) {
+          options.onStateChangeNotification?.({
+            type,
+            eventTime: notification.eventTime,
+            data: notification.data,
+          });
+          return;
+        }
       }
       options.onNotification?.({ data });
     },
@@ -381,22 +515,35 @@ export function createRestconfSubscription(options: RestconfSubscriptionOptions)
   let readySettled = false;
   let readyResolve!: () => void;
   let readyReject!: (error: unknown) => void;
-  const ready = new Promise<void>((resolve, reject) => { readyResolve = resolve; readyReject = reject; });
+  const ready = new Promise<void>((resolve, reject) => {
+    readyResolve = resolve;
+    readyReject = reject;
+  });
   // ready is returned to the host; a rejection nobody awaits must not crash the process.
   ready.catch(() => undefined);
 
   const root = (options.restconfRoot ?? "/restconf").replace(/^\/+|\/+$/g, "");
-  const rpcPath = (name: string): string => `${root ? `/${root}` : ""}/operations/ietf-subscribed-notifications:${name}`;
+  const rpcPath = (name: string): string =>
+    `${root ? `/${root}` : ""}/operations/ietf-subscribed-notifications:${name}`;
 
-  const emit = (state: RestconfSubscriptionState): void => { options.onStateChange?.(state); };
+  const emit = (state: RestconfSubscriptionState): void => {
+    options.onStateChange?.(state);
+  };
 
-  const surface = (error: unknown): void => { options.onError?.(error); };
+  const surface = (error: unknown): void => {
+    options.onError?.(error);
+  };
 
   const settleReady = (error?: unknown): void => {
-    if (readySettled) return;
+    if (readySettled) {
+      return;
+    }
     readySettled = true;
-    if (error === undefined) readyResolve();
-    else readyReject(error);
+    if (error === undefined) {
+      readyResolve();
+    } else {
+      readyReject(error);
+    }
   };
 
   const deleteSubscription = async (id: number): Promise<void> => {
@@ -404,32 +551,53 @@ export function createRestconfSubscription(options: RestconfSubscriptionOptions)
       await options.client.send({
         method: "POST",
         path: rpcPath("delete-subscription"),
-        headers: { "Content-Type": "application/yang-data+json", Accept: "application/yang-data+json" },
+        headers: {
+          "Content-Type": "application/yang-data+json",
+          Accept: "application/yang-data+json",
+        },
         body: { "ietf-subscribed-notifications:input": { id } },
       });
     } catch (error) {
-      if (error instanceof RestconfRequestError && error.subscriptionError === "no-such-subscription") return;
+      if (
+        error instanceof RestconfRequestError &&
+        error.subscriptionError === "no-such-subscription"
+      ) {
+        return;
+      }
       surface(error);
     }
   };
 
   const close = (): void => {
-    if (done) return;
+    if (done) {
+      return;
+    }
     done = true;
     lifecycle.close();
-    try { internal.abort(); } catch { /* already aborted */ }
+    try {
+      internal.abort();
+    } catch {
+      /* already aborted */
+    }
     settleReady();
     emit("closed");
     const id = currentId;
-    if (id !== undefined) void deleteSubscription(id);
+    if (id !== undefined) {
+      void deleteSubscription(id);
+    }
   };
 
   lifecycle.attachSignal(() => close());
 
   const resolveHeaders = async (): Promise<Record<string, string>> => {
     const source = options.headers;
-    if (!source) return {};
-    const resolved = typeof source === "function" ? await source({ method: "GET", path: currentUri ?? "" }) : source;
+    if (!source) {
+      return {};
+    }
+    const resolved =
+      typeof source === "function"
+        ? await source({ method: "GET", path: currentUri ?? "" })
+        : source;
     return resolved ?? {};
   };
 
@@ -438,34 +606,50 @@ export function createRestconfSubscription(options: RestconfSubscriptionOptions)
     const decoder = new TextDecoder();
     for (;;) {
       const { done: streamDone, value } = await reader.read();
-      if (streamDone) break;
+      if (streamDone) {
+        break;
+      }
       parser.push(decoder.decode(value, { stream: true }));
     }
     parser.push(decoder.decode());
   };
 
   const connect = async (): Promise<void> => {
-    if (lifecycle.closed) return;
+    if (lifecycle.closed) {
+      return;
+    }
     emit("connecting");
     let established;
     try {
       established = await establishRestconfSubscription(options.client, {
         stream: options.stream,
         ...(options.filter ? { filter: options.filter } : {}),
-        ...(options.replayStartTime ? { replayStartTime: options.replayStartTime } : {}),
+        ...(options.replayStartTime
+          ? { replayStartTime: options.replayStartTime }
+          : {}),
         ...(options.stopTime ? { stopTime: options.stopTime } : {}),
         ...(options.encoding ? { encoding: options.encoding } : {}),
         ...(options.restconfRoot ? { restconfRoot: options.restconfRoot } : {}),
       });
     } catch (error) {
       surface(error);
-      if (!everOpened) settleReady(error);
+      if (!everOpened) {
+        settleReady(error);
+      }
       scheduleRetry();
       return;
     }
     currentId = established.id;
     currentUri = established.uri;
-    if (!fetchImpl) { surface(new Error("No fetch implementation available: pass fetchImpl in RestconfSubscriptionOptions")); scheduleRetry(); return; }
+    if (!fetchImpl) {
+      surface(
+        new Error(
+          "No fetch implementation available: pass fetchImpl in RestconfSubscriptionOptions",
+        ),
+      );
+      scheduleRetry();
+      return;
+    }
     let response: Response;
     try {
       const hostHeaders = await resolveHeaders();
@@ -484,8 +668,10 @@ export function createRestconfSubscription(options: RestconfSubscriptionOptions)
     if (response.status === 409) {
       const error = new SubscriptionUriInUseError(established.uri);
       surface(error);
-      if (!everOpened) settleReady(error);
-      return;   // never retried blindly
+      if (!everOpened) {
+        settleReady(error);
+      }
+      return; // never retried blindly
     }
     if (!response.ok || !response.body) {
       if (response.status === 404) {
@@ -494,10 +680,14 @@ export function createRestconfSubscription(options: RestconfSubscriptionOptions)
         scheduleRetry();
         return;
       }
-      const error = new Error(`Subscription GET failed: ${response.status} for ${established.uri}`);
+      const error = new Error(
+        `Subscription GET failed: ${response.status} for ${established.uri}`,
+      );
       surface(error);
-      if (!everOpened) settleReady(error);
-      return;   // other non-OK: surfaced, not retried
+      if (!everOpened) {
+        settleReady(error);
+      }
+      return; // other non-OK: surfaced, not retried
     }
     everOpened = true;
     emit("open");
@@ -507,22 +697,34 @@ export function createRestconfSubscription(options: RestconfSubscriptionOptions)
     } catch {
       // torn stream — fall through to the lost-session path
     }
-    if (lifecycle.closed) return;
+    if (lifecycle.closed) {
+      return;
+    }
     emit("reconnecting");
     scheduleRetry();
   };
 
   const scheduleRetry = (): void => {
-    if (lifecycle.closed) return;
-    lifecycle.schedule(() => { void connect(); });
+    if (lifecycle.closed) {
+      return;
+    }
+    lifecycle.schedule(() => {
+      void connect();
+    });
   };
 
   void connect();
 
   return {
-    get ready() { return ready; },
-    get subscriptionId() { return currentId; },
-    get uri() { return currentUri; },
+    get ready() {
+      return ready;
+    },
+    get subscriptionId() {
+      return currentId;
+    },
+    get uri() {
+      return currentUri;
+    },
     close,
   };
 }
