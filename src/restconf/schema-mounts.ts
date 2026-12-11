@@ -44,67 +44,134 @@ export interface ReadSchemaMountsOptions {
 const DEFAULT_PATH = "/restconf/data/ietf-yang-schema-mount:schema-mounts";
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
 }
 
 function unwrap(payload: unknown): Record<string, unknown> {
   const object = asRecord(payload);
-  if (!object) throw new Error("/schema-mounts payload is not a JSON object");
+  if (!object) {
+    throw new Error("/schema-mounts payload is not a JSON object");
+  }
   for (const key of ["ietf-yang-schema-mount:schema-mounts", "schema-mounts"]) {
     const record = asRecord(object[key]);
     if (record) {
-      if (record["namespace"] === undefined && record["mount-point"] === undefined) {
-        throw new Error("/schema-mounts payload has no namespace or mount-point list");
+      if (
+        record["namespace"] === undefined &&
+        record["mount-point"] === undefined
+      ) {
+        throw new Error(
+          "/schema-mounts payload has no namespace or mount-point list",
+        );
       }
       return record;
     }
   }
-  if (asRecord(object["namespace"]) || Array.isArray(object["namespace"]) || Array.isArray(object["mount-point"])) return object;
-  throw new Error("/schema-mounts payload has no namespace or mount-point list");
+  if (
+    asRecord(object["namespace"]) ||
+    Array.isArray(object["namespace"]) ||
+    Array.isArray(object["mount-point"])
+  ) {
+    return object;
+  }
+  throw new Error(
+    "/schema-mounts payload has no namespace or mount-point list",
+  );
 }
 
 function parseNamespaces(value: unknown): Record<string, string> {
-  const list = Array.isArray(value) ? value : value !== undefined ? [value] : [];
+  const list = Array.isArray(value)
+    ? value
+    : value !== undefined
+      ? [value]
+      : [];
   const namespaces: Record<string, string> = {};
   for (const row of list) {
     const record = asRecord(row);
-    if (!record) continue;
-    const prefix = typeof record["prefix"] === "string" && record["prefix"] ? record["prefix"] : undefined;
-    const uri = typeof record["uri"] === "string" && record["uri"] ? record["uri"] : undefined;
+    if (!record) {
+      continue;
+    }
+    const prefix =
+      typeof record["prefix"] === "string" && record["prefix"]
+        ? record["prefix"]
+        : undefined;
+    const uri =
+      typeof record["uri"] === "string" && record["uri"]
+        ? record["uri"]
+        : undefined;
     // A prefix without a URI carries nothing the evaluator can use; skip it.
-    if (prefix && uri) namespaces[prefix] = uri;
+    if (prefix && uri) {
+      namespaces[prefix] = uri;
+    }
   }
   return namespaces;
 }
 
 function parseMountPoint(row: unknown, index: number): SchemaMountEntry {
   const record = asRecord(row);
-  if (!record) throw new Error(`/schema-mounts mount-point entry #${index + 1} is not an object`);
-  const module = typeof record["module"] === "string" && record["module"] ? record["module"] : undefined;
-  const label = typeof record["label"] === "string" && record["label"] ? record["label"] : undefined;
-  if (!module || !label) throw new Error(`/schema-mounts mount-point entry #${index + 1} is missing module or label`);
+  if (!record) {
+    throw new Error(
+      `/schema-mounts mount-point entry #${index + 1} is not an object`,
+    );
+  }
+  const module =
+    typeof record["module"] === "string" && record["module"]
+      ? record["module"]
+      : undefined;
+  const label =
+    typeof record["label"] === "string" && record["label"]
+      ? record["label"]
+      : undefined;
+  if (!module || !label) {
+    throw new Error(
+      `/schema-mounts mount-point entry #${index + 1} is missing module or label`,
+    );
+  }
   if (record["config"] !== undefined && typeof record["config"] !== "boolean") {
-    throw new Error(`/schema-mounts mount-point '${module}:${label}' has a non-boolean config leaf`);
+    throw new Error(
+      `/schema-mounts mount-point '${module}:${label}' has a non-boolean config leaf`,
+    );
   }
   const hasInline = "inline" in record;
   const hasShared = "shared-schema" in record;
   if (hasInline && hasShared) {
-    throw new Error(`/schema-mounts mount-point '${module}:${label}' carries both inline and shared-schema`);
+    throw new Error(
+      `/schema-mounts mount-point '${module}:${label}' carries both inline and shared-schema`,
+    );
   }
   if (!hasInline && !hasShared) {
-    throw new Error(`/schema-mounts mount-point '${module}:${label}' carries neither inline nor shared-schema`);
+    throw new Error(
+      `/schema-mounts mount-point '${module}:${label}' carries neither inline nor shared-schema`,
+    );
   }
-  const entry: SchemaMountEntry = { module, label, kind: hasInline ? "inline" : "shared-schema" };
-  if (record["config"] !== undefined) entry.config = record["config"] as boolean;
+  const entry: SchemaMountEntry = {
+    module,
+    label,
+    kind: hasInline ? "inline" : "shared-schema",
+  };
+  if (record["config"] !== undefined) {
+    entry.config = record["config"] as boolean;
+  }
   if (hasShared) {
     const shared = asRecord(record["shared-schema"]);
     const references = shared ? shared["parent-reference"] : undefined;
-    const list = Array.isArray(references) ? references : references !== undefined ? [references] : [];
+    const list = Array.isArray(references)
+      ? references
+      : references !== undefined
+        ? [references]
+        : [];
     const parentReferences = list.map((item, itemIndex) => {
-      if (typeof item !== "string" || !item) throw new Error(`/schema-mounts mount-point '${module}:${label}' has a non-string parent-reference #${itemIndex + 1}`);
+      if (typeof item !== "string" || !item) {
+        throw new Error(
+          `/schema-mounts mount-point '${module}:${label}' has a non-string parent-reference #${itemIndex + 1}`,
+        );
+      }
       return item;
     });
-    if (parentReferences.length > 0) entry.parentReferences = parentReferences;
+    if (parentReferences.length > 0) {
+      entry.parentReferences = parentReferences;
+    }
   }
   return entry;
 }
@@ -114,18 +181,26 @@ function parseMountPoint(row: unknown, index: number): SchemaMountEntry {
  * (404) answers with no mounts; any other failure propagates. Malformed
  * payloads throw — a helper must not invent entries.
  */
-export async function readSchemaMounts(client: RestconfClient, options: ReadSchemaMountsOptions = {}): Promise<SchemaMountsResult> {
+export async function readSchemaMounts(
+  client: RestconfClient,
+  options: ReadSchemaMountsOptions = {},
+): Promise<SchemaMountsResult> {
   const path = options.path ?? DEFAULT_PATH;
   let payload: unknown;
   try {
-    const response = await client.send({
-      method: "GET",
-      path,
-      headers: { Accept: "application/yang-data+json" },
-    }, options.signal ? { signal: options.signal } : undefined);
+    const response = await client.send(
+      {
+        method: "GET",
+        path,
+        headers: { Accept: "application/yang-data+json" },
+      },
+      options.signal ? { signal: options.signal } : undefined,
+    );
     payload = await response.json();
   } catch (error) {
-    if (error instanceof RestconfRequestError && error.status === 404) return { namespaces: {}, entries: {} };
+    if (error instanceof RestconfRequestError && error.status === 404) {
+      return { namespaces: {}, entries: {} };
+    }
     throw error;
   }
   const container = unwrap(payload);
@@ -136,7 +211,9 @@ export async function readSchemaMounts(client: RestconfClient, options: ReadSche
   list.forEach((row, index) => {
     const entry = parseMountPoint(row, index);
     const key = `${entry.module}:${entry.label}`;
-    if (entries[key]) throw new Error(`/schema-mounts carries a duplicated entry for '${key}'`);
+    if (entries[key]) {
+      throw new Error(`/schema-mounts carries a duplicated entry for '${key}'`);
+    }
     entries[key] = entry;
   });
   return { namespaces, entries };
