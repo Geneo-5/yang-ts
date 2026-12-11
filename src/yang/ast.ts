@@ -1,4 +1,8 @@
-export interface SourceLocation { offset: number; line: number; column: number }
+export interface SourceLocation {
+  offset: number;
+  line: number;
+  column: number;
+}
 export interface YangStatement {
   keyword: string;
   argument?: string;
@@ -11,7 +15,10 @@ export interface YangModule extends YangStatement {
 }
 
 export class YangSyntaxError extends Error {
-  constructor(message: string, readonly location: SourceLocation) {
+  constructor(
+    message: string,
+    readonly location: SourceLocation,
+  ) {
     super(`${message} (${location.line}:${location.column})`);
     this.name = "YangSyntaxError";
   }
