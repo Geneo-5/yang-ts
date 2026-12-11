@@ -1,8 +1,15 @@
 import { YangStatement } from "../yang/ast.js";
 import { childOf, childrenOf } from "../yang/parser.js";
 import { CompiledSchemaNode, CompiledYangSchema } from "../yang/compiler.js";
-import { createConstraintEvaluator, ConstraintEvaluation } from "../xpath/evaluate-constraints.js";
-import { buildAccessibleTree, schemaNodeChainByPath, flattenDataChildren } from "../xpath/accessible-tree.js";
+import {
+  createConstraintEvaluator,
+  ConstraintEvaluation,
+} from "../xpath/evaluate-constraints.js";
+import {
+  buildAccessibleTree,
+  schemaNodeChainByPath,
+  flattenDataChildren,
+} from "../xpath/accessible-tree.js";
 
 export type CandidateStatus = "allowed" | "blocked" | "indeterminate";
 export type CandidateDomain = "enum" | "bits" | "boolean" | "none";
@@ -59,21 +66,34 @@ export interface FiniteDomain {
 export function finiteDomainOf(node: CompiledSchemaNode): FiniteDomain {
   const layers: YangStatement[] = [
     ...(node.type ? [node.type] : []),
-    ...node.typedefChain.map(typedef => childOf(typedef, "type")).filter((t): t is YangStatement => t !== undefined),
+    ...node.typedefChain
+      .map((typedef) => childOf(typedef, "type"))
+      .filter((t): t is YangStatement => t !== undefined),
   ];
-  if (!layers.length) return { domain: "none", values: [] };
+  if (!layers.length) {
+    return { domain: "none", values: [] };
+  }
   const values = (baseTypeName: string, keyword: "enum" | "bit"): string[] => {
     let baseIndex = -1;
     for (let index = layers.length - 1; index >= 0; index--) {
-      if (layers[index]?.argument === baseTypeName) { baseIndex = index; break; }
+      if (layers[index]?.argument === baseTypeName) {
+        baseIndex = index;
+        break;
+      }
     }
-    if (baseIndex < 0) return [];
-    let values = childrenOf(layers[baseIndex]!, keyword).map(option => option.argument ?? "");
+    if (baseIndex < 0) {
+      return [];
+    }
+    let values = childrenOf(layers[baseIndex]!, keyword).map(
+      (option) => option.argument ?? "",
+    );
     for (let index = baseIndex - 1; index >= 0; index--) {
-      const restricted = childrenOf(layers[index]!, keyword).map(option => option.argument ?? "");
+      const restricted = childrenOf(layers[index]!, keyword).map(
+        (option) => option.argument ?? "",
+      );
       if (restricted.length) {
         const allowed = new Set(restricted);
-        values = values.filter(value => allowed.has(value));
+        values = values.filter((value) => allowed.has(value));
       }
     }
     return values;
@@ -81,28 +101,41 @@ export function finiteDomainOf(node: CompiledSchemaNode): FiniteDomain {
   // RFC 7950 §9.6.4/§9.7.4: values whose `if-feature` is disabled left the
   // effective schema at compile time; they are not candidate/option values.
   const disabledValues = new Set(node.featureDisabledValues ?? []);
-  const enums = values("enumeration", "enum").filter(value => !disabledValues.has(value));
-  if (enums.length) return { domain: "enum", values: enums };
-  const bits = values("bits", "bit").filter(value => !disabledValues.has(value));
+  const enums = values("enumeration", "enum").filter(
+    (value) => !disabledValues.has(value),
+  );
+  if (enums.length) {
+    return { domain: "enum", values: enums };
+  }
+  const bits = values("bits", "bit").filter(
+    (value) => !disabledValues.has(value),
+  );
   if (bits.length) {
     // RFC 7950 §9.7.4: a bit without an explicit `position` is one greater
     // than its predecessor (0 for the first); canonical form joins selections
     // ordered by position.
     let baseIndex = -1;
     for (let index = layers.length - 1; index >= 0; index--) {
-      if (layers[index]!.argument === "bits") { baseIndex = index; break; }
+      if (layers[index]!.argument === "bits") {
+        baseIndex = index;
+        break;
+      }
     }
     const positions = new Map<string, number>();
     let next = 0;
     for (const bit of childrenOf(layers[baseIndex]!, "bit")) {
       const declared = childOf(bit, "position")?.argument;
-      if (declared !== undefined && /^\d+$/.test(declared)) next = Number(declared);
+      if (declared !== undefined && /^\d+$/.test(declared)) {
+        next = Number(declared);
+      }
       positions.set(bit.argument ?? "", next);
       next++;
     }
     return { domain: "bits", values: bits, positions };
   }
-  if (layers[layers.length - 1]!.argument === "boolean") return { domain: "boolean", values: ["true", "false"] };
+  if (layers[layers.length - 1]!.argument === "boolean") {
+    return { domain: "boolean", values: ["true", "false"] };
+  }
   return { domain: "none", values: [] };
 }
 
@@ -118,15 +151,25 @@ interface PathSegment {
  * segments stay in place so positional alignment with the schema chain is kept.
  */
 function parsePathSegments(path: string): PathSegment[] {
-  return path.split("/").filter(Boolean).map(part => {
-    const predicates: Array<{ key: string; value: string }> = [];
-    const name = part.replace(/\[([^\[\]]+)\]/g, (_match, inner: string) => {
-      const predicate = /^([\w.:-]+)\s*=\s*(?:'([^']*)'|"([^"]*)")\s*$/.exec(inner.trim());
-      if (predicate) predicates.push({ key: predicate[1]!, value: predicate[2] ?? predicate[3] ?? "" });
-      return "";
+  return path
+    .split("/")
+    .filter(Boolean)
+    .map((part) => {
+      const predicates: Array<{ key: string; value: string }> = [];
+      const name = part.replace(/\[([^\[\]]+)\]/g, (_match, inner: string) => {
+        const predicate = /^([\w.:-]+)\s*=\s*(?:'([^']*)'|"([^"]*)")\s*$/.exec(
+          inner.trim(),
+        );
+        if (predicate) {
+          predicates.push({
+            key: predicate[1]!,
+            value: predicate[2] ?? predicate[3] ?? "",
+          });
+        }
+        return "";
+      });
+      return { name, predicates };
     });
-    return { name, predicates };
-  });
 }
 
 /** Does `entry` satisfy every key predicate of a list segment? Key leaves hang directly under the entry. */
@@ -136,11 +179,16 @@ function entryMatches(
   predicates: ReadonlyArray<{ key: string; value: string }>,
 ): boolean {
   return predicates.every(({ key, value }) => {
-    const namespace = listNode.children.find(child => child.name === key)?.namespace ?? listNode.namespace;
-    return Array.from(entry.childNodes).some(child => child.nodeType === 1
-      && (child as Element).localName === key
-      && (child as Element).namespaceURI === namespace
-      && (child as Element).textContent === value);
+    const namespace =
+      listNode.children.find((child) => child.name === key)?.namespace ??
+      listNode.namespace;
+    return Array.from(entry.childNodes).some(
+      (child) =>
+        child.nodeType === 1 &&
+        (child as Element).localName === key &&
+        (child as Element).namespaceURI === namespace &&
+        (child as Element).textContent === value,
+    );
   });
 }
 
@@ -160,12 +208,19 @@ function locateElement(
   segments: readonly PathSegment[],
 ): { element?: Element; parent?: Element; ancestors: Element[] } {
   const top = instance.documentElement;
-  if (!top || !dataNodes.length) return { ancestors: [] };
+  if (!top || !dataNodes.length) {
+    return { ancestors: [] };
+  }
   const ancestors: Element[] = [];
   let current: Element;
   let index: number;
-  if (top.localName === dataNodes[0]!.name && top.namespaceURI === dataNodes[0]!.namespace) {
-    if (!entryMatches(top, dataNodes[0]!, segments[0]?.predicates ?? [])) return { ancestors: [] };
+  if (
+    top.localName === dataNodes[0]!.name &&
+    top.namespaceURI === dataNodes[0]!.namespace
+  ) {
+    if (!entryMatches(top, dataNodes[0]!, segments[0]?.predicates ?? [])) {
+      return { ancestors: [] };
+    }
     current = top;
     index = 1;
     ancestors.push(top);
@@ -176,26 +231,39 @@ function locateElement(
   }
   for (; index < dataNodes.length; index++) {
     const schemaNode = dataNodes[index]!;
-    const matches = Array.from(current.childNodes).filter((child): child is Element =>
-      child.nodeType === 1
-      && (child as Element).localName === schemaNode.name
-      && (child as Element).namespaceURI === schemaNode.namespace);
+    const matches = Array.from(current.childNodes).filter(
+      (child): child is Element =>
+        child.nodeType === 1 &&
+        (child as Element).localName === schemaNode.name &&
+        (child as Element).namespaceURI === schemaNode.namespace,
+    );
     if (!matches.length) {
       // A missing middle segment means the target context does not exist.
-      return index === dataNodes.length - 1 ? { parent: current, ancestors } : { ancestors };
+      return index === dataNodes.length - 1
+        ? { parent: current, ancestors }
+        : { ancestors };
     }
     const predicates = segments[index]?.predicates ?? [];
-    const chosen = (predicates.length
-      ? matches.find(entry => entryMatches(entry, schemaNode, predicates))
-      : matches[0]) as Element | undefined;
-    if (!chosen) return { ancestors };
+    const chosen = (
+      predicates.length
+        ? matches.find((entry) => entryMatches(entry, schemaNode, predicates))
+        : matches[0]
+    ) as Element | undefined;
+    if (!chosen) {
+      return { ancestors };
+    }
     ancestors.push(chosen);
     current = chosen;
   }
   return { element: current, ancestors };
 }
 
-function classify(evaluation: { kind: "must" | "when"; expression: string; status: string; source: YangStatement }): {
+function classify(evaluation: {
+  kind: "must" | "when";
+  expression: string;
+  status: string;
+  source: YangStatement;
+}): {
   status: "blocked" | "indeterminate";
   reason: CandidateReason;
 } {
@@ -241,26 +309,37 @@ export function evaluateCandidates(
 ): CandidateResult {
   const chain = schemaNodeChainByPath(schema, path);
   const node = chain?.[chain.length - 1];
-  if (!node) return { path, domain: "none", candidates: [] };
+  if (!node) {
+    return { path, domain: "none", candidates: [] };
+  }
   const domain = finiteDomainOf(node);
-  if (domain.domain === "none") return { path, domain: domain.domain, candidates: [] };
+  if (domain.domain === "none") {
+    return { path, domain: domain.domain, candidates: [] };
+  }
 
-  const dataNodes = chain.filter(node => node.kind !== "choice" && node.kind !== "case");
+  const dataNodes = chain.filter(
+    (node) => node.kind !== "choice" && node.kind !== "case",
+  );
   const segments = parsePathSegments(path);
 
   // Evaluate on the accessible tree buildAccessibleTree produces a fresh
   // document from the instance (defaults materialized, caller's document
   // untouched): no candidate value, no placeholder ever reaches the caller's
   // document, not even via an exceptional constraint.
-  const working = buildAccessibleTree(schema, instance, { context: "datastore-config" }).document;
+  const working = buildAccessibleTree(schema, instance, {
+    context: "datastore-config",
+  }).document;
   const evaluator = createConstraintEvaluator(schema);
   const located = locateElement(working, dataNodes, segments);
   if (!located.element && !located.parent) {
     // No context in the document at all: candidates cannot be classified.
     return {
-      path, domain: domain.domain,
-      candidates: domain.values.map(value => ({
-        value, status: "indeterminate" as const, reasons: [] as CandidateReason[],
+      path,
+      domain: domain.domain,
+      candidates: domain.values.map((value) => ({
+        value,
+        status: "indeterminate" as const,
+        reasons: [] as CandidateReason[],
       })),
     };
   }
@@ -279,64 +358,94 @@ export function evaluateCandidates(
   const dependents: Element[] = [];
   const ownIndex = located.element ? dataNodes.length - 1 : -1;
   located.ancestors.forEach((element, index) => {
-    if (index !== ownIndex) dependents.push(element);
+    if (index !== ownIndex) {
+      dependents.push(element);
+    }
   });
-  const parentNode = dataNodes[located.element ? dataNodes.length - 2 : located.ancestors.length - 1];
+  const parentNode =
+    dataNodes[
+      located.element ? dataNodes.length - 2 : located.ancestors.length - 1
+    ];
   const parentElement = located.element?.parentElement ?? located.parent;
   if (parentNode && parentElement) {
     for (const sibling of flattenDataChildren(parentNode.children)) {
-      if (sibling === node) continue;
-      const siblingElement = Array.from(parentElement.childNodes).find(child => child.nodeType === 1
-        && (child as Element).localName === sibling.name
-        && (child as Element).namespaceURI === sibling.namespace) as Element | undefined;
-      if (siblingElement) dependents.push(siblingElement);
+      if (sibling === node) {
+        continue;
+      }
+      const siblingElement = Array.from(parentElement.childNodes).find(
+        (child) =>
+          child.nodeType === 1 &&
+          (child as Element).localName === sibling.name &&
+          (child as Element).namespaceURI === sibling.namespace,
+      ) as Element | undefined;
+      if (siblingElement) {
+        dependents.push(siblingElement);
+      }
     }
   }
   const bitsSelection = options.bitsSelection ?? [];
   // Evaluation boundary deadline (RFC 7950 §6.4.1): a single XPath cannot be
   // interrupted mid-expression; the boundary check keeps total probing cheap.
-  const deadline = options.deadlineMs === undefined
-    ? undefined
-    : { startedAt: Date.now(), limit: options.deadlineMs };
+  const deadline =
+    options.deadlineMs === undefined
+      ? undefined
+      : { startedAt: Date.now(), limit: options.deadlineMs };
   const spent = (): boolean =>
-    Boolean(options.signal?.aborted)
-    || (deadline !== undefined && Date.now() - deadline.startedAt >= deadline.limit);
+    Boolean(options.signal?.aborted) ||
+    (deadline !== undefined &&
+      Date.now() - deadline.startedAt >= deadline.limit);
 
-  const candidates = domain.values.map(value => {
+  const candidates = domain.values.map((value) => {
     if (spent()) {
       return {
         value,
         status: "indeterminate" as const,
-        reasons: [{
-          code: "constraint-indeterminate" as const,
-          message: "Candidate evaluation was cancelled",
-          source: node.source,
-        }],
+        reasons: [
+          {
+            code: "constraint-indeterminate" as const,
+            message: "Candidate evaluation was cancelled",
+            source: node.source,
+          },
+        ],
       };
     }
     // RFC 6991: the canonical bits lexical form joins the selection ordered
     // by bit position (matching canonicalFormOf), not alphabetically.
-    const tested = domain.domain === "bits"
-      ? Array.from(new Set([...bitsSelection, value]))
-        .sort((left, right) => (domain.positions?.get(left) ?? Number.MAX_SAFE_INTEGER)
-          - (domain.positions?.get(right) ?? Number.MAX_SAFE_INTEGER))
-        .join(" ")
-      : value;
+    const tested =
+      domain.domain === "bits"
+        ? Array.from(new Set([...bitsSelection, value]))
+            .sort(
+              (left, right) =>
+                (domain.positions?.get(left) ?? Number.MAX_SAFE_INTEGER) -
+                (domain.positions?.get(right) ?? Number.MAX_SAFE_INTEGER),
+            )
+            .join(" ")
+        : value;
     context!.textContent = tested;
     let status: CandidateStatus = "allowed";
     const reasons: CandidateReason[] = [];
     const record = (evaluation: ConstraintEvaluation): void => {
-      if (evaluation.status === "met") return;
+      if (evaluation.status === "met") {
+        return;
+      }
       const { status: classification, reason } = classify(evaluation);
       // An unevaluable constraint is a stronger signal than a false one: the
       // candidate must not be filtered out statically, only flagged.
-      status = classification === "indeterminate" ? "indeterminate"
-        : status === "indeterminate" ? "indeterminate" : "blocked";
+      status =
+        classification === "indeterminate"
+          ? "indeterminate"
+          : status === "indeterminate"
+            ? "indeterminate"
+            : "blocked";
       reasons.push(reason);
     };
-    for (const evaluation of evaluator.evaluateNode(context!)) record(evaluation);
+    for (const evaluation of evaluator.evaluateNode(context!)) {
+      record(evaluation);
+    }
     for (const element of dependents) {
-      for (const evaluation of evaluator.evaluateNode(element)) record(evaluation);
+      for (const evaluation of evaluator.evaluateNode(element)) {
+        record(evaluation);
+      }
     }
     return { value, status, reasons };
   });
