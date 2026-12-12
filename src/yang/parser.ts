@@ -82,21 +82,23 @@ function scanDoubleQuoted(
   // are stripped first; backslash escapes are substituted afterwards.
   const openColumn = state.column;
   advanceIn(state, '"');
-  let raw = "";
-  let lineText = ""; // kept content of the current line
-  let trailing = ""; // whitespace kept since the last non-whitespace char
-  let sawNonWs = false; // a non-whitespace char already occurs on this line
-  let continuation = false; // at least one line break was consumed
-  let contColumn = 1; // column of the next char within its own line
+  const scan: DoubleQuotedScan = {
+    raw: "",
+    lineText: "", // kept content of the current line
+    trailing: "", // whitespace kept since the last non-whitespace char
+    sawNonWs: false, // a non-whitespace char already occurs on this line
+    continuation: false, // at least one line break was consumed
+    contColumn: 1, // column of the next char within its own line
+  };
   while (state.i < input.length && input[state.i] !== '"') {
     const ch = input[state.i]!;
     if (ch === "\n") {
-      raw += lineText + "\n";
-      lineText = "";
-      trailing = "";
-      sawNonWs = false;
-      continuation = true;
-      contColumn = 1;
+      scan.raw += scan.lineText + "\n";
+      scan.lineText = "";
+      scan.trailing = "";
+      scan.sawNonWs = false;
+      scan.continuation = true;
+      scan.contColumn = 1;
       advanceIn(state, ch);
       continue;
     }
@@ -104,45 +106,90 @@ function scanDoubleQuoted(
       // Escapes are validated at scan time (they are value characters, not
       // whitespace, and must not terminate the string).
       const next = input[state.i + 1];
-      if (next !== "n" && next !== "t" && next !== '"' && next !== "\\") {
+      if (!DOUBLE_QUOTED_ESCAPES.has(next ?? "")) {
         throw new YangSyntaxError(
           `The backslash must be followed by n, t, '"' or '\\'`,
           { offset: state.i, line: state.line, column: state.column },
         );
       }
-      lineText += trailing + ch + next;
-      trailing = "";
-      sawNonWs = true;
+      scan.lineText += scan.trailing + ch + next;
+      scan.trailing = "";
+      scan.sawNonWs = true;
       advanceIn(state, ch + next);
       continue;
     }
-    const isWhitespace = /\s/.test(ch);
-    if (isWhitespace && !sawNonWs && continuation) {
-      // Examine the leading whitespace of a continuation line.
-      if (contColumn <= openColumn) {
-        contColumn += ch === "\t" ? 8 : 1;
-        advanceIn(state, ch);
-        continue;
-      }
-    }
-    if (isWhitespace) {
-      trailing += ch;
-      contColumn += ch === "\t" ? 8 : 1;
-      advanceIn(state, ch);
+    if (/\s/.test(ch)) {
+      accumulateDoubleQuotedWhitespace(state, scan, openColumn, ch);
       continue;
     }
-    lineText += trailing + ch;
-    trailing = "";
-    sawNonWs = true;
-    contColumn += 1;
+    scan.lineText += scan.trailing + ch;
+    scan.trailing = "";
+    scan.sawNonWs = true;
+    scan.contColumn += 1;
     advanceIn(state, ch);
   }
-  raw += lineText + trailing; // closing-quote line keeps its trailing whitespace (only line breaks strip it)
+  scan.raw += scan.lineText + scan.trailing; // closing-quote line keeps its trailing whitespace (only line breaks strip it)
   if (input[state.i] !== '"') {
     throw new YangSyntaxError("Unterminated string", start);
   }
   advanceIn(state, '"');
   // Escape substitution happens after trimming; concatenation is last.
+  return {
+    ...start,
+    value: substituteDoubleQuotedEscapes(scan.raw),
+    kind: "string",
+  };
+}
+
+interface DoubleQuotedScan {
+  raw: string;
+  lineText: string;
+  trailing: string;
+  sawNonWs: boolean;
+  continuation: boolean;
+  contColumn: number;
+}
+
+function accumulateDoubleQuotedWhitespace(
+  state: ScanState,
+  scan: DoubleQuotedScan,
+  openColumn: number,
+  ch: string,
+): void {
+  const width = ch === "\t" ? 8 : 1;
+  if (
+    isStrippableContinuationWhitespace(
+      ch,
+      scan.sawNonWs,
+      scan.continuation,
+      scan.contColumn,
+      openColumn,
+    )
+  ) {
+    scan.contColumn += width;
+    advanceIn(state, ch);
+    return;
+  }
+  scan.trailing += ch;
+  scan.contColumn += width;
+  advanceIn(state, ch);
+}
+
+const DOUBLE_QUOTED_ESCAPES = new Set(["n", "t", '"', "\\"]);
+
+function isStrippableContinuationWhitespace(
+  ch: string,
+  sawNonWs: boolean,
+  continuation: boolean,
+  contColumn: number,
+  openColumn: number,
+): boolean {
+  // Leading whitespace of a continuation line up to and including the column
+  // of the opening quote is stripped (tabs count as 8 spaces).
+  return /\s/.test(ch) && !sawNonWs && continuation && contColumn <= openColumn;
+}
+
+function substituteDoubleQuotedEscapes(raw: string): string {
   let value = "";
   for (let j = 0; j < raw.length; j++) {
     const ch = raw[j]!;
@@ -155,7 +202,7 @@ function scanDoubleQuoted(
       next === "n" ? "\n" : next === "t" ? "\t" : next === '"' ? '"' : "\\";
     j++;
   }
-  return { ...start, value, kind: "string" };
+  return value;
 }
 
 function scanWord(
@@ -177,6 +224,63 @@ function scanWord(
   return { value, start };
 }
 
+function skipLineComment(input: string, state: ScanState): boolean {
+  if (!input.startsWith("//", state.i)) {
+    return false;
+  }
+  const end = input.indexOf("\n", state.i);
+  advanceIn(state, input.slice(state.i, end < 0 ? input.length : end));
+  return true;
+}
+
+function skipBlockComment(input: string, state: ScanState): boolean {
+  if (!input.startsWith("/*", state.i)) {
+    return false;
+  }
+  const end = input.indexOf("*/", state.i + 2);
+  if (end < 0) {
+    throw new YangSyntaxError("Unterminated comment", {
+      offset: state.i,
+      line: state.line,
+      column: state.column,
+    });
+  }
+  advanceIn(state, input.slice(state.i, end + 2));
+  return true;
+}
+
+function pushQuotedToken(
+  out: Token[],
+  input: string,
+  state: ScanState,
+  start: { offset: number; line: number; column: number },
+  c: string,
+): boolean {
+  if (c === "'") {
+    out.push(scanSingleQuoted(input, state, start));
+    return true;
+  }
+  if (c === '"') {
+    out.push(scanDoubleQuoted(input, state, start));
+    return true;
+  }
+  return false;
+}
+
+function pushWordToken(
+  out: Token[],
+  input: string,
+  state: ScanState,
+  start: { offset: number; line: number; column: number },
+  c: string,
+): void {
+  const { value } = scanWord(input, state);
+  if (!value) {
+    throw new YangSyntaxError(`Unexpected character '${c}'`, start);
+  }
+  out.push({ ...start, value, kind: "word" });
+}
+
 function tokenize(
   input: string,
   check?: () => void,
@@ -194,30 +298,11 @@ function tokenize(
       advanceIn(state, c);
       continue;
     }
-    if (input.startsWith("//", state.i)) {
-      const end = input.indexOf("\n", state.i);
-      advanceIn(state, input.slice(state.i, end < 0 ? input.length : end));
-      continue;
-    }
-    if (input.startsWith("/*", state.i)) {
-      const end = input.indexOf("*/", state.i + 2);
-      if (end < 0) {
-        throw new YangSyntaxError("Unterminated comment", {
-          offset: state.i,
-          line: state.line,
-          column: state.column,
-        });
-      }
-      advanceIn(state, input.slice(state.i, end + 2));
+    if (skipLineComment(input, state) || skipBlockComment(input, state)) {
       continue;
     }
     const start = { offset: state.i, line: state.line, column: state.column };
-    if (c === "'") {
-      out.push(scanSingleQuoted(input, state, start));
-      continue;
-    }
-    if (c === '"') {
-      out.push(scanDoubleQuoted(input, state, start));
+    if (pushQuotedToken(out, input, state, start, c)) {
       continue;
     }
     if ("{};".includes(c)) {
@@ -225,16 +310,44 @@ function tokenize(
       advanceIn(state, c);
       continue;
     }
-    const { value } = scanWord(input, state);
-    if (!value) {
-      throw new YangSyntaxError(`Unexpected character '${c}'`, start);
-    }
-    out.push({ ...start, value, kind: "word" });
+    pushWordToken(out, input, state, start, c);
   }
   return {
     tokens: out,
     eof: { offset: state.i, line: state.line, column: state.column },
   };
+}
+
+function assembleArgument(argumentParts: Token[]): {
+  argument: string;
+  hasArgument: boolean;
+} {
+  let argument = "";
+  let hasArgument = false;
+  let lastKind: Token["kind"] | undefined;
+  let concatenate = false;
+  for (const part of argumentParts) {
+    if (part.kind === "word" && part.value === "+") {
+      concatenate = true;
+      continue;
+    }
+    if (
+      hasArgument &&
+      !concatenate &&
+      (part.kind === "string" || lastKind === "string")
+    ) {
+      throw new YangSyntaxError("Expected '+' between adjacent strings", part);
+    }
+    argument = !hasArgument
+      ? part.value
+      : concatenate
+        ? argument + part.value
+        : `${argument} ${part.value}`;
+    hasArgument = true;
+    lastKind = part.kind;
+    concatenate = false;
+  }
+  return { argument, hasArgument };
 }
 
 /** Parses the YANG statement grammar into a source-located generic AST. */
@@ -266,6 +379,42 @@ export function parseYang(
   let index = 0;
   const peek = () => tokens[index];
   const take = () => tokens[index++];
+  function expectBlockOrSemicolon(
+    end: Token | undefined,
+    eof: SourceLocation,
+  ): asserts end is Token {
+    if (
+      !end ||
+      end.kind !== "symbol" ||
+      (end.value !== ";" && end.value !== "{")
+    ) {
+      throw new YangSyntaxError("Expected ';' or '{'", end ?? eof);
+    }
+  }
+
+  function takeKeyToken(): Token {
+    const key = take();
+    if (!key || key.kind !== "word") {
+      throw new YangSyntaxError("Expected statement keyword", key ?? eof);
+    }
+    return key;
+  }
+
+  // The block close is a `}` SYMBOL: a quoted string whose value is "}"
+  // must never close a block (RFC 7950 §6.1.3) — it is diagnosed as a
+  // statement keyword by the recursion instead of silently vanishing.
+  function parseBlockChildren(depth: number): YangStatement[] {
+    const children: YangStatement[] = [];
+    while (peek() && !(peek()!.kind === "symbol" && peek()!.value === "}")) {
+      children.push(statement(depth));
+    }
+    const close = take();
+    if (!close || close.kind !== "symbol" || close.value !== "}") {
+      throw new YangSyntaxError("Unterminated statement block", close ?? eof);
+    }
+    return children;
+  }
+
   function statement(depth = 0): YangStatement {
     check();
     if (depth > MAX_STATEMENT_DEPTH) {
@@ -274,10 +423,7 @@ export function parseYang(
         tokens[index] ?? eof,
       );
     }
-    const key = take();
-    if (!key || key.kind !== "word") {
-      throw new YangSyntaxError("Expected statement keyword", key ?? eof);
-    }
+    const key = takeKeyToken();
     // Arguments end at the next symbol; a quoted argument may legitimately
     // contain ';', '{' or '}', so symbols are recognized by kind, not value.
     const argumentParts: Token[] = [];
@@ -286,54 +432,12 @@ export function parseYang(
     }
     // RFC 7950 §6.1.3: quoted strings follow one operand only when joined by
     // '+'; unquoted words separated by whitespace form one argument (key lists).
-    let argument = "";
-    let hasArgument = false;
-    let lastKind: Token["kind"] | undefined;
-    let concatenate = false;
-    for (const part of argumentParts) {
-      if (part.kind === "word" && part.value === "+") {
-        concatenate = true;
-        continue;
-      }
-      if (
-        hasArgument &&
-        !concatenate &&
-        (part.kind === "string" || lastKind === "string")
-      ) {
-        throw new YangSyntaxError(
-          "Expected '+' between adjacent strings",
-          part,
-        );
-      }
-      argument = !hasArgument
-        ? part.value
-        : concatenate
-          ? argument + part.value
-          : `${argument} ${part.value}`;
-      hasArgument = true;
-      lastKind = part.kind;
-      concatenate = false;
-    }
+    const { argument, hasArgument } = assembleArgument(argumentParts);
     const end = take();
-    if (
-      !end ||
-      end.kind !== "symbol" ||
-      (end.value !== ";" && end.value !== "{")
-    ) {
-      throw new YangSyntaxError("Expected ';' or '{'", end ?? eof);
-    }
+    expectBlockOrSemicolon(end, eof);
     const children: YangStatement[] = [];
     if (end.value === "{") {
-      // The block close is a `}` SYMBOL: a quoted string whose value is "}"
-      // must never close a block (RFC 7950 §6.1.3) — it is diagnosed as a
-      // statement keyword by the recursion instead of silently vanishing.
-      while (peek() && !(peek()!.kind === "symbol" && peek()!.value === "}")) {
-        children.push(statement(depth + 1));
-      }
-      const close = take();
-      if (!close || close.kind !== "symbol" || close.value !== "}") {
-        throw new YangSyntaxError("Unterminated statement block", close ?? eof);
-      }
+      children.push(...parseBlockChildren(depth + 1));
     }
     return {
       keyword: key.value,
