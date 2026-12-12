@@ -180,68 +180,103 @@ interface ClassItem {
  * escapes; a range whose endpoints are multi-character escapes returns
  * `undefined`.
  */
+/** Parse a `\\…` escape starting at `i`; returns the pushed item and the resume index, or `undefined` when malformed. */
+function parseEscapeItem(
+  body: string,
+  i: number,
+): { item: ClassItem; nextIndex: number } | undefined {
+  const next = body[i + 1];
+  if (next === undefined) {
+    return undefined;
+  }
+  if (next === "p" || next === "P") {
+    const closing = body.indexOf("}", i);
+    if (closing < 0) {
+      return undefined;
+    }
+    const propBody = body.slice(i + 3, closing);
+    if (!/^[A-Za-z][A-Za-z0-9_]*(?:-[A-Za-z0-9_]+)*$/.test(propBody)) {
+      return undefined;
+    }
+    return {
+      item: { kind: "escape", name: next, body: propBody },
+      nextIndex: closing + 1,
+    };
+  }
+  return { item: { kind: "escape", name: next }, nextIndex: i + 2 };
+}
+
+/** Parse a range whose `to` is a single-character escape; returns the pushed item or `undefined`. */
+function parseEscapedRangeEnd(
+  body: string,
+  j: number,
+  from: string,
+): ClassItem | undefined {
+  const next = body[j + 1];
+  if (next === undefined) {
+    return undefined;
+  }
+  if (next === "p" || next === "P") {
+    return undefined; // multi-char escape as range end
+  }
+  return { kind: "range", from, to: `\\${next}` };
+}
+
+/** Handle a `-` at `i`: a range when the previous item is a literal and the next char is a literal/escape, otherwise a literal `-`. Mutates `items`. Returns the resume index, or `undefined` when malformed. */
+function parseDashItem(
+  body: string,
+  i: number,
+  items: ClassItem[],
+): number | undefined {
+  if (i === 0 || i === body.length - 1) {
+    // - at the start or end — literal
+    items.push({ kind: "literal", char: "-" });
+    return i + 1;
+  }
+  const prev = items[items.length - 1];
+  if (prev === undefined || prev.kind !== "literal") {
+    return undefined;
+  }
+  const j = i + 1;
+  if (body[j] === "\\") {
+    const range = parseEscapedRangeEnd(body, j, prev.char!);
+    if (range === undefined) {
+      return undefined;
+    }
+    items.pop(); // remove the literal `from`
+    items.push(range);
+    return j + 2;
+  }
+  if (body[j] !== "]" && body[j] !== undefined) {
+    items.pop(); // remove the literal `from`
+    items.push({ kind: "range", from: prev.char!, to: body[j]! });
+    return j + 1;
+  }
+  // - at the end — literal
+  items.push({ kind: "literal", char: "-" });
+  return i + 1;
+}
+
 function parseClassItems(body: string): ClassItem[] | undefined {
   const items: ClassItem[] = [];
   let i = 0;
   while (i < body.length) {
     const char = body[i]!;
     if (char === "\\") {
-      const next = body[i + 1];
-      if (next === undefined) {
+      const parsed = parseEscapeItem(body, i);
+      if (parsed === undefined) {
         return undefined;
       }
-      if (next === "p" || next === "P") {
-        const closing = body.indexOf("}", i);
-        if (closing < 0) {
-          return undefined;
-        }
-        const propBody = body.slice(i + 3, closing);
-        if (!/^[A-Za-z][A-Za-z0-9_]*(?:-[A-Za-z0-9_]+)*$/.test(propBody)) {
-          return undefined;
-        }
-        items.push({ kind: "escape", name: next, body: propBody });
-        i = closing + 1;
-        continue;
-      }
-      items.push({ kind: "escape", name: next });
-      i += 2;
+      items.push(parsed.item);
+      i = parsed.nextIndex;
       continue;
     }
     if (char === "-") {
-      if (i === 0 || i === body.length - 1) {
-        // - at the start or end — literal
-        items.push({ kind: "literal", char: "-" });
-        i++;
-        continue;
-      }
-      // Range separator — check if the previous item is a literal and the next char is a literal/escape
-      const prev = items[items.length - 1];
-      if (prev === undefined || prev.kind !== "literal") {
+      const resume = parseDashItem(body, i, items);
+      if (resume === undefined) {
         return undefined;
       }
-      const j = i + 1;
-      if (body[j] === "\\") {
-        const next = body[j + 1];
-        if (next === undefined) {
-          return undefined;
-        }
-        if (next === "p" || next === "P") {
-          return undefined;
-        } // multi-char escape as range end
-        items.pop(); // remove the literal `from`
-        items.push({ kind: "range", from: prev.char!, to: `\\${next}` });
-        i = j + 2;
-        continue;
-      }
-      if (body[j] !== "]" && body[j] !== undefined) {
-        items.pop(); // remove the literal `from`
-        items.push({ kind: "range", from: prev.char!, to: body[j]! });
-        i = j + 1;
-        continue;
-      }
-      // - at the end — literal
-      items.push({ kind: "literal", char: "-" });
-      i++;
+      i = resume;
       continue;
     }
     items.push({ kind: "literal", char });
@@ -249,8 +284,25 @@ function parseClassItems(body: string): ClassItem[] | undefined {
   }
   return items;
 }
-
 /** Translate one class item to a regex source. */
+const CLASS_ITEM_EMITTERS: Record<string, (item: ClassItem) => string> = {
+  p: (item) => `\\p{${item.body}}`,
+  P: (item) => `[^\\p{${item.body}}]`,
+  d: () => "\\p{Nd}",
+  D: () => "[^\\p{Nd}]",
+  s: () => "[\\x20\\x09\\x0A\\x0D]",
+  S: () => "[^\\x20\\x09\\x0A\\x0D]",
+  w: () => "[^\\p{P}\\p{Z}\\p{C}]",
+  W: () => "[\\p{P}\\p{Z}\\p{C}]",
+  i: () => `[${NAME_START_CHAR_INNER}]`,
+  I: () => `[^${NAME_START_CHAR_INNER}]`,
+  c: () => `[${NAME_CHAR_INNER}]`,
+  C: () => `[^${NAME_CHAR_INNER}]`,
+  n: (item) => `\\${item.name}`,
+  r: (item) => `\\${item.name}`,
+  t: (item) => `\\${item.name}`,
+};
+
 function translateClassItem(item: ClassItem): string | undefined {
   if (item.kind === "literal") {
     return escapeRegexChar(item.char!);
@@ -258,44 +310,9 @@ function translateClassItem(item: ClassItem): string | undefined {
   if (item.kind === "range") {
     return `[${item.from}-${item.to}]`;
   }
-  if (item.name === "p") {
-    return `\\p{${item.body}}`;
-  }
-  if (item.name === "P") {
-    return `[^\\p{${item.body}}]`;
-  }
-  if (item.name === "d") {
-    return "\\p{Nd}";
-  }
-  if (item.name === "D") {
-    return "[^\\p{Nd}]";
-  }
-  if (item.name === "s") {
-    return "[\\x20\\x09\\x0A\\x0D]";
-  }
-  if (item.name === "S") {
-    return "[^\\x20\\x09\\x0A\\x0D]";
-  }
-  if (item.name === "w") {
-    return "[^\\p{P}\\p{Z}\\p{C}]";
-  }
-  if (item.name === "W") {
-    return "[\\p{P}\\p{Z}\\p{C}]";
-  }
-  if (item.name === "i") {
-    return `[${NAME_START_CHAR_INNER}]`;
-  }
-  if (item.name === "I") {
-    return `[^${NAME_START_CHAR_INNER}]`;
-  }
-  if (item.name === "c") {
-    return `[${NAME_CHAR_INNER}]`;
-  }
-  if (item.name === "C") {
-    return `[^${NAME_CHAR_INNER}]`;
-  }
-  if (item.name === "n" || item.name === "r" || item.name === "t") {
-    return `\\${item.name}`;
+  const emit = CLASS_ITEM_EMITTERS[item.name!];
+  if (emit !== undefined) {
+    return emit(item);
   }
   // SingleCharEsc: backslash + character = character (XML Schema §F.1).
   if ("\\|.?*+(){}-[]^".includes(item.name!)) {
@@ -410,6 +427,25 @@ function translateMixedClass(body: string, depth: number): string | undefined {
 /**
  * Translate an ordinary class (literals and ranges, no escapes).
  */
+/** Emit one escaped character inside a normal class; returns the emitted text and the resume index, or `undefined` when the escape is a class escape (should not happen). */
+function normalClassEscape(
+  b: string,
+  i: number,
+): { text: string; nextIndex: number } | undefined {
+  const next = b[i + 1];
+  if (next === undefined) {
+    return undefined;
+  }
+  if (next === "n" || next === "r" || next === "t") {
+    return { text: `\\${next}`, nextIndex: i + 2 };
+  }
+  // SingleCharEsc: backslash + character = character (XML Schema §F.1).
+  if ("\\|.?*+(){}-[]^".includes(next)) {
+    return { text: escapeRegexChar(next), nextIndex: i + 2 };
+  }
+  return undefined; // class escape in a normal class — should not happen
+}
+
 function translateNormalClass(body: string): string | undefined {
   let negated = false;
   let b = body;
@@ -421,22 +457,13 @@ function translateNormalClass(body: string): string | undefined {
   for (let i = 0; i < b.length; i++) {
     const char = b[i]!;
     if (char === "\\") {
-      const next = b[i + 1];
-      if (next === undefined) {
+      const escaped = normalClassEscape(b, i);
+      if (escaped === undefined) {
         return undefined;
       }
-      if (next === "n" || next === "r" || next === "t") {
-        inner += `\\${next}`;
-        i++;
-        continue;
-      }
-      // SingleCharEsc: backslash + character = character (XML Schema §F.1).
-      if ("\\|.?*+(){}-[]^".includes(next)) {
-        inner += escapeRegexChar(next);
-        i++;
-        continue;
-      }
-      return undefined; // class escape in a normal class — should not happen
+      inner += escaped.text;
+      i = escaped.nextIndex - 1;
+      continue;
     }
     if (char === "-" && i > 0 && i < b.length - 1) {
       inner += "-"; // range separator
