@@ -58,29 +58,28 @@ function queryOption(queryKey: string) {
 }
 
 function notificationStreamOptions(
-  options: UseRestconfNotificationsOptions,
-  queryKey: string,
+  baseUrl: string,
+  restconfRoot: string | undefined,
+  fetchImpl: typeof fetch | undefined,
+  stream: string | undefined,
+  encoding: RestconfNotificationStreamOptions["encoding"],
+  createEventSource: RestconfNotificationStreamOptions["createEventSource"],
   reconnectKey: string,
+  queryKey: string,
+  withCredentials: boolean | undefined,
+  signal: AbortSignal | undefined,
 ) {
   return {
-    baseUrl: options.baseUrl,
-    ...(options.restconfRoot !== undefined
-      ? { restconfRoot: options.restconfRoot }
-      : {}),
-    ...(options.fetchImpl !== undefined
-      ? { fetchImpl: options.fetchImpl }
-      : {}),
-    ...(options.stream !== undefined ? { stream: options.stream } : {}),
-    ...(options.encoding !== undefined ? { encoding: options.encoding } : {}),
-    ...(options.createEventSource !== undefined
-      ? { createEventSource: options.createEventSource }
-      : {}),
+    baseUrl,
+    ...(restconfRoot !== undefined ? { restconfRoot } : {}),
+    ...(fetchImpl !== undefined ? { fetchImpl } : {}),
+    ...(stream !== undefined ? { stream } : {}),
+    ...(encoding !== undefined ? { encoding } : {}),
+    ...(createEventSource !== undefined ? { createEventSource } : {}),
     ...reconnectOption(reconnectKey),
     ...queryOption(queryKey),
-    ...(options.withCredentials !== undefined
-      ? { withCredentials: options.withCredentials }
-      : {}),
-    ...(options.signal !== undefined ? { signal: options.signal } : {}),
+    ...(withCredentials !== undefined ? { withCredentials } : {}),
+    ...(signal !== undefined ? { signal } : {}),
   };
 }
 
@@ -110,7 +109,18 @@ export function useRestconfNotifications(
     let stream: RestconfNotificationStream;
     try {
       stream = createRestconfNotificationStream({
-        ...notificationStreamOptions(options, queryKey, reconnectKey),
+        ...notificationStreamOptions(
+          options.baseUrl,
+          options.restconfRoot,
+          options.fetchImpl,
+          options.stream,
+          options.encoding,
+          options.createEventSource,
+          reconnectKey,
+          queryKey,
+          options.withCredentials,
+          options.signal,
+        ),
         onStateChange: (next) => {
           if (!cancelled) {
             setState((previous) => ({ ...previous, state: next }));

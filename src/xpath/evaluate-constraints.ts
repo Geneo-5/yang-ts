@@ -1,4 +1,4 @@
-import { YangStatement } from "../yang/ast.js";
+import { YangModule, YangStatement } from "../yang/ast.js";
 import { childOf, childrenOf } from "../yang/parser.js";
 import {
   CompiledSchemaNode,
@@ -57,20 +57,10 @@ export function createConstraintEvaluator(
     }
     // Identity prefixes: RFC 7950 §14 resolves `derived-from` bases through the
     // declaring module's imports and its own prefix.
-    const owner = moduleByName(moduleName);
-    const prefixModules: Record<string, string> = {};
-    if (owner) {
-      const ownPrefix = childOf(owner, "prefix")?.argument;
-      if (ownPrefix) {
-        prefixModules[ownPrefix] = moduleName;
-      }
-      for (const importNode of childrenOf(owner, "import")) {
-        const prefix = childOf(importNode, "prefix")?.argument;
-        if (prefix && importNode.argument) {
-          prefixModules[prefix] = importNode.argument;
-        }
-      }
-    }
+    const prefixModules = identityPrefixModules(
+      moduleByName(moduleName),
+      moduleName,
+    );
     const created = createYangFunctionLibrary({
       schema,
       module: moduleName,
@@ -141,67 +131,32 @@ export function createConstraintEvaluator(
         statement: YangStatement,
         holder?: string,
       ): ConstraintEvaluation => {
-        const whenContext =
-          kind === "when"
-            ? holder
-              ? contextForWhen(holder)
-              : element
-            : undefined;
-        if (kind === "when" && !whenContext) {
+        const node = resolveConstraintNode(
+          kind,
+          holder,
+          element,
+          contextForWhen,
+        );
+        if (!node) {
           return finish(kind, statement, "indeterminate");
         }
         // RFC 8528 §4 (decision (c)): a parent-side must/when that steps into
         // a mount point is not specified — report indeterminate with
         // pending.schema-mount-boundary instead of evaluating.
-        const contextElement =
-          kind === "when" ? (whenContext as Element) : element;
         const contextSchemaNode =
-          schemaNodeForElement(schema, contextElement) ?? schemaNode;
-        const boundary = mountPointBoundary(
-          statement.argument ?? "",
+          schemaNodeForElement(schema, node) ?? schemaNode;
+        const pending = boundaryVerdict(
           schema,
-          contextSchemaNode.declaredIn,
-          contextSchemaNode,
           mountPoints,
+          contextSchemaNode,
+          statement.argument ?? "",
           kind,
         );
-        if (boundary) {
-          return finish(kind, statement, "indeterminate", {
-            code: "pending.schema-mount-boundary",
-            message: boundary,
-          });
+        if (pending) {
+          return finish(kind, statement, "indeterminate", pending);
         }
-        if (kind === "when") {
-          const context = whenContext as Element;
-          const compiled = compiledFor(
-            moduleName,
-            statement.argument ?? "",
-            schemaNode.declaredIn,
-          );
-          if (!compiled) {
-            return finish(kind, statement, "indeterminate");
-          }
-          try {
-            return finish(
-              kind,
-              statement,
-              compiled.evaluateBoolean({
-                node: context,
-                // The evaluator keys custom functions by local name only, so the
-                // per-module library also answers `yang:`-prefixed calls.
-                functions: libraryFor(moduleName),
-                ...(options?.virtualRoot
-                  ? { virtualRoot: options.virtualRoot }
-                  : {}),
-              })
-                ? "met"
-                : "unmet",
-            );
-          } catch {
-            return finish(kind, statement, "indeterminate");
-          }
-        }
-        // must branch unchanged
+        // Both branches share the same compile + evaluate path; only the
+        // context node differs (the when's holder element vs the element).
         const compiled = compiledFor(
           moduleName,
           statement.argument ?? "",
@@ -210,23 +165,16 @@ export function createConstraintEvaluator(
         if (!compiled) {
           return finish(kind, statement, "indeterminate");
         }
-        try {
-          return finish(
-            kind,
-            statement,
-            compiled.evaluateBoolean({
-              node: element,
-              functions: libraryFor(moduleName),
-              ...(options?.virtualRoot
-                ? { virtualRoot: options.virtualRoot }
-                : {}),
-            })
-              ? "met"
-              : "unmet",
-          );
-        } catch {
-          return finish(kind, statement, "indeterminate");
-        }
+        return finish(
+          kind,
+          statement,
+          evaluateBooleanConstraint(
+            compiled,
+            node,
+            libraryFor(moduleName),
+            options?.virtualRoot,
+          ),
+        );
       };
       return [
         ...schemaNode.must.map((statement) => evaluate("must", statement)),
@@ -299,6 +247,190 @@ export function compileModuleExpression(
  * node itself, matches; outward walks (`parent::`, `ancestor::`, `self::` …)
  * are not "into" the mount point and are left to evaluation.
  */
+/** Resolve the evaluation context node; undefined when a when has no holder element. */
+function resolveConstraintNode(
+  kind: "must" | "when",
+  holder: string | undefined,
+  element: Element,
+  contextForWhen: (holder: string) => Node | undefined,
+): Element | undefined {
+  if (kind !== "when") {
+    return element;
+  }
+  const whenContext = holder ? contextForWhen(holder) : element;
+  return whenContext as Element | undefined;
+}
+
+/** Boundary verdict for one constraint, or undefined when evaluation may proceed. */
+function boundaryVerdict(
+  schema: CompiledYangSchema,
+  mountPoints: readonly MountPointNode[],
+  contextSchemaNode: CompiledSchemaNode,
+  expression: string,
+  kind: "must" | "when",
+): ConstraintEvaluation["pending"] | undefined {
+  const boundary = mountPointBoundary(
+    expression,
+    schema,
+    contextSchemaNode.declaredIn,
+    contextSchemaNode,
+    mountPoints,
+    kind,
+  );
+  return boundary
+    ? { code: "pending.schema-mount-boundary", message: boundary }
+    : undefined;
+}
+
+/** Skip a variable/attribute name at the cursor; returns the next cursor, or undefined. */
+function skipVariableName(
+  stripped: string,
+  cursor: number,
+): number | undefined {
+  const ch = stripped[cursor]!;
+  if (ch !== "$" && ch !== "@") {
+    return undefined;
+  }
+  let next = cursor + 1;
+  while (next < stripped.length && /[A-Za-z0-9._-]/.test(stripped[next]!)) {
+    next++;
+  }
+  return next;
+}
+
+/** Skip a whitespace or punctuation char at the cursor; returns the next cursor, or undefined. */
+function skipPunctuation(stripped: string, cursor: number): number | undefined {
+  const ch = stripped[cursor]!;
+  if (/\s/.test(ch)) {
+    return cursor + 1;
+  }
+  if ("/()[],.:=!<>".includes(ch)) {
+    return cursor + 1;
+  }
+  return undefined;
+}
+
+/** Match an axis step, a function call, or a plain node test at the cursor. */
+function matchStep(
+  stripped: string,
+  cursor: number,
+  axisNames: ReadonlySet<string>,
+): { axis: string; nodeTest?: string; advance: number } | undefined {
+  const axisMatch = stripped
+    .slice(cursor)
+    .match(/^([A-Za-z_-][A-Za-z0-9._-]*)\s*::([A-Za-z_*][A-Za-z0-9._:-]*)/);
+  if (axisMatch && axisNames.has(axisMatch[1]!)) {
+    return {
+      axis: axisMatch[1]!,
+      nodeTest: axisMatch[2]!,
+      advance: axisMatch[0].length,
+    };
+  }
+  // function call name — the arguments are scanned in later iterations
+  const functionMatch = stripped
+    .slice(cursor)
+    .match(/^([A-Za-z_][A-Za-z0-9._-]*)\s*\(/);
+  if (functionMatch) {
+    return { axis: "", advance: functionMatch[0].length };
+  }
+  // plain qualified or unprefixed node test (implicit child axis)
+  const nameMatch = stripped
+    .slice(cursor)
+    .match(/^([A-Za-z_][A-Za-z0-9._:-]*)/);
+  if (nameMatch) {
+    return {
+      axis: "child",
+      nodeTest: nameMatch[1]!,
+      advance: nameMatch[0].length,
+    };
+  }
+  return undefined;
+}
+
+/** Evaluate one compiled boolean constraint; failures surface as indeterminate. */
+function evaluateBooleanConstraint(
+  compiled: ReturnType<typeof compileYangXPath>,
+  node: Element,
+  library: Record<string, XPathFunction>,
+  virtualRoot: Element | undefined,
+): ConstraintStatus {
+  try {
+    return compiled.evaluateBoolean({
+      node,
+      // The evaluator keys custom functions by local name only, so the
+      // per-module library also answers `yang:`-prefixed calls.
+      functions: library,
+      ...(virtualRoot ? { virtualRoot } : {}),
+    })
+      ? "met"
+      : "unmet";
+  } catch {
+    return "indeterminate";
+  }
+}
+
+/** Collect the identity prefix modules for a declaring module. */
+function identityPrefixModules(
+  owner: YangModule | undefined,
+  moduleName: string,
+): Record<string, string> {
+  const prefixModules: Record<string, string> = {};
+  if (!owner) {
+    return prefixModules;
+  }
+  const ownPrefix = childOf(owner, "prefix")?.argument;
+  if (ownPrefix) {
+    prefixModules[ownPrefix] = moduleName;
+  }
+  for (const importNode of childrenOf(owner, "import")) {
+    const prefix = childOf(importNode, "prefix")?.argument;
+    if (prefix && importNode.argument) {
+      prefixModules[prefix] = importNode.argument;
+    }
+  }
+  return prefixModules;
+}
+
+/** The boundary message for one descendant-like step, or undefined. */
+function boundaryMessageForStep(
+  step: StepScan,
+  absolute: boolean,
+  index: number,
+  contextSchemaNode: CompiledSchemaNode,
+  prefixes: Record<string, string>,
+  documentNamespace: string | undefined,
+  mountPoints: readonly MountPointNode[],
+  nestedMountPoint: boolean,
+  kind: "must" | "when",
+  expression: string,
+): string | undefined {
+  if (!DESCENDANT_LIKE_AXES.has(step.axis)) {
+    return undefined;
+  }
+  if (
+    absolute &&
+    index === 0 &&
+    stepSelectsContextNode(
+      step.nodeTest,
+      contextSchemaNode,
+      prefixes,
+      documentNamespace,
+    )
+  ) {
+    return undefined;
+  }
+  if (
+    mountPoints.length &&
+    matchesMountPoint(step.nodeTest, prefixes, documentNamespace, mountPoints)
+  ) {
+    return `${kind} '${expression}' steps into mount point '${step.nodeTest}' — not specified by RFC 8528 (decision (c)); reported as indeterminate`;
+  }
+  if (nestedMountPoint) {
+    return `${kind} '${expression}' evaluates from mount-point node '${contextSchemaNode.path}' with a descendant step — stepping into the mount point is not specified by RFC 8528 (decision (c)); reported as indeterminate`;
+  }
+  return undefined;
+}
+
 const DESCENDANT_LIKE_AXES = new Set([
   "child",
   "descendant",
@@ -379,63 +511,22 @@ function scanSteps(stripped: string): StepScan[] {
   const steps: StepScan[] = [];
   let cursor = 0;
   while (cursor < stripped.length) {
-    const ch = stripped[cursor]!;
-    if (/\s/.test(ch)) {
-      cursor++;
+    const punctuation = skipPunctuation(stripped, cursor);
+    if (punctuation !== undefined) {
+      cursor = punctuation;
       continue;
     }
-    if (ch === "$" || ch === "@") {
-      // variable / attribute name — not a node test
-      cursor++;
-      while (
-        cursor < stripped.length &&
-        /[A-Za-z0-9._-]/.test(stripped[cursor]!)
-      ) {
-        cursor++;
+    const variable = skipVariableName(stripped, cursor);
+    if (variable !== undefined) {
+      cursor = variable;
+      continue;
+    }
+    const matched = matchStep(stripped, cursor, axisNames);
+    if (matched) {
+      if (matched.nodeTest !== undefined) {
+        steps.push({ axis: matched.axis, nodeTest: matched.nodeTest });
       }
-      continue;
-    }
-    if (
-      ch === "/" ||
-      ch === "(" ||
-      ch === ")" ||
-      ch === "[" ||
-      ch === "]" ||
-      ch === "," ||
-      ch === "." ||
-      ch === ":" ||
-      ch === "=" ||
-      ch === "!" ||
-      ch === "<" ||
-      ch === ">"
-    ) {
-      cursor++;
-      continue;
-    }
-    // axis step: 'axis::node-test'
-    const axisMatch = stripped
-      .slice(cursor)
-      .match(/^([A-Za-z_-][A-Za-z0-9._-]*)\s*::([A-Za-z_*][A-Za-z0-9._:-]*)/);
-    if (axisMatch && axisNames.has(axisMatch[1]!)) {
-      steps.push({ axis: axisMatch[1]!, nodeTest: axisMatch[2]! });
-      cursor += axisMatch[0].length;
-      continue;
-    }
-    // function call name — the arguments are scanned in later iterations
-    const functionMatch = stripped
-      .slice(cursor)
-      .match(/^([A-Za-z_][A-Za-z0-9._-]*)\s*\(/);
-    if (functionMatch) {
-      cursor += functionMatch[0].length;
-      continue;
-    }
-    // plain qualified or unprefixed node test (implicit child axis)
-    const nameMatch = stripped
-      .slice(cursor)
-      .match(/^([A-Za-z_][A-Za-z0-9._:-]*)/);
-    if (nameMatch) {
-      steps.push({ axis: "child", nodeTest: nameMatch[1]! });
-      cursor += nameMatch[0].length;
+      cursor += matched.advance;
       continue;
     }
     cursor++;
@@ -532,29 +623,20 @@ function mountPointBoundary(
     Boolean(contextSchemaNode.mountPoint) &&
     !schema.roots.some((root) => root === contextSchemaNode);
   for (const [index, step] of steps.entries()) {
-    if (!DESCENDANT_LIKE_AXES.has(step.axis)) {
-      continue;
-    }
-    if (
-      absolute &&
-      index === 0 &&
-      stepSelectsContextNode(
-        step.nodeTest,
-        contextSchemaNode,
-        prefixes,
-        documentNamespace,
-      )
-    ) {
-      continue;
-    }
-    if (
-      mountPoints.length &&
-      matchesMountPoint(step.nodeTest, prefixes, documentNamespace, mountPoints)
-    ) {
-      return `${kind} '${expression}' steps into mount point '${step.nodeTest}' — not specified by RFC 8528 (decision (c)); reported as indeterminate`;
-    }
-    if (nestedMountPoint) {
-      return `${kind} '${expression}' evaluates from mount-point node '${contextSchemaNode.path}' with a descendant step — stepping into the mount point is not specified by RFC 8528 (decision (c)); reported as indeterminate`;
+    const message = boundaryMessageForStep(
+      step,
+      absolute,
+      index,
+      contextSchemaNode,
+      prefixes,
+      documentNamespace,
+      mountPoints,
+      nestedMountPoint,
+      kind,
+      expression,
+    );
+    if (message) {
+      return message;
     }
   }
   return undefined;

@@ -92,35 +92,36 @@ function reconnectOption(reconnectKey: string) {
 }
 
 function subscriptionOptions(
-  options: UseRestconfSubscriptionOptions,
+  client: RestconfClient,
+  stream: string,
   filterKey: string,
-  reconnectKey: string,
+  replayStartTime: string | undefined,
+  stopTime: string | undefined,
+  encoding: string | undefined,
+  restconfRoot: string | undefined,
   headersIsProvider: boolean,
   headersKey: string | undefined,
+  headers: RestconfHeaderSource | undefined,
+  credentials: RequestCredentials | undefined,
+  fetchImpl: typeof fetch | undefined,
+  reconnectKey: string,
+  signal: AbortSignal | undefined,
 ) {
   return {
-    client: options.client,
-    stream: options.stream,
+    client,
+    stream,
     ...(filterKey !== "null"
       ? { filter: JSON.parse(filterKey) as EstablishSubscriptionFilter }
       : {}),
-    ...(options.replayStartTime !== undefined
-      ? { replayStartTime: options.replayStartTime }
-      : {}),
-    ...(options.stopTime !== undefined ? { stopTime: options.stopTime } : {}),
-    ...(options.encoding !== undefined ? { encoding: options.encoding } : {}),
-    ...(options.restconfRoot !== undefined
-      ? { restconfRoot: options.restconfRoot }
-      : {}),
-    ...headersOption(headersIsProvider, headersKey, options.headers),
-    ...(options.credentials !== undefined
-      ? { credentials: options.credentials }
-      : {}),
-    ...(options.fetchImpl !== undefined
-      ? { fetchImpl: options.fetchImpl }
-      : {}),
+    ...(replayStartTime !== undefined ? { replayStartTime } : {}),
+    ...(stopTime !== undefined ? { stopTime } : {}),
+    ...(encoding !== undefined ? { encoding } : {}),
+    ...(restconfRoot !== undefined ? { restconfRoot } : {}),
+    ...headersOption(headersIsProvider, headersKey, headers),
+    ...(credentials !== undefined ? { credentials } : {}),
+    ...(fetchImpl !== undefined ? { fetchImpl } : {}),
     ...reconnectOption(reconnectKey),
-    ...(options.signal !== undefined ? { signal: options.signal } : {}),
+    ...(signal !== undefined ? { signal } : {}),
   };
 }
 
@@ -157,11 +158,20 @@ export function useRestconfSubscription(
     let cancelled = false;
     const subscription = createRestconfSubscription({
       ...subscriptionOptions(
-        options,
+        options.client,
+        options.stream,
         filterKey,
-        reconnectKey,
+        options.replayStartTime,
+        options.stopTime,
+        options.encoding,
+        options.restconfRoot,
         headersIsProvider,
         headersKey,
+        options.headers,
+        options.credentials,
+        options.fetchImpl,
+        reconnectKey,
+        options.signal,
       ),
       onNotification: (notification) => {
         if (cancelled) {

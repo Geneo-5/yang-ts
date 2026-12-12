@@ -61,6 +61,183 @@ export function parseInstanceIdentifier(
   return { ok: true, steps };
 }
 
+/** Advance one character through the top-level split; undefined when brackets go negative. */
+function stepSplitChar(
+  state: { current: string; quote: string | null; depth: number },
+  ch: string,
+):
+  | {
+      state: { current: string; quote: string | null; depth: number };
+      pushed?: string;
+    }
+  | undefined {
+  let { current, quote, depth } = state;
+  if (quote) {
+    current += ch;
+    if (ch === quote) {
+      quote = null;
+    }
+    return { state: { current, quote, depth } };
+  }
+  if (ch === "'" || ch === '"') {
+    quote = ch;
+    current += ch;
+    return { state: { current, quote, depth } };
+  }
+  if (ch === "[") {
+    depth++;
+    current += ch;
+    return { state: { current, quote, depth } };
+  }
+  if (ch === "]") {
+    depth--;
+    if (depth < 0) {
+      return undefined;
+    }
+    current += ch;
+    return { state: { current, quote, depth } };
+  }
+  if (ch === "/" && depth === 0) {
+    return { state: { current: "", quote, depth }, pushed: current };
+  }
+  current += ch;
+  return { state: { current, quote, depth } };
+}
+
+/** Push one parsed predicate; undefined on success, a rejection on failure. */
+function pushIdentifierPredicate(
+  predicates: IdentifierPredicate[],
+  predicate: ParsedPredicate & { ok: true },
+  context: Element,
+): { ok: false; reason: string } | undefined {
+  if (predicate.kind === "position") {
+    predicates.push(predicate);
+    return undefined;
+  }
+  if (predicate.key === ".") {
+    predicates.push({ kind: "key", key: ".", value: predicate.value });
+    return undefined;
+  }
+  const key = resolveInstanceQName(predicate.key, context);
+  if (!key) {
+    return {
+      ok: false,
+      reason: `invalid or unbound predicate name '${predicate.key}'`,
+    };
+  }
+  predicates.push({ kind: "key", key, value: predicate.value });
+  return undefined;
+}
+
+/** Compatibility and duplicate-key checks for a step's predicate list. */
+function validateIdentifierPredicates(
+  segment: string,
+  predicates: IdentifierPredicate[],
+): { ok: false; reason: string } | undefined {
+  const positions = predicates.filter(
+    (predicate) => predicate.kind === "position",
+  );
+  const leafListValues = predicates.filter(
+    (predicate) => predicate.kind === "key" && predicate.key === ".",
+  );
+  if (
+    (positions.length && predicates.length !== 1) ||
+    (leafListValues.length && predicates.length !== 1)
+  ) {
+    return { ok: false, reason: `incompatible predicates in '${segment}'` };
+  }
+  const keys = predicates.filter(
+    (predicate): predicate is Extract<IdentifierPredicate, { kind: "key" }> =>
+      predicate.kind === "key" && predicate.key !== ".",
+  );
+  const keyNames = keys.map((predicate) => {
+    const key = predicate.key as QualifiedInstanceName;
+    return `${key.namespace}\0${key.localName}`;
+  });
+  if (new Set(keyNames).size !== keyNames.length) {
+    return { ok: false, reason: `duplicate key predicate in '${segment}'` };
+  }
+  return undefined;
+}
+
+/** Validate equality predicates against a list's resolved keys. */
+function validateListPredicates(
+  node: CompiledSchemaNode,
+  predicates: IdentifierPredicate[],
+  keys: QualifiedInstanceName[],
+): string | undefined {
+  if (keys.length === 0) {
+    if (predicates.length !== 1 || predicates[0]?.kind !== "position") {
+      return `list '${node.name}' without keys requires one positional predicate`;
+    }
+    return undefined;
+  }
+  const actual = predicates.filter(
+    (predicate): predicate is Extract<IdentifierPredicate, { kind: "key" }> =>
+      predicate.kind === "key" && predicate.key !== ".",
+  );
+  if (
+    actual.length !== predicates.length ||
+    actual.length !== keys.length ||
+    keys.some(
+      (key) =>
+        !actual.some((predicate) =>
+          sameQualifiedName(predicate.key as QualifiedInstanceName, key),
+        ),
+    )
+  ) {
+    return `list '${node.name}' requires one equality predicate for every key`;
+  }
+  return undefined;
+}
+
+/** Validate the single value predicate a leaf-list requires. */
+function validateLeafListPredicates(
+  node: CompiledSchemaNode,
+  predicates: IdentifierPredicate[],
+): string | undefined {
+  if (
+    predicates.length !== 1 ||
+    predicates[0]?.kind !== "key" ||
+    predicates[0].key !== "."
+  ) {
+    return `leaf-list '${node.name}' requires one value predicate`;
+  }
+  return undefined;
+}
+
+/** Configuration identifiers may not reference state data. */
+function referenceConfigViolation(
+  index: number,
+  steps: IdentifierStep[],
+  referenceNode: CompiledSchemaNode | undefined,
+  node: CompiledSchemaNode,
+): string | undefined {
+  if (index === steps.length - 1 && referenceNode?.config && !node.config) {
+    return "a configuration instance-identifier cannot reference state data";
+  }
+  return undefined;
+}
+
+/** Select the matching element(s) for one step. */
+function selectStepElement(
+  siblings: Element[],
+  step: IdentifierStep,
+): Element | Element[] | undefined {
+  const matches = siblings.filter((element) =>
+    matchesQualifiedName(element, step.name),
+  );
+  const positional = step.predicates.find(
+    (predicate) => predicate.kind === "position",
+  );
+  if (positional) {
+    return step.predicates.length === 1
+      ? matches[positional.position - 1]
+      : undefined;
+  }
+  return matches.filter((element) => matchPredicates(element, step.predicates));
+}
+
 /** Split on `/` outside brackets and quotes, keeping empty head before the leading slash. */
 function splitTopLevel(value: string): string[] | undefined {
   const parts: string[] = [];
@@ -68,37 +245,14 @@ function splitTopLevel(value: string): string[] | undefined {
   let depth = 0;
   let quote: string | null = null;
   for (const ch of value) {
-    if (quote) {
-      current += ch;
-      if (ch === quote) {
-        quote = null;
-      }
-      continue;
+    const next = stepSplitChar({ current, quote, depth }, ch);
+    if (!next) {
+      return undefined;
     }
-    if (ch === "'" || ch === '"') {
-      quote = ch;
-      current += ch;
-      continue;
+    ({ current, quote, depth } = next.state);
+    if (next.pushed !== undefined) {
+      parts.push(next.pushed);
     }
-    if (ch === "[") {
-      depth++;
-      current += ch;
-      continue;
-    }
-    if (ch === "]") {
-      depth--;
-      if (depth < 0) {
-        return undefined;
-      }
-      current += ch;
-      continue;
-    }
-    if (ch === "/" && depth === 0) {
-      parts.push(current);
-      current = "";
-      continue;
-    }
-    current += ch;
   }
   if (quote || depth !== 0) {
     return undefined;
@@ -131,44 +285,15 @@ function parseStep(segment: string, context: Element): ParsedStep {
     if (!predicate.ok) {
       return predicate;
     }
-    if (predicate.kind === "position") {
-      predicates.push(predicate);
-    } else if (predicate.key === ".") {
-      predicates.push({ kind: "key", key: ".", value: predicate.value });
-    } else {
-      const key = resolveInstanceQName(predicate.key, context);
-      if (!key) {
-        return {
-          ok: false,
-          reason: `invalid or unbound predicate name '${predicate.key}'`,
-        };
-      }
-      predicates.push({ kind: "key", key, value: predicate.value });
+    const rejected = pushIdentifierPredicate(predicates, predicate, context);
+    if (rejected) {
+      return rejected;
     }
     rest = rest.slice(end + 1);
   }
-  const positions = predicates.filter(
-    (predicate) => predicate.kind === "position",
-  );
-  const leafListValues = predicates.filter(
-    (predicate) => predicate.kind === "key" && predicate.key === ".",
-  );
-  if (
-    (positions.length && predicates.length !== 1) ||
-    (leafListValues.length && predicates.length !== 1)
-  ) {
-    return { ok: false, reason: `incompatible predicates in '${segment}'` };
-  }
-  const keys = predicates.filter(
-    (predicate): predicate is Extract<IdentifierPredicate, { kind: "key" }> =>
-      predicate.kind === "key" && predicate.key !== ".",
-  );
-  const keyNames = keys.map((predicate) => {
-    const key = predicate.key as QualifiedInstanceName;
-    return `${key.namespace}\0${key.localName}`;
-  });
-  if (new Set(keyNames).size !== keyNames.length) {
-    return { ok: false, reason: `duplicate key predicate in '${segment}'` };
+  const invalid = validateIdentifierPredicates(segment, predicates);
+  if (invalid) {
+    return invalid;
   }
   return { ok: true, step: { name: qualifiedName, predicates } };
 }
@@ -203,48 +328,29 @@ export function validateInstanceIdentifierSchema(
     }
     const node = matches[0]!;
     const predicates = step.predicates;
+    let error: string | undefined;
     if (node.kind === "list") {
       const keys = schemaListKeys(schema, node);
       if (keys === undefined) {
         return `list '${node.name}' has an unresolvable key definition`;
       }
-      if (keys.length === 0) {
-        if (predicates.length !== 1 || predicates[0]?.kind !== "position") {
-          return `list '${node.name}' without keys requires one positional predicate`;
-        }
-      } else {
-        const actual = predicates.filter(
-          (
-            predicate,
-          ): predicate is Extract<IdentifierPredicate, { kind: "key" }> =>
-            predicate.kind === "key" && predicate.key !== ".",
-        );
-        if (
-          actual.length !== predicates.length ||
-          actual.length !== keys.length ||
-          keys.some(
-            (key) =>
-              !actual.some((predicate) =>
-                sameQualifiedName(predicate.key as QualifiedInstanceName, key),
-              ),
-          )
-        ) {
-          return `list '${node.name}' requires one equality predicate for every key`;
-        }
-      }
+      error = validateListPredicates(node, predicates, keys);
     } else if (node.kind === "leaf-list") {
-      if (
-        predicates.length !== 1 ||
-        predicates[0]?.kind !== "key" ||
-        predicates[0].key !== "."
-      ) {
-        return `leaf-list '${node.name}' requires one value predicate`;
-      }
+      error = validateLeafListPredicates(node, predicates);
     } else if (predicates.length) {
-      return `node '${node.name}' does not allow predicates`;
+      error = `node '${node.name}' does not allow predicates`;
     }
-    if (index === steps.length - 1 && referenceNode?.config && !node.config) {
-      return "a configuration instance-identifier cannot reference state data";
+    if (error) {
+      return error;
+    }
+    const referenceError = referenceConfigViolation(
+      index,
+      steps,
+      referenceNode,
+      node,
+    );
+    if (referenceError) {
+      return referenceError;
     }
     candidates = schemaDataNodes(node.children);
   }
@@ -378,21 +484,8 @@ export function resolvesInstanceIdentifier(
         )
     : [];
   for (const step of steps) {
-    const matches = siblings.filter((element) =>
-      matchesQualifiedName(element, step.name),
-    );
-    const positional = step.predicates.find(
-      (predicate) => predicate.kind === "position",
-    );
-    const selected = positional
-      ? step.predicates.length === 1
-        ? matches[positional.position - 1]
-        : undefined
-      : matches.filter((element) => matchPredicates(element, step.predicates));
-    if (
-      !selected ||
-      (Array.isArray(selected) ? selected.length !== 1 : false)
-    ) {
+    const selected = selectStepElement(siblings, step);
+    if (!selected || (Array.isArray(selected) && selected.length !== 1)) {
       return false;
     }
     current = Array.isArray(selected) ? selected[0] : selected;

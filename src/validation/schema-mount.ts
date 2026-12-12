@@ -90,6 +90,27 @@ function elementChildrenOf(
  * mount-point element (the mount-point element itself stays — it is the
  * context node of the evaluation).
  */
+/** Visit every element under a choice/case node, honoring nested cases. */
+function visitChoiceMembers(
+  child: CompiledSchemaNode,
+  element: Element,
+  visit: (node: CompiledSchemaNode, element: Element) => void,
+): void {
+  for (const member of child.children) {
+    if (member.kind === "case") {
+      for (const caseMember of member.children) {
+        for (const entry of elementChildrenOf(element, caseMember)) {
+          visit(caseMember, entry);
+        }
+      }
+    } else {
+      for (const entry of elementChildrenOf(element, member)) {
+        visit(member, entry);
+      }
+    }
+  }
+}
+
 function stripMountPointSubtrees(
   rootElement: Element,
   schema: CompiledYangSchema,
@@ -104,19 +125,7 @@ function stripMountPointSubtrees(
     }
     for (const child of node.children) {
       if (child.kind === "choice" || child.kind === "case") {
-        for (const member of child.children) {
-          if (member.kind === "case") {
-            for (const caseMember of member.children) {
-              for (const entry of elementChildrenOf(element, caseMember)) {
-                visit(caseMember, entry);
-              }
-            }
-          } else {
-            for (const entry of elementChildrenOf(element, member)) {
-              visit(member, entry);
-            }
-          }
-        }
+        visitChoiceMembers(child, element, visit);
         continue;
       }
       for (const entry of elementChildrenOf(element, child)) {
@@ -279,28 +288,24 @@ function mergeGraftChain(
   mergeGraftChain(created, chain, index + 1);
 }
 
-/**
- * RFC 8528 §4: evaluate every parent-reference expression with the node in
- * the parent data tree where the mount point is defined as the context node,
- * and build the graft (union of the node-sets and their ancestors) for XPath
- * evaluation only. `indeterminate` is set when an expression cannot be
- * evaluated (uncompilable syntax, evaluation error, ambiguous context) — the
- * run stays conservative and never guesses.
- */
-function buildParentReferenceGraft(
+/** True when an element is one of the enclosing schema's data roots. */
+function dataRootPredicate(
+  dataRoots: readonly CompiledSchemaNode[],
+): (element: Element) => boolean {
+  return (element: Element): boolean =>
+    dataRoots.some(
+      (root) =>
+        element.localName === root.name &&
+        element.namespaceURI === root.namespace,
+    );
+}
+
+/** Build the synthetic graft document (copy + optional transport wrapper). */
+function buildGraftDocument(
   parentDocument: Document,
-  mountPointElement: Element,
-  enclosingSchema: CompiledYangSchema,
-  mountPoint: CompiledSchemaNode,
-  expressions: readonly string[],
-  namespaces: Readonly<Record<string, string>>,
   outerGraft: Element | null,
-  indeterminate: () => void,
-): Element | null {
-  // The parent-reference evaluation sees the parent data tree without the
-  // mounted-module nodes; for nested mounts, the enclosing graft is part of
-  // the parent tree (the RFC note: a parent-reference in the mounted module
-  // may refer to nodes brought in by a parent-reference of the parent schema).
+  enclosingSchema: CompiledYangSchema,
+): Document | null {
   const copy = parentDocument.documentElement
     ? parentDocument.importNode(parentDocument.documentElement, true)
     : null;
@@ -326,15 +331,17 @@ function buildParentReferenceGraft(
     tree.appendChild(tree.importNode(copy, true));
   }
   stripMountPointSubtrees(tree.documentElement!, enclosingSchema);
-  const jailCopy = locateCopy(tree, copiedElementPath(mountPointElement));
-  if (!jailCopy) {
-    indeterminate();
-    return null;
-  }
-  const library = createYangFunctionLibrary({
-    schema: enclosingSchema,
-    module: mountPoint.module,
-  });
+  return tree;
+}
+
+/** Evaluate every parent-reference expression; collect the selected elements. */
+function evaluateParentReferences(
+  jailCopy: Element,
+  expressions: readonly string[],
+  namespaces: Readonly<Record<string, string>>,
+  library: Record<string, never>,
+  indeterminate: () => void,
+): Element[] {
   const selected: Element[] = [];
   const seen = new Set<Element>();
   for (const expression of expressions) {
@@ -376,9 +383,29 @@ function buildParentReferenceGraft(
       indeterminate();
     }
   }
-  if (selected.length === 0) {
-    return null;
+  return selected;
+}
+
+/** Chain of ancestors from a selected node up to (not including) the data root. */
+function chainForNode(
+  node: Element,
+  isDataRoot: (element: Element) => boolean,
+): Element[] {
+  const chain: Element[] = [];
+  let current: Node | null = node;
+  while (current && current.nodeType === 1 && !isDataRoot(current as Element)) {
+    chain.unshift(current as Element);
+    current = current.parentNode;
   }
+  return chain;
+}
+
+/** Build the graft from the selected nodes; null when nothing survives. */
+function buildGraftFromSelection(
+  tree: Document,
+  selected: readonly Element[],
+  enclosingSchema: CompiledYangSchema,
+): Element | null {
   const graft = tree.implementation
     .createDocument(null, "", null)
     .createElementNS("urn:graft", "graft");
@@ -389,29 +416,63 @@ function buildParentReferenceGraft(
   const dataRoots = enclosingSchema.roots.filter(
     (root) => root.kind !== "choice" && root.kind !== "case",
   );
-  const isDataRoot = (element: Element): boolean =>
-    dataRoots.some(
-      (root) =>
-        element.localName === root.name &&
-        element.namespaceURI === root.namespace,
-    );
+  const isDataRoot = dataRootPredicate(dataRoots);
   for (const node of selected) {
-    const chain: Element[] = [];
-    let current: Node | null = node;
-    while (
-      current &&
-      current.nodeType === 1 &&
-      !isDataRoot(current as Element)
-    ) {
-      chain.unshift(current as Element);
-      current = current.parentNode;
-    }
+    const chain = chainForNode(node, isDataRoot);
     if (!chain.length) {
       continue;
     }
     mergeGraftChain(graft, chain, 0);
   }
   return graft.children.length ? graft : null;
+}
+
+/**
+ * RFC 8528 §4: evaluate every parent-reference expression with the node in
+ * the parent data tree where the mount point is defined as the context node,
+ * and build the graft (union of the node-sets and their ancestors) for XPath
+ * evaluation only. `indeterminate` is set when an expression cannot be
+ * evaluated (uncompilable syntax, evaluation error, ambiguous context) — the
+ * run stays conservative and never guesses.
+ */
+function buildParentReferenceGraft(
+  parentDocument: Document,
+  mountPointElement: Element,
+  enclosingSchema: CompiledYangSchema,
+  mountPoint: CompiledSchemaNode,
+  expressions: readonly string[],
+  namespaces: Readonly<Record<string, string>>,
+  outerGraft: Element | null,
+  indeterminate: () => void,
+): Element | null {
+  // The parent-reference evaluation sees the parent data tree without the
+  // mounted-module nodes; for nested mounts, the enclosing graft is part of
+  // the parent tree (the RFC note: a parent-reference in the mounted module
+  // may refer to nodes brought in by a parent-reference of the parent schema).
+  const tree = buildGraftDocument(parentDocument, outerGraft, enclosingSchema);
+  if (!tree) {
+    return null;
+  }
+  const jailCopy = locateCopy(tree, copiedElementPath(mountPointElement));
+  if (!jailCopy) {
+    indeterminate();
+    return null;
+  }
+  const library = createYangFunctionLibrary({
+    schema: enclosingSchema,
+    module: mountPoint.module,
+  });
+  const selected = evaluateParentReferences(
+    jailCopy,
+    expressions,
+    namespaces,
+    library as Record<string, never>,
+    indeterminate,
+  );
+  if (selected.length === 0) {
+    return null;
+  }
+  return buildGraftFromSelection(tree, selected, enclosingSchema);
 }
 
 export function createSchemaMountJail(
@@ -499,58 +560,57 @@ export function createSchemaMountJail(
   // element is a copy of the mount-point instance element, so the mounted
   // schema's roots are interpreted with the mount point as the root node and
   // relative paths inside the mounted schema see the jail as their root.
-  const validateMountedInstance = (
-    mountPoint: CompiledSchemaNode,
+  const syntheticJailDocument = (
+    instance: Document,
     element: Element,
+  ): Document => {
+    const syntheticDoc = instance.implementation.createDocument(null, "", null);
+    const syntheticRoot = syntheticDoc.importNode(element, true);
+    redeclareScopeAt(element, syntheticRoot);
+    syntheticDoc.appendChild(syntheticRoot);
+    return syntheticDoc;
+  };
+  const mountedSchemaFor = (
+    mountPoint: CompiledSchemaNode,
     resolved: MountedSchemaResult,
-  ): void => {
-    const chain = options.mountChain ?? [];
-    if (chain.includes(mountPoint)) {
-      // RFC 8528 §3.4: a cycle of mount points cannot be walked indefinitely.
-      // The nested mount is reported as pending (never invalid) and the
-      // recursion stops here.
-      channels.markIndeterminate();
-      channels.pushPending({
-        code: "pending.schema-mount-cycle",
-        path: mountPoint.path,
-        message: `mount point '${mountPoint.path}' is re-entered through a nested mount; the recursion is stopped`,
-      });
-      return;
-    }
+  ): { forceOverride: boolean; mountedSchema: CompiledYangSchema } => {
     const forceOverride =
       mountPoint.config === false || resolved.config === false;
     const mountedSchema = forceOverride
       ? forceConfigFalse(resolved.schema)
       : resolved.schema;
-    const syntheticDoc = instance.implementation.createDocument(null, "", null);
-    const syntheticRoot = syntheticDoc.importNode(element, true);
-    redeclareScopeAt(element, syntheticRoot);
-    syntheticDoc.appendChild(syntheticRoot);
-    // RFC 8528 §4: a shared-schema entry's parent-reference leaf-list adds the
-    // union of the node-sets (and their ancestors) to the mounted accessible
-    // tree — XPath only, never structural validation. Absent = no graft.
-    const parentReferences = resolved.parentReferences;
-    let graft: Element | null = null;
-    if (!forceOverride && parentReferences && parentReferences.length > 0) {
-      graft = buildParentReferenceGraft(
-        instance,
-        element,
-        schema,
-        mountPoint,
-        parentReferences,
-        resolved.parentReferenceNamespaces ?? {},
-        options.parentReferenceGraft ?? null,
-        () => channels.markIndeterminate(),
-      );
+    return { forceOverride, mountedSchema };
+  };
+  const maybeBuildGraft = (
+    forceOverride: boolean,
+    parentReferences: readonly string[] | undefined,
+    instance: Document,
+    element: Element,
+    schema: CompiledYangSchema,
+    mountPoint: CompiledSchemaNode,
+    resolved: MountedSchemaResult,
+    options: InstanceValidationOptions,
+    channels: SchemaMountChannels,
+  ): Element | null => {
+    if (forceOverride || !parentReferences || parentReferences.length === 0) {
+      return null;
     }
-    const result = validate(mountedSchema, syntheticDoc, {
-      ...(options.mounts !== undefined ? { mounts: options.mounts } : {}),
-      mountChain: [...chain, mountPoint],
-      includeState: forceOverride ? false : (options.includeState ?? true),
-      ...(options.signal !== undefined ? { signal: options.signal } : {}),
-      ...(deadlineAt !== undefined ? { deadlineAt } : {}),
-      ...(graft !== null ? { parentReferenceGraft: graft } : {}),
-    });
+    return buildParentReferenceGraft(
+      instance,
+      element,
+      schema,
+      mountPoint,
+      parentReferences,
+      resolved.parentReferenceNamespaces ?? {},
+      options.parentReferenceGraft ?? null,
+      () => channels.markIndeterminate(),
+    );
+  };
+  const reportMountedIssues = (
+    result: ReturnType<typeof validate>,
+    mountPoint: CompiledSchemaNode,
+    channels: SchemaMountChannels,
+  ): void => {
     for (const resultIssue of result.issues) {
       if (resultIssue.code.startsWith("pending.")) {
         channels.pushPending({
@@ -569,6 +629,53 @@ export function createSchemaMountJail(
         });
       }
     }
+  };
+  const validateMountedInstance = (
+    mountPoint: CompiledSchemaNode,
+    element: Element,
+    resolved: MountedSchemaResult,
+  ): void => {
+    const chain = options.mountChain ?? [];
+    if (chain.includes(mountPoint)) {
+      // RFC 8528 §3.4: a cycle of mount points cannot be walked indefinitely.
+      // The nested mount is reported as pending (never invalid) and the
+      // recursion stops here.
+      channels.markIndeterminate();
+      channels.pushPending({
+        code: "pending.schema-mount-cycle",
+        path: mountPoint.path,
+        message: `mount point '${mountPoint.path}' is re-entered through a nested mount; the recursion is stopped`,
+      });
+      return;
+    }
+    // RFC 8528 §4: a shared-schema entry's parent-reference leaf-list adds the
+    // union of the node-sets (and their ancestors) to the mounted accessible
+    // tree — XPath only, never structural validation. Absent = no graft.
+    const { forceOverride, mountedSchema } = mountedSchemaFor(
+      mountPoint,
+      resolved,
+    );
+    const syntheticDoc = syntheticJailDocument(instance, element);
+    const graft = maybeBuildGraft(
+      forceOverride,
+      resolved.parentReferences,
+      instance,
+      element,
+      schema,
+      mountPoint,
+      resolved,
+      options,
+      channels,
+    );
+    const result = validate(mountedSchema, syntheticDoc, {
+      ...(options.mounts !== undefined ? { mounts: options.mounts } : {}),
+      mountChain: [...chain, mountPoint],
+      includeState: forceOverride ? false : (options.includeState ?? true),
+      ...(options.signal !== undefined ? { signal: options.signal } : {}),
+      ...(deadlineAt !== undefined ? { deadlineAt } : {}),
+      ...(graft !== null ? { parentReferenceGraft: graft } : {}),
+    });
+    reportMountedIssues(result, mountPoint, channels);
     if (result.status === "indeterminate") {
       channels.markIndeterminate();
     }
