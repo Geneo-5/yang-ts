@@ -76,6 +76,32 @@ function rowsOf(payload: unknown): Record<string, unknown>[] {
  * any other non-OK response or an unreadable body throws. Rows without a
  * string `name` are skipped.
  */
+function streamRowFor(
+  row: Record<string, unknown>,
+): SubscribedNotificationStream | undefined {
+  const name = textOf(row["name"]);
+  if (!name) {
+    return undefined;
+  }
+  const out: SubscribedNotificationStream = { name };
+  const description = textOf(row["description"]);
+  if (description) {
+    out.description = description;
+  }
+  if ("replay-support" in row && row["replay-support"] !== false) {
+    out.replaySupport = true;
+  }
+  const creation = textOf(row["replay-log-creation-time"]);
+  if (creation) {
+    out.replayLogCreationTime = creation;
+  }
+  const aged = textOf(row["replay-log-aged-time"]);
+  if (aged) {
+    out.replayLogAgedTime = aged;
+  }
+  return out;
+}
+
 export async function discoverSubscribedNotificationStreams(
   options: DiscoverSubscribedNotificationStreamsOptions,
 ): Promise<SubscribedNotificationStream[]> {
@@ -105,27 +131,10 @@ export async function discoverSubscribedNotificationStreams(
   const payload = await response.json();
   const rows: SubscribedNotificationStream[] = [];
   for (const row of rowsOf(payload)) {
-    const name = textOf(row["name"]);
-    if (!name) {
-      continue;
+    const out = streamRowFor(row);
+    if (out) {
+      rows.push(out);
     }
-    const out: SubscribedNotificationStream = { name };
-    const description = textOf(row["description"]);
-    if (description) {
-      out.description = description;
-    }
-    if ("replay-support" in row && row["replay-support"] !== false) {
-      out.replaySupport = true;
-    }
-    const creation = textOf(row["replay-log-creation-time"]);
-    if (creation) {
-      out.replayLogCreationTime = creation;
-    }
-    const aged = textOf(row["replay-log-aged-time"]);
-    if (aged) {
-      out.replayLogAgedTime = aged;
-    }
-    rows.push(out);
   }
   return rows;
 }
@@ -206,17 +215,9 @@ function outputOf(payload: unknown): Record<string, unknown> | undefined {
  * output is tolerated bare (`{ id, uri }`, as in RFC 8650 A.1.1) or wrapped in
  * `ietf-subscribed-notifications:output`. A missing `id` or `uri` throws.
  */
-export async function establishRestconfSubscription(
-  client: {
-    send(
-      request: import("./client.js").RestconfExecutableRequest,
-    ): Promise<{ status: number; json(): Promise<unknown> }>;
-  },
+function subscriptionInput(
   options: EstablishSubscriptionOptions,
-): Promise<EstablishedSubscription> {
-  if (!options.stream) {
-    throw new Error("establishRestconfSubscription: stream must not be empty");
-  }
+): Record<string, unknown> {
   const input: Record<string, unknown> = { stream: options.stream };
   if (options.filter) {
     Object.assign(
@@ -233,6 +234,27 @@ export async function establishRestconfSubscription(
   if (options.encoding) {
     input["encoding"] = options.encoding;
   }
+  return input;
+}
+
+function establishedFromOutput(
+  output: Record<string, unknown>,
+): EstablishedSubscription {
+  return establishedFromOutput(output);
+}
+
+export async function establishRestconfSubscription(
+  client: {
+    send(
+      request: import("./client.js").RestconfExecutableRequest,
+    ): Promise<{ status: number; json(): Promise<unknown> }>;
+  },
+  options: EstablishSubscriptionOptions,
+): Promise<EstablishedSubscription> {
+  if (!options.stream) {
+    throw new Error("establishRestconfSubscription: stream must not be empty");
+  }
+  const input = subscriptionInput(options);
   const root = (options.restconfRoot ?? "/restconf").replace(/^\/+|\/+$/g, "");
   const response = await client.send({
     method: "POST",
@@ -614,6 +636,57 @@ export function createRestconfSubscription(
     parser.push(decoder.decode());
   };
 
+  const establishInput = (): EstablishSubscriptionOptions => ({
+    stream: options.stream,
+    ...(options.filter ? { filter: options.filter } : {}),
+    ...(options.replayStartTime
+      ? { replayStartTime: options.replayStartTime }
+      : {}),
+    ...(options.stopTime ? { stopTime: options.stopTime } : {}),
+    ...(options.encoding ? { encoding: options.encoding } : {}),
+    ...(options.restconfRoot ? { restconfRoot: options.restconfRoot } : {}),
+  });
+  const fetchSubscriptionResponse = async (
+    established: EstablishedSubscription,
+  ): Promise<Response> => {
+    const hostHeaders = await resolveHeaders();
+    return fetchImpl!(established.uri, {
+      headers: new Headers({ Accept: "text/event-stream", ...hostHeaders }),
+      ...(options.credentials ? { credentials: options.credentials } : {}),
+      signal: internal.signal,
+      cache: "no-cache",
+    });
+  };
+  const lostSessionVerdict = (
+    response: Response,
+    established: EstablishedSubscription,
+  ): boolean => {
+    if (response.status === 409) {
+      const error = new SubscriptionUriInUseError(established.uri);
+      surface(error);
+      if (!everOpened) {
+        settleReady(error);
+      }
+      return true; // never retried blindly
+    }
+    if (!response.ok || !response.body) {
+      if (response.status === 404) {
+        // the publisher dropped the subscription — a lost session
+        emit("reconnecting");
+        scheduleRetry();
+        return true;
+      }
+      const error = new Error(
+        `Subscription GET failed: ${response.status} for ${established.uri}`,
+      );
+      surface(error);
+      if (!everOpened) {
+        settleReady(error);
+      }
+      return true; // other non-OK: surfaced, not retried
+    }
+    return false;
+  };
   const connect = async (): Promise<void> => {
     if (lifecycle.closed) {
       return;
@@ -621,16 +694,10 @@ export function createRestconfSubscription(
     emit("connecting");
     let established;
     try {
-      established = await establishRestconfSubscription(options.client, {
-        stream: options.stream,
-        ...(options.filter ? { filter: options.filter } : {}),
-        ...(options.replayStartTime
-          ? { replayStartTime: options.replayStartTime }
-          : {}),
-        ...(options.stopTime ? { stopTime: options.stopTime } : {}),
-        ...(options.encoding ? { encoding: options.encoding } : {}),
-        ...(options.restconfRoot ? { restconfRoot: options.restconfRoot } : {}),
-      });
+      established = await establishRestconfSubscription(
+        options.client,
+        establishInput(),
+      );
     } catch (error) {
       surface(error);
       if (!everOpened) {
@@ -652,42 +719,15 @@ export function createRestconfSubscription(
     }
     let response: Response;
     try {
-      const hostHeaders = await resolveHeaders();
-      response = await fetchImpl(established.uri, {
-        headers: new Headers({ Accept: "text/event-stream", ...hostHeaders }),
-        ...(options.credentials ? { credentials: options.credentials } : {}),
-        signal: internal.signal,
-        cache: "no-cache",
-      });
+      response = await fetchSubscriptionResponse(established);
     } catch {
       // transport failure — the session is lost
       emit("reconnecting");
       scheduleRetry();
       return;
     }
-    if (response.status === 409) {
-      const error = new SubscriptionUriInUseError(established.uri);
-      surface(error);
-      if (!everOpened) {
-        settleReady(error);
-      }
-      return; // never retried blindly
-    }
-    if (!response.ok || !response.body) {
-      if (response.status === 404) {
-        // the publisher dropped the subscription — a lost session
-        emit("reconnecting");
-        scheduleRetry();
-        return;
-      }
-      const error = new Error(
-        `Subscription GET failed: ${response.status} for ${established.uri}`,
-      );
-      surface(error);
-      if (!everOpened) {
-        settleReady(error);
-      }
-      return; // other non-OK: surfaced, not retried
+    if (lostSessionVerdict(response, established)) {
+      return;
     }
     everOpened = true;
     emit("open");
