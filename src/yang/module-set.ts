@@ -131,51 +131,48 @@ function normalizedDocuments(
   return Array.isArray(result) ? result : [result as YangDocument];
 }
 
-function selectDocument(
-  candidates: readonly YangDocument[],
-  expectedName: string,
+function parseCandidate(
+  candidate: YangDocument,
   kind: "module" | "submodule",
-  pinnedRevision: string | undefined,
+  expectedName: string,
   owner: YangModule,
   statement: YangStatement,
+  constraints: ModuleSetConstraints,
   diagnostics: ModuleSetDiagnostic[],
-  constraints: ModuleSetConstraints = {},
 ): YangModule | undefined {
-  const parsed: YangModule[] = [];
-  for (const candidate of candidates) {
-    try {
-      parsed.push(parseDocument(candidate, constraints));
-    } catch (error) {
-      if (error instanceof YangParseInterruptedError) {
-        // A cooperative budget fired mid-parse: report the interruption, not a
-        // syntax error, then rethrow so the caller refuses further loads.
-        diagnostics.push({
-          code: error.reason === "cancelled" ? "cancelled" : "budget-exceeded",
-          message: `${kind} '${expectedName}' was not parsed: ${error.message}`,
-          sourceModule: owner.argument,
-          sourceLocation: statement.location,
-        });
-        throw error;
-      }
+  try {
+    return parseDocument(candidate, constraints);
+  } catch (error) {
+    if (error instanceof YangParseInterruptedError) {
+      // A cooperative budget fired mid-parse: report the interruption, not a
+      // syntax error, then rethrow so the caller refuses further loads.
       diagnostics.push({
-        code: "invalid-document",
-        message: `Could not parse ${kind} '${expectedName}': ${String(error)}`,
+        code: error.reason === "cancelled" ? "cancelled" : "budget-exceeded",
+        message: `${kind} '${expectedName}' was not parsed: ${error.message}`,
         sourceModule: owner.argument,
         sourceLocation: statement.location,
       });
+      throw error;
     }
-  }
-  const matching = parsed.filter(
-    (item) => item.keyword === kind && item.argument === expectedName,
-  );
-  if (matching.length !== parsed.length) {
     diagnostics.push({
-      code: "unexpected-document",
-      message: `Loader returned a document other than ${kind} '${expectedName}'`,
+      code: "invalid-document",
+      message: `Could not parse ${kind} '${expectedName}': ${String(error)}`,
       sourceModule: owner.argument,
       sourceLocation: statement.location,
     });
+    return undefined;
   }
+}
+
+function revisionVerdict(
+  matching: YangModule[],
+  pinnedRevision: string | undefined,
+  kind: "module" | "submodule",
+  expectedName: string,
+  owner: YangModule,
+  statement: YangStatement,
+  diagnostics: ModuleSetDiagnostic[],
+): YangModule | undefined {
   const eligible = matching.filter(
     (item) => !pinnedRevision || revisionOf(item) === pinnedRevision,
   );
@@ -211,6 +208,195 @@ function selectDocument(
   return sameRevision[0];
 }
 
+function selectDocument(
+  candidates: readonly YangDocument[],
+  expectedName: string,
+  kind: "module" | "submodule",
+  pinnedRevision: string | undefined,
+  owner: YangModule,
+  statement: YangStatement,
+  diagnostics: ModuleSetDiagnostic[],
+  constraints: ModuleSetConstraints = {},
+): YangModule | undefined {
+  const parsed: YangModule[] = [];
+  for (const candidate of candidates) {
+    const item = parseCandidate(
+      candidate,
+      kind,
+      expectedName,
+      owner,
+      statement,
+      constraints,
+      diagnostics,
+    );
+    if (item) {
+      parsed.push(item);
+    }
+  }
+  const matching = parsed.filter(
+    (item) => item.keyword === kind && item.argument === expectedName,
+  );
+  if (matching.length !== parsed.length) {
+    diagnostics.push({
+      code: "unexpected-document",
+      message: `Loader returned a document other than ${kind} '${expectedName}'`,
+      sourceModule: owner.argument,
+      sourceLocation: statement.location,
+    });
+  }
+  return revisionVerdict(
+    matching,
+    pinnedRevision,
+    kind,
+    expectedName,
+    owner,
+    statement,
+    diagnostics,
+  );
+}
+
+function wallClockViolation(
+  kind: "module" | "submodule",
+  name: string,
+  owner: YangModule,
+  statement: YangStatement,
+  budget: ModuleSetBudget,
+  startedAt: number,
+  signal: AbortSignal | undefined,
+): ModuleSetDiagnostic | undefined {
+  if (signal?.aborted) {
+    return {
+      code: "cancelled",
+      message: `Resolution was cancelled while loading ${kind} '${name}'`,
+      sourceModule: owner.argument,
+      sourceLocation: statement.location,
+    };
+  }
+  const { deadlineMs } = budget;
+  if (deadlineMs !== undefined && Date.now() - startedAt > deadlineMs) {
+    return {
+      code: "budget-exceeded",
+      message: `Resolution exceeded the ${deadlineMs} ms deadline while loading ${kind} '${name}'`,
+      sourceModule: owner.argument,
+      sourceLocation: statement.location,
+    };
+  }
+  return undefined;
+}
+
+function countViolation(
+  kind: "module" | "submodule",
+  name: string,
+  owner: YangModule,
+  statement: YangStatement,
+  budget: ModuleSetBudget,
+  moduleLoads: ReadonlyMap<string, unknown>,
+  submodules: ReadonlyMap<string, unknown>,
+): ModuleSetDiagnostic | undefined {
+  if (
+    kind === "module" &&
+    budget.maxModules !== undefined &&
+    moduleLoads.size + submodules.size >= budget.maxModules
+  ) {
+    return {
+      code: "budget-exceeded",
+      message: `Module budget ${budget.maxModules} reached while loading '${name}'`,
+      sourceModule: owner.argument,
+      sourceLocation: statement.location,
+    };
+  }
+  if (
+    kind === "submodule" &&
+    budget.maxSubmodules !== undefined &&
+    submodules.size >= budget.maxSubmodules
+  ) {
+    return {
+      code: "budget-exceeded",
+      message: `Submodule budget ${budget.maxSubmodules} reached while loading '${name}'`,
+      sourceModule: owner.argument,
+      sourceLocation: statement.location,
+    };
+  }
+  return undefined;
+}
+
+function sourceCharactersOf(
+  document: YangDocument | readonly YangDocument[] | undefined,
+): number {
+  let characters = 0;
+  for (const item of normalizedDocuments(document)) {
+    if (typeof item === "string") {
+      characters += item.length;
+    }
+  }
+  return characters;
+}
+
+function sourceBudgetVerdict(
+  sourceCharacters: number,
+  budget: ModuleSetBudget,
+  roots: readonly YangModule[],
+  violationReported: boolean,
+): ModuleSetDiagnostic | undefined {
+  const { maxSourceCharacters } = budget;
+  if (
+    maxSourceCharacters === undefined ||
+    sourceCharacters <= maxSourceCharacters ||
+    violationReported
+  ) {
+    return undefined;
+  }
+  return {
+    code: "budget-exceeded",
+    message: `Source budget ${maxSourceCharacters} characters exceeded (${sourceCharacters} loaded)`,
+    sourceModule: (roots[0] ?? { argument: "" }).argument,
+    sourceLocation: roots[0]?.location ?? { offset: 0, line: 1, column: 1 },
+  };
+}
+
+async function processRoots(
+  roots: readonly YangModule[],
+  processModule: (
+    module: YangModule,
+    stack: readonly string[],
+  ) => Promise<void>,
+  diagnostics: ModuleSetDiagnostic[],
+): Promise<void> {
+  for (const root of roots) {
+    if (root.keyword !== "module") {
+      diagnostics.push({
+        code: "unexpected-document",
+        message: `Entry root '${root.argument}' is a submodule, not a module`,
+        sourceModule: root.argument,
+        sourceLocation: root.location,
+      });
+      continue;
+    }
+    await processModule(root, []);
+  }
+}
+
+function finalDeadlineDiagnostic(
+  violationReported: boolean,
+  budget: ModuleSetBudget,
+  startedAt: number,
+  roots: readonly YangModule[],
+): ModuleSetDiagnostic | undefined {
+  if (
+    violationReported ||
+    budget.deadlineMs === undefined ||
+    Date.now() - startedAt <= budget.deadlineMs
+  ) {
+    return undefined;
+  }
+  return {
+    code: "budget-exceeded",
+    message: `Resolution exceeded the ${budget.deadlineMs} ms deadline`,
+    sourceModule: (roots[0] ?? { argument: "" }).argument,
+    sourceLocation: roots[0]?.location ?? { offset: 0, line: 1, column: 1 },
+  };
+}
+
 /** Resolve a transitive module and submodule closure without depending on browser transport APIs. */
 export async function resolveModuleSet(
   roots: readonly YangModule[],
@@ -233,53 +419,28 @@ export async function resolveModuleSet(
     if (violationReported) {
       return false;
     }
-    if (constraints.signal?.aborted) {
+    const diagnostic =
+      wallClockViolation(
+        kind,
+        name,
+        owner,
+        statement,
+        budget,
+        startedAt,
+        constraints.signal,
+      ) ??
+      countViolation(
+        kind,
+        name,
+        owner,
+        statement,
+        budget,
+        moduleLoads,
+        submodules,
+      );
+    if (diagnostic) {
       violationReported = true;
-      diagnostics.push({
-        code: "cancelled",
-        message: `Resolution was cancelled while loading ${kind} '${name}'`,
-        sourceModule: owner.argument,
-        sourceLocation: statement.location,
-      });
-      return false;
-    }
-    const { deadlineMs } = budget;
-    if (deadlineMs !== undefined && Date.now() - startedAt > deadlineMs) {
-      violationReported = true;
-      diagnostics.push({
-        code: "budget-exceeded",
-        message: `Resolution exceeded the ${deadlineMs} ms deadline while loading ${kind} '${name}'`,
-        sourceModule: owner.argument,
-        sourceLocation: statement.location,
-      });
-      return false;
-    }
-    if (
-      kind === "module" &&
-      budget.maxModules !== undefined &&
-      moduleLoads.size + submodules.size >= budget.maxModules
-    ) {
-      violationReported = true;
-      diagnostics.push({
-        code: "budget-exceeded",
-        message: `Module budget ${budget.maxModules} reached while loading '${name}'`,
-        sourceModule: owner.argument,
-        sourceLocation: statement.location,
-      });
-      return false;
-    }
-    if (
-      kind === "submodule" &&
-      budget.maxSubmodules !== undefined &&
-      submodules.size >= budget.maxSubmodules
-    ) {
-      violationReported = true;
-      diagnostics.push({
-        code: "budget-exceeded",
-        message: `Submodule budget ${budget.maxSubmodules} reached while loading '${name}'`,
-        sourceModule: owner.argument,
-        sourceLocation: statement.location,
-      });
+      diagnostics.push(diagnostic);
       return false;
     }
     return true;
@@ -287,28 +448,16 @@ export async function resolveModuleSet(
   const trackSource = (
     document: YangDocument | readonly YangDocument[] | undefined,
   ): void => {
-    for (const item of document === undefined
-      ? []
-      : Array.isArray(document)
-        ? document
-        : [document]) {
-      if (typeof item === "string") {
-        sourceCharacters += item.length;
-      }
-    }
-    const { maxSourceCharacters } = budget;
-    if (
-      maxSourceCharacters !== undefined &&
-      sourceCharacters > maxSourceCharacters &&
-      !violationReported
-    ) {
+    sourceCharacters += sourceCharactersOf(document);
+    const diagnostic = sourceBudgetVerdict(
+      sourceCharacters,
+      budget,
+      roots,
+      violationReported,
+    );
+    if (diagnostic) {
       violationReported = true;
-      diagnostics.push({
-        code: "budget-exceeded",
-        message: `Source budget ${maxSourceCharacters} characters exceeded (${sourceCharacters} loaded)`,
-        sourceModule: (roots[0] ?? { argument: "" }).argument,
-        sourceLocation: roots[0]?.location ?? { offset: 0, line: 1, column: 1 },
-      });
+      diagnostics.push(diagnostic);
     }
   };
 
@@ -347,6 +496,76 @@ export async function resolveModuleSet(
   const depthExceeded = (depth: number): boolean =>
     budget.maxDepth !== undefined && depth > budget.maxDepth;
 
+  function refuseAfterLoad(
+    kind: "module" | "submodule",
+    name: string,
+    owner: YangModule,
+    statement: YangStatement,
+  ): boolean {
+    if (
+      budget.deadlineMs === undefined ||
+      violationReported ||
+      Date.now() - startedAt < budget.deadlineMs
+    ) {
+      return false;
+    }
+    reportBudget(
+      `Resolution exceeded the ${budget.deadlineMs} ms deadline while loading ${kind} '${name}'`,
+      owner,
+      statement,
+    );
+    return true;
+  }
+
+  function selectAndReport(
+    result: YangDocument | readonly YangDocument[] | undefined,
+    name: string,
+    kind: "module" | "submodule",
+    pinned: string | undefined,
+    owner: YangModule,
+    statement: YangStatement,
+  ): YangModule | undefined {
+    try {
+      return selectDocument(
+        normalizedDocuments(result),
+        name,
+        kind,
+        pinned,
+        owner,
+        statement,
+        diagnostics,
+        constraints,
+      );
+    } catch (error) {
+      if (error instanceof YangParseInterruptedError) {
+        violationReported = true;
+        return undefined;
+      }
+      throw error;
+    }
+  }
+
+  function belongsToVerdict(
+    selected: YangModule | undefined,
+    owner: YangModule,
+    name: string,
+    statement: YangStatement,
+  ): boolean {
+    if (
+      selected &&
+      childOf(selected, "belongs-to")?.argument !== owner.argument
+    ) {
+      report(
+        "invalid-belongs-to",
+        `Submodule '${name}' does not belong to module '${owner.argument}'`,
+        owner,
+        statement,
+      );
+      return false;
+    }
+    return true;
+  }
+
   const loadModule = (
     name: string,
     pinned: string | undefined,
@@ -377,37 +596,17 @@ export async function resolveModuleSet(
       trackSource(result);
       // A load that overspends the wall-clock budget must not hand a large
       // document to the (uninterruptible) parser: refuse before parsing.
-      if (
-        budget.deadlineMs !== undefined &&
-        !violationReported &&
-        Date.now() - startedAt >= budget.deadlineMs
-      ) {
-        reportBudget(
-          `Resolution exceeded the ${budget.deadlineMs} ms deadline while loading module '${name}'`,
-          owner,
-          statement,
-        );
+      if (refuseAfterLoad("module", name, owner, statement)) {
         return undefined;
       }
-      let selected: YangModule | undefined;
-      try {
-        selected = selectDocument(
-          normalizedDocuments(result),
-          name,
-          "module",
-          pinned,
-          owner,
-          statement,
-          diagnostics,
-          constraints,
-        );
-      } catch (error) {
-        if (error instanceof YangParseInterruptedError) {
-          violationReported = true;
-          return undefined;
-        }
-        throw error;
-      }
+      const selected = selectAndReport(
+        result,
+        name,
+        "module",
+        pinned,
+        owner,
+        statement,
+      );
       if (!selected) {
         if (result === undefined || normalizedDocuments(result).length === 0) {
           report(
@@ -462,37 +661,17 @@ export async function resolveModuleSet(
         return undefined;
       }
       trackSource(result);
-      if (
-        budget.deadlineMs !== undefined &&
-        !violationReported &&
-        Date.now() - startedAt >= budget.deadlineMs
-      ) {
-        reportBudget(
-          `Resolution exceeded the ${budget.deadlineMs} ms deadline while loading submodule '${name}'`,
-          owner,
-          statement,
-        );
+      if (refuseAfterLoad("submodule", name, owner, statement)) {
         return undefined;
       }
-      let selected: YangModule | undefined;
-      try {
-        selected = selectDocument(
-          normalizedDocuments(result),
-          name,
-          "submodule",
-          pinned,
-          owner,
-          statement,
-          diagnostics,
-          constraints,
-        );
-      } catch (error) {
-        if (error instanceof YangParseInterruptedError) {
-          violationReported = true;
-          return undefined;
-        }
-        throw error;
-      }
+      const selected = selectAndReport(
+        result,
+        name,
+        "submodule",
+        pinned,
+        owner,
+        statement,
+      );
       if (
         !selected &&
         (result === undefined || normalizedDocuments(result).length === 0)
@@ -504,16 +683,7 @@ export async function resolveModuleSet(
           statement,
         );
       }
-      if (
-        selected &&
-        childOf(selected, "belongs-to")?.argument !== owner.argument
-      ) {
-        report(
-          "invalid-belongs-to",
-          `Submodule '${name}' does not belong to module '${owner.argument}'`,
-          owner,
-          statement,
-        );
+      if (!belongsToVerdict(selected, owner, name, statement)) {
         return undefined;
       }
       return selected;
@@ -566,6 +736,56 @@ export async function resolveModuleSet(
     return included;
   };
 
+  function importVerdict(
+    name: string,
+    revision: string | undefined,
+    key: string,
+    module: YangModule,
+    stack: readonly string[],
+    imported: YangStatement,
+  ): boolean {
+    if (
+      name === module.argument ||
+      stack.some((active) => active.startsWith(`${name}@`))
+    ) {
+      report(
+        "import-cycle",
+        `Module import cycle: ${[...stack, key, `${name}@${revision ?? ""}`].join(" -> ")}`,
+        module,
+        imported,
+      );
+      return false;
+    }
+    // Import depth: a root's direct imports sit at depth 1.
+    if (depthExceeded(stack.length + 1)) {
+      reportBudget(
+        `Import chain depth ${stack.length + 1} exceeds maxDepth ${budget.maxDepth} while resolving '${name}'`,
+        module,
+        imported,
+      );
+      return false;
+    }
+    return true;
+  }
+
+  function dependencyVerdict(
+    dependencyKey: string,
+    stack: readonly string[],
+    module: YangModule,
+    imported: YangStatement,
+  ): boolean {
+    if (stack.includes(dependencyKey)) {
+      report(
+        "import-cycle",
+        `Module import cycle: ${[...stack, dependencyKey].join(" -> ")}`,
+        module,
+        imported,
+      );
+      return false;
+    }
+    return true;
+  }
+
   const processed = new Set<string>();
   const processModule = async (
     module: YangModule,
@@ -582,25 +802,7 @@ export async function resolveModuleSet(
       for (const imported of childrenOf(source, "import")) {
         const name = imported.argument ?? "";
         const revision = childOf(imported, "revision-date")?.argument;
-        if (
-          name === module.argument ||
-          stack.some((active) => active.startsWith(`${name}@`))
-        ) {
-          report(
-            "import-cycle",
-            `Module import cycle: ${[...stack, key, `${name}@${revision ?? ""}`].join(" -> ")}`,
-            module,
-            imported,
-          );
-          continue;
-        }
-        // Import depth: a root's direct imports sit at depth 1.
-        if (depthExceeded(stack.length + 1)) {
-          reportBudget(
-            `Import chain depth ${stack.length + 1} exceeds maxDepth ${budget.maxDepth} while resolving '${name}'`,
-            module,
-            imported,
-          );
+        if (!importVerdict(name, revision, key, module, stack, imported)) {
           continue;
         }
         const dependency = await loadModule(name, revision, module, imported);
@@ -608,13 +810,7 @@ export async function resolveModuleSet(
           continue;
         }
         const dependencyKey = moduleKey(dependency);
-        if (stack.includes(dependencyKey)) {
-          report(
-            "import-cycle",
-            `Module import cycle: ${[...stack, dependencyKey].join(" -> ")}`,
-            module,
-            imported,
-          );
+        if (!dependencyVerdict(dependencyKey, stack, module, imported)) {
           continue;
         }
         await processModule(dependency, [...stack, key]);
@@ -622,18 +818,7 @@ export async function resolveModuleSet(
     }
   };
 
-  for (const root of roots) {
-    if (root.keyword !== "module") {
-      diagnostics.push({
-        code: "unexpected-document",
-        message: `Entry root '${root.argument}' is a submodule, not a module`,
-        sourceModule: root.argument,
-        sourceLocation: root.location,
-      });
-      continue;
-    }
-    await processModule(root, []);
-  }
+  await processRoots(roots, processModule, diagnostics);
   // RFC 7950 section 5.6.5: a server may keep several revisions of one module
   // as long as only one is implemented, but this engine binds every reference
   // by module name, so a closure holding two revisions of the same name is
@@ -669,18 +854,15 @@ export async function resolveModuleSet(
   };
   revisionConflicts([...modules.values()], "module");
   revisionConflicts([...submodules.values()], "submodule");
-  if (
-    !violationReported &&
-    budget.deadlineMs !== undefined &&
-    Date.now() - startedAt > budget.deadlineMs
-  ) {
+  const deadlineDiagnostic = finalDeadlineDiagnostic(
+    violationReported,
+    budget,
+    startedAt,
+    roots,
+  );
+  if (deadlineDiagnostic) {
     violationReported = true;
-    diagnostics.push({
-      code: "budget-exceeded",
-      message: `Resolution exceeded the ${budget.deadlineMs} ms deadline`,
-      sourceModule: (roots[0] ?? { argument: "" }).argument,
-      sourceLocation: roots[0]?.location ?? { offset: 0, line: 1, column: 1 },
-    });
+    diagnostics.push(deadlineDiagnostic);
   }
   return {
     roots: [...roots].filter((module) => module.keyword === "module"),

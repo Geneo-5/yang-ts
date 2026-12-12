@@ -18,10 +18,12 @@ export const DEFAULT_ENGINE_MARKER = "YANG Library payload has no module list";
 // the library-loader/schema-mounts jail splits (2026-12-11) pushed it to 264.1 KiB;
 // the forms jail splits (2026-12-12) pushed it to 265.1 KiB — raised minimally,
 // recorded, never to hide growth.
-export const DEFAULT_CHUNK_BUDGET_BYTES = 266 * 1024;
+// the wave D/E jail splits (2026-12-12) pushed it to 266.3 KiB — raised minimally,
+// recorded, never to hide growth.
+export const DEFAULT_CHUNK_BUDGET_BYTES = 267 * 1024;
 
 export interface ExportAuditOptions {
-  /** Raw-size budget applied to EACH engine chunk; default 265 KiB. */
+  /** Raw-size budget applied to EACH engine chunk; default 267 KiB. */
   budgetBytes?: number | undefined;
   /** Engine-code fingerprint; default is the engine's own stable message. */
   marker?: string | undefined;

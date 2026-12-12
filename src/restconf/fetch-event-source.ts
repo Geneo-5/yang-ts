@@ -119,15 +119,9 @@ export function createFetchEventSource(
     }, wait);
   };
 
-  const connect = async (): Promise<void> => {
-    if (lifecycle.closed) {
-      return;
-    }
-    if (!fetchImpl) {
-      emitError();
-      return;
-    }
-    let response: Response;
+  const fetchResponse = async (
+    impl: typeof fetch,
+  ): Promise<Response | undefined> => {
     try {
       const hostHeaders = await resolveHeaders();
       const headers = new Headers({
@@ -137,25 +131,21 @@ export function createFetchEventSource(
       if (lastId !== undefined) {
         headers.set("Last-Event-ID", lastId);
       }
-      response = await fetchImpl(options.url, {
+      return await impl(options.url, {
         headers,
         ...(options.credentials ? { credentials: options.credentials } : {}),
         signal: internal.signal,
         cache: "no-cache",
       });
     } catch {
-      emitError();
-      scheduleReconnect();
-      return;
+      return undefined;
     }
-    if (!response.ok || !response.body) {
-      emitError();
-      scheduleReconnect();
-      return;
-    }
+  };
+
+  const readStream = async (response: Response): Promise<void> => {
     source.onopen?.();
     try {
-      const reader = response.body.getReader();
+      const reader = response.body!.getReader();
       const decoder = new TextDecoder();
       for (;;) {
         const { done, value } = await reader.read();
@@ -168,6 +158,23 @@ export function createFetchEventSource(
     } catch {
       // fall through to the reconnect path — a torn stream is a failure
     }
+  };
+
+  const connect = async (): Promise<void> => {
+    if (lifecycle.closed) {
+      return;
+    }
+    if (!fetchImpl) {
+      emitError();
+      return;
+    }
+    const response = await fetchResponse(fetchImpl);
+    if (response === undefined || !response.ok || !response.body) {
+      emitError();
+      scheduleReconnect();
+      return;
+    }
+    await readStream(response);
     if (lifecycle.closed) {
       return;
     }

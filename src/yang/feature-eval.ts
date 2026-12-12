@@ -104,35 +104,21 @@ export function createFeatureEvaluator(
         index++;
         return value;
       }
-      const token = tokens[index++];
-      if (!token || token === "and" || token === "or" || token === ")") {
-        throw new Error("Expected feature identifier");
-      }
+      return featureToken();
+    };
+    const resolveFeature = (token: string) => {
       const resolved = resolveQName(context, token, modules);
       const feature = resolved
         ? relatedSources(resolved.module)
             .flatMap((declared) => childrenOf(declared, "feature"))
             .find((declared) => declared.argument === resolved.name)
         : undefined;
-      if (!resolved || !feature) {
-        report(
-          "unresolved-feature",
-          `Feature '${token}' could not be resolved`,
-          context,
-          source,
-        );
-        return false;
-      }
-      // No supplied feature set means every declared feature is available,
-      // matching how feature-gated nodes are kept by default.
-      if (
-        enabledFeatures &&
-        !enabledFeatures.has(
-          `${canonicalModule(resolved.module).argument}:${resolved.name}`,
-        )
-      ) {
-        return false;
-      }
+      return { resolved, feature };
+    };
+    const requirementsGate = (
+      resolved: NonNullable<ReturnType<typeof resolveQName>>,
+      feature: YangStatement,
+    ): boolean => {
       // RFC 7950 section 7.20.2: a feature's own if-feature gates the feature
       // itself; the inner expression resolves in the feature's declaring
       // module. An in-flight name seen again means the requirements cycle.
@@ -160,6 +146,33 @@ export function createFeatureEvaluator(
       } finally {
         evaluatingFeatures.delete(stackKey);
       }
+    };
+    const featureToken = (): boolean => {
+      const token = tokens[index++];
+      if (!token || token === "and" || token === "or" || token === ")") {
+        throw new Error("Expected feature identifier");
+      }
+      const { resolved, feature } = resolveFeature(token);
+      if (!resolved || !feature) {
+        report(
+          "unresolved-feature",
+          `Feature '${token}' could not be resolved`,
+          context,
+          source,
+        );
+        return false;
+      }
+      // No supplied feature set means every declared feature is available,
+      // matching how feature-gated nodes are kept by default.
+      if (
+        enabledFeatures &&
+        !enabledFeatures.has(
+          `${canonicalModule(resolved.module).argument}:${resolved.name}`,
+        )
+      ) {
+        return false;
+      }
+      return requirementsGate(resolved, feature);
     };
     const conjunction = (): boolean => {
       let value = primary();
