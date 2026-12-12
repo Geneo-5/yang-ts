@@ -587,19 +587,13 @@ function multipleResult(
   value: unknown[],
   errors: FormError[],
 ): boolean | undefined {
-  if (
-    field.minElements !== undefined &&
-    value.length < field.minElements
-  ) {
+  if (field.minElements !== undefined && value.length < field.minElements) {
     errors.push({
       code: "constraint.min-elements",
       message: `${field.label} needs at least ${field.minElements} value(s).`,
     });
   }
-  if (
-    field.maxElements !== undefined &&
-    value.length > field.maxElements
-  ) {
+  if (field.maxElements !== undefined && value.length > field.maxElements) {
     errors.push({
       code: "constraint.max-elements",
       message: `${field.label} allows at most ${field.maxElements} value(s).`,
