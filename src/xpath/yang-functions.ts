@@ -77,27 +77,18 @@ export function createLeafrefResolver(
   options?: { virtualRoot?: Element },
 ): LeafrefResolver {
   const compiledCache = new Map<string, ReturnType<typeof compileYangXPath>>();
-  return (schemaNode, element) => {
-    const chosen = leafrefPathLayerOf(schemaNode);
-    const pathStatement = chosen ? childOf(chosen.layer, "path") : undefined;
-    if (!chosen || !pathStatement?.argument) {
-      return undefined;
-    }
-    // Leafref paths use the declaring module's namespace for unprefixed steps
-    // and its prefix bindings for prefixed ones (RFC 7950 §6.4.1); without it
-    // `ov:clock/ov:time` cannot resolve and `l:` paths from typedefs break.
-    const owner =
-      schema.modules.find((module) => module.argument === chosen.module) ??
-      schema.modules.find((module) => module.argument === schemaNode.module);
-    if (!owner) {
-      return undefined;
-    }
+
+  function compiledFor(
+    chosen: { module: string },
+    pathStatement: YangStatement,
+    owner: YangModule,
+  ): ReturnType<typeof compileYangXPath> | undefined {
     const key = chosen.module + ":" + pathStatement.argument;
     let compiled = compiledCache.get(key);
     if (compiled === undefined) {
       try {
         compiled = compileYangXPath(
-          pathStatement.argument,
+          pathStatement.argument!,
           childOf(owner, "namespace")?.argument ?? "",
           documentNamespacePrefixes(schema, chosen.module),
         );
@@ -108,6 +99,13 @@ export function createLeafrefResolver(
       }
       compiledCache.set(key, compiled);
     }
+    return compiled;
+  }
+
+  function selectValue(
+    compiled: ReturnType<typeof compileYangXPath>,
+    element: Element,
+  ): Element[] | undefined {
     const value = element.textContent ?? "";
     try {
       return compiled
@@ -123,6 +121,28 @@ export function createLeafrefResolver(
     } catch {
       return undefined;
     }
+  }
+
+  return (schemaNode, element) => {
+    const chosen = leafrefPathLayerOf(schemaNode);
+    const pathStatement = chosen ? childOf(chosen.layer, "path") : undefined;
+    if (!chosen || !pathStatement?.argument) {
+      return undefined;
+    }
+    // Leafref paths use the declaring module's namespace for unprefixed steps
+    // and its prefix bindings for prefixed ones (RFC 7950 §6.4.1); without it
+    // `ov:clock/ov:time` cannot resolve and `l:` paths from typedefs break.
+    const owner =
+      schema.modules.find((module) => module.argument === chosen.module) ??
+      schema.modules.find((module) => module.argument === schemaNode.module);
+    if (!owner) {
+      return undefined;
+    }
+    const compiled = compiledFor(chosen, pathStatement, owner);
+    if (!compiled) {
+      return undefined;
+    }
+    return selectValue(compiled, element);
   };
 }
 
@@ -258,6 +278,45 @@ function xmlNamespaceBindings(node: Node): Record<string, string> {
   return bindings;
 }
 
+function compiledForIdentifier(
+  expression: string,
+  namespaces: Record<string, string>,
+  cache: Map<string, ReturnType<typeof compileYangXPath>>,
+): ReturnType<typeof compileYangXPath> | undefined {
+  const key = `${expression}\0${JSON.stringify(namespaces)}`;
+  let compiled = cache.get(key);
+  if (!compiled) {
+    try {
+      // Instance-identifier names must carry explicit prefixes. The empty
+      // default namespace keeps accidentally unprefixed node tests unmatched.
+      compiled = compileYangXPath(expression, "", namespaces);
+    } catch {
+      return undefined;
+    }
+    if (cache.size >= 512) {
+      cache.clear();
+    }
+    cache.set(key, compiled);
+  }
+  return compiled;
+}
+
+function selectOne(
+  compiled: ReturnType<typeof compileYangXPath>,
+  document: Document,
+): Node[] {
+  try {
+    const selected = compiled
+      .select({ node: document })
+      .filter((node) => node.nodeType === 1);
+    // A valid instance-identifier denotes one instance node. Ambiguous or
+    // malformed values fail closed instead of choosing an arbitrary result.
+    return selected.length === 1 ? selected : [];
+  } catch {
+    return [];
+  }
+}
+
 /** Follow an instance-identifier from the datastore document using its local XML prefix bindings. */
 function resolveInstanceIdentifier(
   element: Element,
@@ -269,35 +328,15 @@ function resolveInstanceIdentifier(
     return [];
   }
   const namespaces = xmlNamespaceBindings(element);
-  const key = `${expression}\0${JSON.stringify(namespaces)}`;
-  let compiled = cache.get(key);
+  const compiled = compiledForIdentifier(expression, namespaces, cache);
   if (!compiled) {
-    try {
-      // Instance-identifier names must carry explicit prefixes. The empty
-      // default namespace keeps accidentally unprefixed node tests unmatched.
-      compiled = compileYangXPath(expression, "", namespaces);
-    } catch {
-      return [];
-    }
-    if (cache.size >= 512) {
-      cache.clear();
-    }
-    cache.set(key, compiled);
+    return [];
   }
   const document = documentOverride ?? element.ownerDocument;
   if (!document) {
     return [];
   }
-  try {
-    const selected = compiled
-      .select({ node: document })
-      .filter((node) => node.nodeType === 1);
-    // A valid instance-identifier denotes one instance node. Ambiguous or
-    // malformed values fail closed instead of choosing an arbitrary result.
-    return selected.length === 1 ? selected : [];
-  } catch {
-    return [];
-  }
+  return selectOne(compiled, document);
 }
 
 /** Build the RFC 7950 section 10 function library for evaluation against compiled schemas. */
@@ -490,48 +529,72 @@ function collectOptionPositions(
 ): OptionPositions {
   const enums = new Map<string, number | "ambiguous">();
   const bits = new Map<string, number | "ambiguous">();
-  let currentMap: Map<string, number | "ambiguous"> | undefined;
-  let defaultPosition = 0;
-  const visit = (statement: YangStatement): void => {
+  interface VisitContext {
+    currentMap: Map<string, number | "ambiguous"> | undefined;
+    defaultPosition: number;
+  }
+
+  function optionStatement(
+    statement: YangStatement,
+    map: Map<string, number | "ambiguous">,
+    defaultPosition: number,
+  ): number {
+    const positionStatement = childOf(
+      statement,
+      statement.keyword === "enum" ? "value" : "position",
+    );
+    const position =
+      positionStatement?.argument !== undefined &&
+      /^-?\d+$/.test(positionStatement.argument)
+        ? Number(positionStatement.argument)
+        : defaultPosition;
+    const existing = map.get(statement.argument ?? "");
+    map.set(
+      statement.argument ?? "",
+      existing === undefined || existing === position ? position : "ambiguous",
+    );
+    return position + 1;
+  }
+
+  function applyTypeBranch(
+    statement: YangStatement,
+    ctx: VisitContext,
+  ): boolean {
+    const kind =
+      statement.argument === "enumeration"
+        ? "enum"
+        : statement.argument === "bits"
+          ? "bit"
+          : undefined;
+    if (!kind) {
+      return false;
+    }
+    const optionName = kind === "enum" ? "enum" : "bit";
+    ctx.currentMap = kind === "enum" ? enums : bits;
+    ctx.defaultPosition = 0;
+    childrenOf(statement, optionName).forEach((child) =>
+      visitStatement(child, ctx),
+    );
+    ctx.currentMap = undefined;
+    return true;
+  }
+
+  function visitStatement(statement: YangStatement, ctx: VisitContext): void {
     if (statement.keyword === "enum" || statement.keyword === "bit") {
-      const map = currentMap!;
-      const positionStatement = childOf(
+      ctx.defaultPosition = optionStatement(
         statement,
-        statement.keyword === "enum" ? "value" : "position",
+        ctx.currentMap!,
+        ctx.defaultPosition,
       );
-      const position =
-        positionStatement?.argument !== undefined &&
-        /^-?\d+$/.test(positionStatement.argument)
-          ? Number(positionStatement.argument)
-          : defaultPosition;
-      const existing = map.get(statement.argument ?? "");
-      map.set(
-        statement.argument ?? "",
-        existing === undefined || existing === position
-          ? position
-          : "ambiguous",
-      );
-      defaultPosition = position + 1;
       return;
     }
-    if (statement.keyword === "type") {
-      const kind =
-        statement.argument === "enumeration"
-          ? "enum"
-          : statement.argument === "bits"
-            ? "bit"
-            : undefined;
-      if (kind) {
-        const optionName = kind === "enum" ? "enum" : "bit";
-        currentMap = kind === "enum" ? enums : bits;
-        defaultPosition = 0;
-        childrenOf(statement, optionName).forEach(visit);
-        currentMap = undefined;
-        return;
-      }
+    if (statement.keyword === "type" && applyTypeBranch(statement, ctx)) {
+      return;
     }
-    statement.children.forEach(visit);
-  };
-  modules.forEach((module) => visit(module));
+    statement.children.forEach((child) => visitStatement(child, ctx));
+  }
+
+  const ctx: VisitContext = { currentMap: undefined, defaultPosition: 0 };
+  modules.forEach((module) => visitStatement(module, ctx));
   return { enums, bits };
 }

@@ -83,14 +83,10 @@ export function createTreeWalker(deps: TreeWalkDeps): TreeWalker {
       .filter((child) => child.kind !== "case")
       .flatMap((child) => choiceMemberElements(element, child));
 
-  function visitElement(
+  function reportEvaluations(
     element: Element,
     schemaNode: CompiledSchemaNode,
   ): void {
-    if (cancelledNow()) {
-      markCancelled();
-      return;
-    }
     for (const evaluation of evaluator.evaluateNode(element)) {
       if (evaluation.pending) {
         // RFC 8528 §4 (decision (c)): the expression steps into a mount point —
@@ -122,6 +118,12 @@ export function createTreeWalker(deps: TreeWalkDeps): TreeWalker {
         );
       }
     }
+  }
+
+  function visitChildren(
+    element: Element,
+    schemaNode: CompiledSchemaNode,
+  ): void {
     for (const child of schemaNode.children) {
       if (child.kind === "choice") {
         visitChoiceNodes(element, child, true);
@@ -132,6 +134,18 @@ export function createTreeWalker(deps: TreeWalkDeps): TreeWalker {
       }
       visitChildNode(element, child, { enforceAbsentRequirements: true });
     }
+  }
+
+  function visitElement(
+    element: Element,
+    schemaNode: CompiledSchemaNode,
+  ): void {
+    if (cancelledNow()) {
+      markCancelled();
+      return;
+    }
+    reportEvaluations(element, schemaNode);
+    visitChildren(element, schemaNode);
   }
 
   /**
@@ -160,21 +174,32 @@ export function createTreeWalker(deps: TreeWalkDeps): TreeWalker {
         visitChildNode(element, member, { enforceAbsentRequirements: active });
       }
     }
-    if (
-      enforced &&
-      !choiceEntries(element, choice).length &&
-      choice.properties.mandatory?.[0]?.argument === "true"
-    ) {
-      if (choice.whenConstraints.length) {
-        markIndeterminate();
-        return;
-      }
-      issue(
-        "missing-choice",
-        choice,
-        `choice '${choice.name}' requires one case`,
-      );
+    missingChoiceVerdict(element, choice, enforced);
+  }
+
+  function missingChoiceVerdict(
+    element: Element,
+    choice: CompiledSchemaNode,
+    enforced: boolean,
+  ): void {
+    if (!enforced) {
+      return;
     }
+    if (choiceEntries(element, choice).length) {
+      return;
+    }
+    if (choice.properties.mandatory?.[0]?.argument !== "true") {
+      return;
+    }
+    if (choice.whenConstraints.length) {
+      markIndeterminate();
+      return;
+    }
+    issue(
+      "missing-choice",
+      choice,
+      `choice '${choice.name}' requires one case`,
+    );
   }
 
   function visitChildNode(
@@ -189,42 +214,13 @@ export function createTreeWalker(deps: TreeWalkDeps): TreeWalker {
       return;
     }
     const entries = elementsOf(element, child);
-    if (
-      entries.length > 1 &&
-      child.kind !== "list" &&
-      child.kind !== "leaf-list"
-    ) {
-      issue(
-        "too-many-elements",
-        child,
-        `node '${child.path}' may appear at most once, found ${entries.length}`,
-      );
-    }
+    tooManyVerdict(entries, child);
     checkCardinality(entries, child);
     if (!entries.length) {
       // A when-gated node cannot be evaluated on absent data: probe it with
       // a placeholder to learn whether its condition would allow absence.
-      if (child.whenConstraints.length) {
-        const probe = (element.ownerDocument ?? instance).createElementNS(
-          child.namespace,
-          child.name,
-        );
-        element.appendChild(probe);
-        try {
-          const statuses = evaluator
-            .evaluateNode(probe)
-            .filter((e) => e.kind === "when")
-            .map((e) => e.status);
-          if (statuses.every((status) => status === "unmet")) {
-            return;
-          }
-          if (statuses.some((status) => status === "indeterminate")) {
-            markIndeterminate();
-            return;
-          }
-        } finally {
-          element.removeChild(probe);
-        }
+      if (absentProbeAllows(element, child)) {
+        return;
       }
       if (options.enforceAbsentRequirements) {
         checkAbsentRequirements(child);
@@ -237,6 +233,51 @@ export function createTreeWalker(deps: TreeWalkDeps): TreeWalker {
     for (const entry of entries) {
       visitElement(entry, child);
     }
+  }
+
+  function tooManyVerdict(entries: Element[], child: CompiledSchemaNode): void {
+    if (
+      entries.length > 1 &&
+      child.kind !== "list" &&
+      child.kind !== "leaf-list"
+    ) {
+      issue(
+        "too-many-elements",
+        child,
+        `node '${child.path}' may appear at most once, found ${entries.length}`,
+      );
+    }
+  }
+
+  /** True when the when probe says the absent node may stay absent. */
+  function absentProbeAllows(
+    element: Element,
+    child: CompiledSchemaNode,
+  ): boolean {
+    if (!child.whenConstraints.length) {
+      return false;
+    }
+    const probe = (element.ownerDocument ?? instance).createElementNS(
+      child.namespace,
+      child.name,
+    );
+    element.appendChild(probe);
+    try {
+      const statuses = evaluator
+        .evaluateNode(probe)
+        .filter((e) => e.kind === "when")
+        .map((e) => e.status);
+      if (statuses.every((status) => status === "unmet")) {
+        return true;
+      }
+      if (statuses.some((status) => status === "indeterminate")) {
+        markIndeterminate();
+        return true;
+      }
+    } finally {
+      element.removeChild(probe);
+    }
+    return false;
   }
 
   function checkCardinality(
@@ -261,7 +302,7 @@ export function createTreeWalker(deps: TreeWalkDeps): TreeWalker {
     }
   }
 
-  function checkAbsentRequirements(child: CompiledSchemaNode): void {
+  function mandatoryVerdict(child: CompiledSchemaNode): void {
     const mandatory = child.properties.mandatory?.[0]?.argument;
     if (
       mandatory === "true" &&
@@ -274,42 +315,57 @@ export function createTreeWalker(deps: TreeWalkDeps): TreeWalker {
         `mandatory node '${child.path}' is absent`,
       );
     }
+  }
+
+  function descendantVerdict(descendant: CompiledSchemaNode): void {
+    // State nodes are not part of the config datastore's accessible tree:
+    // their requirements are unenforceable there.
+    if (!includeState && !descendant.config) {
+      return;
+    }
+    if (descendant.kind === "choice") {
+      if (descendant.properties.mandatory?.[0]?.argument === "true") {
+        if (descendant.whenConstraints.length) {
+          markIndeterminate();
+        } else {
+          issue(
+            "missing-choice",
+            descendant,
+            `choice '${descendant.name}' requires one case`,
+          );
+        }
+      }
+      return;
+    }
+    if (descendant.kind === "case") {
+      return;
+    }
+    checkAbsentRequirements(descendant);
+  }
+
+  function containerVerdict(child: CompiledSchemaNode): void {
     // RFC 7950 section 7.6.5: a container without `presence` is conceptually
     // always present, so its absence does not lift its descendants' mandatory
     // requirements. A when-gated node may be legitimately absent: leave the
     // verdict to the when probe. A choice reports missing-choice; its case
     // members' own requirements stay dormant while no case is selected.
-    if (
-      child.kind === "container" &&
-      child.properties.presence === undefined &&
-      !child.whenConstraints.length
-    ) {
-      for (const descendant of child.children) {
-        // State nodes are not part of the config datastore's accessible tree:
-        // their requirements are unenforceable there.
-        if (!includeState && !descendant.config) {
-          continue;
-        }
-        if (descendant.kind === "choice") {
-          if (descendant.properties.mandatory?.[0]?.argument === "true") {
-            if (descendant.whenConstraints.length) {
-              markIndeterminate();
-            } else {
-              issue(
-                "missing-choice",
-                descendant,
-                `choice '${descendant.name}' requires one case`,
-              );
-            }
-          }
-          continue;
-        }
-        if (descendant.kind === "case") {
-          continue;
-        }
-        checkAbsentRequirements(descendant);
-      }
+    if (child.kind !== "container") {
+      return;
     }
+    if (child.properties.presence !== undefined) {
+      return;
+    }
+    if (child.whenConstraints.length) {
+      return;
+    }
+    for (const descendant of child.children) {
+      descendantVerdict(descendant);
+    }
+  }
+
+  function checkAbsentRequirements(child: CompiledSchemaNode): void {
+    mandatoryVerdict(child);
+    containerVerdict(child);
   }
 
   function checkList(child: CompiledSchemaNode, entries: Element[]): void {
@@ -364,6 +420,61 @@ export function createTreeWalker(deps: TreeWalkDeps): TreeWalker {
       subPaths: { namespace: string | undefined; name: string }[][];
     }[]
   >();
+  type UniqueSubPath = { namespace: string | undefined; name: string }[];
+
+  function parseUniqueSteps(
+    child: CompiledSchemaNode,
+    statements: { argument?: string }[],
+    prefixes: Record<string, string>,
+  ): { argument: string; subPaths: UniqueSubPath[] }[] {
+    return statements.map((statement) => ({
+      argument: statement.argument!,
+      subPaths: statement
+        .argument!.trim()
+        .split(/\s+/)
+        .map((subPath) =>
+          subPath.split("/").map((step) => {
+            const separator = step.indexOf(":");
+            const prefix =
+              separator >= 0 ? step.slice(0, separator) : undefined;
+            const name = separator >= 0 ? step.slice(separator + 1) : step;
+            return {
+              namespace:
+                prefix !== undefined ? prefixes[prefix] : child.namespace,
+              name,
+            };
+          }),
+        ),
+    }));
+  }
+
+  /** undefined when any referenced leaf is missing — entry skipped. */
+  function signatureFor(
+    entry: Element,
+    subPaths: UniqueSubPath[],
+  ): string | undefined {
+    const values: string[] = [];
+    for (const steps of subPaths) {
+      let current: Element | undefined = entry;
+      for (const step of steps) {
+        if (!current) {
+          return undefined;
+        }
+        current = Array.from(current.childNodes).find(
+          (candidate) =>
+            isElement(candidate) &&
+            candidate.localName === step.name &&
+            candidate.namespaceURI === step.namespace,
+        ) as Element | undefined;
+      }
+      if (!current) {
+        return undefined;
+      }
+      values.push(current.textContent ?? "");
+    }
+    return values.join("\u0000");
+  }
+
   function checkUnique(child: CompiledSchemaNode, entries: Element[]): void {
     const statements = (child.properties.unique ?? []).filter((statement) =>
       statement.argument?.trim(),
@@ -377,56 +488,16 @@ export function createTreeWalker(deps: TreeWalkDeps): TreeWalker {
         schema,
         child.declaredIn || child.module,
       );
-      parsed = statements.map((statement) => ({
-        argument: statement.argument!,
-        subPaths: statement
-          .argument!.trim()
-          .split(/\s+/)
-          .map((subPath) =>
-            subPath.split("/").map((step) => {
-              const separator = step.indexOf(":");
-              const prefix =
-                separator >= 0 ? step.slice(0, separator) : undefined;
-              const name = separator >= 0 ? step.slice(separator + 1) : step;
-              return {
-                namespace:
-                  prefix !== undefined ? prefixes[prefix] : child.namespace,
-                name,
-              };
-            }),
-          ),
-      }));
+      parsed = parseUniqueSteps(child, statements, prefixes);
       uniqueStepsCache.set(child, parsed);
     }
     for (const statement of parsed) {
       const seen = new Set<string>();
       for (const entry of entries) {
-        const values: string[] = [];
-        let complete = true;
-        for (const steps of statement.subPaths) {
-          let current: Element | undefined = entry;
-          for (const step of steps) {
-            if (!current) {
-              complete = false;
-              break;
-            }
-            current = Array.from(current.childNodes).find(
-              (candidate) =>
-                isElement(candidate) &&
-                candidate.localName === step.name &&
-                candidate.namespaceURI === step.namespace,
-            ) as Element | undefined;
-          }
-          if (!current) {
-            complete = false;
-            break;
-          }
-          values.push(current.textContent ?? "");
-        }
-        if (!complete) {
+        const signature = signatureFor(entry, statement.subPaths);
+        if (signature === undefined) {
           continue;
         }
-        const signature = values.join("\u0000");
         if (seen.has(signature)) {
           issue(
             "unique-violation",

@@ -32,6 +32,164 @@ export interface AccessibleTree {
  * dropped; missing leaves and leaf-lists with declared defaults are injected in
  * datastore contexts so expressions see with-defaults content.
  */
+function usableRoot(
+  rootNode: CompiledSchemaNode,
+  includeState: boolean,
+): boolean {
+  return (
+    rootNode.kind !== "choice" &&
+    rootNode.kind !== "case" &&
+    (includeState || rootNode.config !== false)
+  );
+}
+
+function matchingDatastoreRoot(
+  schema: CompiledYangSchema,
+  top: Element,
+  includeState: boolean,
+): CompiledSchemaNode | undefined {
+  return schema.roots.find(
+    (rootNode) =>
+      usableRoot(rootNode, includeState) &&
+      top.localName === rootNode.name &&
+      top.namespaceURI === rootNode.namespace,
+  );
+}
+
+function wrapperDatastoreTree(
+  schema: CompiledYangSchema,
+  document: Document,
+  scope: ScopeOptions,
+  top: Element,
+): AccessibleTree {
+  // RFC 7950 section 5.3: top-level nodes may arrive as children of a
+  // transport wrapper (e.g. NETCONF <data>); copy one accessible root per
+  // matching child — including several entries of a top-level list — under
+  // a synthetic datastore element (a Document hosts one element child), the
+  // stand-in for the section 6.4.1 virtual root: relative paths span all
+  // roots and cross-root references reach sibling roots through the parent
+  // step. Absolute paths still anchor at the document node, i.e. above the
+  // wrapper, so they resolve reliably only in single-root documents.
+  const datastore = document.createElementNS(
+    "urn:ietf:params:xml:ns:netconf:base:1.0",
+    "data",
+  );
+  copyNamespaceDeclarations(top, datastore);
+  let copied = 0;
+  for (const rootNode of schema.roots) {
+    if (!usableRoot(rootNode, scope.includeState)) {
+      continue;
+    }
+    for (const entry of matchingElements(
+      top,
+      rootNode.namespace,
+      rootNode.name,
+    )) {
+      datastore.appendChild(
+        accessibleDataRoot(rootNode, entry, scope, document, top),
+      );
+      copied++;
+    }
+  }
+  if (!copied) {
+    throw new Error(
+      `Instance root <${top.localName}> does not match any root of the compiled schema`,
+    );
+  }
+  document.appendChild(datastore);
+  return { document, contextNode: datastore };
+}
+
+function datastoreTree(
+  schema: CompiledYangSchema,
+  instance: Document,
+  document: Document,
+  options: AccessibleTreeOptions,
+): AccessibleTree {
+  const scope = {
+    includeState: options.context === "datastore-state",
+    defaults: true,
+  };
+  // Schema roots match the instance document element itself, not its children.
+  // The data root becomes the document element and the context node is the
+  // datastore document (RFC 6.4.1 virtual root): relative paths reach the
+  // data root (deref(pool/chosen)) while absolute /module:root/... paths see
+  // the data root as the top-level node, matching real instance documents.
+  const top = instance.documentElement!;
+  const matchingRoot = matchingDatastoreRoot(schema, top, scope.includeState);
+  if (matchingRoot) {
+    const contextNode = accessibleDataRoot(matchingRoot, top, scope, document);
+    document.appendChild(contextNode);
+    return { document, contextNode: document };
+  }
+  return wrapperDatastoreTree(schema, document, scope, top);
+}
+
+function requestedKindFor(
+  context: AccessibleTreeContext,
+): "notification" | "rpc" | "action" {
+  if (context === "notification") {
+    return "notification";
+  }
+  if (context.startsWith("rpc-")) {
+    return "rpc";
+  }
+  return "action";
+}
+
+function operationScopeNodes(
+  context: AccessibleTreeContext,
+  operation: {
+    data: readonly CompiledSchemaNode[];
+    input: readonly CompiledSchemaNode[];
+    output: readonly CompiledSchemaNode[];
+  },
+): readonly CompiledSchemaNode[] {
+  if (context === "notification") {
+    return operation.data;
+  }
+  if (context.endsWith("-input")) {
+    return operation.input;
+  }
+  return operation.output;
+}
+
+function operationTree(
+  schema: CompiledYangSchema,
+  instance: Document,
+  document: Document,
+  options: AccessibleTreeOptions,
+): AccessibleTree {
+  const separator = options.operation!.indexOf(":");
+  const moduleFilter =
+    separator >= 0 ? options.operation!.slice(0, separator) : undefined;
+  const nameFilter =
+    separator >= 0
+      ? options.operation!.slice(separator + 1)
+      : options.operation!;
+  const requestedKind = requestedKindFor(options.context);
+  const operation = schema.operations.find(
+    (candidate) =>
+      candidate.name === nameFilter &&
+      candidate.kind === requestedKind &&
+      (moduleFilter === undefined || candidate.module === moduleFilter),
+  );
+  if (!operation) {
+    throw new Error(
+      `No ${requestedKind} operation '${options.operation}' in the compiled schema`,
+    );
+  }
+  const wrapper = document.createElement(operation.name);
+  copyScope(
+    operationScopeNodes(options.context, operation),
+    instance.documentElement!,
+    wrapper,
+    { includeState: true, defaults: false },
+    document,
+  );
+  return { document, contextNode: wrapper };
+}
+
 export function buildAccessibleTree(
   schema: CompiledYangSchema,
   instance: Document,
@@ -51,112 +209,9 @@ export function buildAccessibleTree(
     options.context === "datastore-config" ||
     options.context === "datastore-state"
   ) {
-    const scope = {
-      includeState: options.context === "datastore-state",
-      defaults: true,
-    };
-    // Schema roots match the instance document element itself, not its children.
-    // The data root becomes the document element and the context node is the
-    // datastore document (RFC 6.4.1 virtual root): relative paths reach the
-    // data root (deref(pool/chosen)) while absolute /module:root/... paths see
-    // the data root as the top-level node, matching real instance documents.
-    const top = instance.documentElement!;
-    const usableRoots = (rootNode: CompiledSchemaNode) =>
-      rootNode.kind !== "choice" &&
-      rootNode.kind !== "case" &&
-      (scope.includeState || rootNode.config !== false);
-    const matchingRoot = schema.roots.find(
-      (rootNode) =>
-        usableRoots(rootNode) &&
-        top.localName === rootNode.name &&
-        top.namespaceURI === rootNode.namespace,
-    );
-    if (matchingRoot) {
-      const contextNode = accessibleDataRoot(
-        matchingRoot,
-        top,
-        scope,
-        document,
-      );
-      document.appendChild(contextNode);
-      return { document, contextNode: document };
-    }
-    // RFC 7950 section 5.3: top-level nodes may arrive as children of a
-    // transport wrapper (e.g. NETCONF <data>); copy one accessible root per
-    // matching child — including several entries of a top-level list — under
-    // a synthetic datastore element (a Document hosts one element child), the
-    // stand-in for the section 6.4.1 virtual root: relative paths span all
-    // roots and cross-root references reach sibling roots through the parent
-    // step. Absolute paths still anchor at the document node, i.e. above the
-    // wrapper, so they resolve reliably only in single-root documents.
-    const datastore = document.createElementNS(
-      "urn:ietf:params:xml:ns:netconf:base:1.0",
-      "data",
-    );
-    copyNamespaceDeclarations(top, datastore);
-    let copied = 0;
-    for (const rootNode of schema.roots) {
-      if (!usableRoots(rootNode)) {
-        continue;
-      }
-      for (const entry of matchingElements(
-        top,
-        rootNode.namespace,
-        rootNode.name,
-      )) {
-        datastore.appendChild(
-          accessibleDataRoot(rootNode, entry, scope, document, top),
-        );
-        copied++;
-      }
-    }
-    if (!copied) {
-      throw new Error(
-        `Instance root <${top.localName}> does not match any root of the compiled schema`,
-      );
-    }
-    document.appendChild(datastore);
-    return { document, contextNode: datastore };
+    return datastoreTree(schema, instance, document, options);
   }
-  const separator = options.operation!.indexOf(":");
-  const moduleFilter =
-    separator >= 0 ? options.operation!.slice(0, separator) : undefined;
-  const nameFilter =
-    separator >= 0
-      ? options.operation!.slice(separator + 1)
-      : options.operation!;
-  const requestedKind =
-    options.context === "notification"
-      ? "notification"
-      : options.context.startsWith("rpc-")
-        ? "rpc"
-        : "action";
-  const operation = schema.operations.find(
-    (candidate) =>
-      candidate.name === nameFilter &&
-      candidate.kind === requestedKind &&
-      (moduleFilter === undefined || candidate.module === moduleFilter),
-  );
-  if (!operation) {
-    throw new Error(
-      `No ${requestedKind} operation '${options.operation}' in the compiled schema`,
-    );
-  }
-  const wrapper = document.createElement(operation.name);
-  const scopeNodes =
-    options.context === "notification"
-      ? operation.data
-      : options.context.endsWith("-input")
-        ? operation.input
-        : operation.output;
-  copyScope(
-    scopeNodes,
-    instance.documentElement!,
-    wrapper,
-    { includeState: true, defaults: false },
-    document,
-  );
-  return { document, contextNode: wrapper };
+  return operationTree(schema, instance, document, options);
 }
 
 function isElement(node: Node | null): node is Element {
@@ -233,6 +288,66 @@ export function accessibleDataRoot(
  * case wrappers are schema structure only; instance data sits directly under
  * the real parent, so recursion descends through them transparently.
  */
+function absenceIsReal(node: CompiledSchemaNode): boolean {
+  // RFC 7950 section 7.6.1: defaults of a leaf inside an absent non-presence
+  // container stay in effect, so the subtree is materialized for the
+  // accessible tree (and section 7.6.5 mandatory descendants are visited). A
+  // when-gated container can be legitimately absent: skip it and leave the
+  // verdict to the when probe. Empty materialization (no defaults inside)
+  // keeps the instance shape unchanged.
+  return (
+    node.kind === "container" &&
+    node.properties.presence === undefined &&
+    node.whenConstraints.length === 0
+  );
+}
+
+function copyOneElement(
+  node: CompiledSchemaNode,
+  element: Element,
+  scope: ScopeOptions,
+  document: Document,
+  target: Element,
+): void {
+  const copy = document.createElementNS(node.namespace, node.name);
+  copyNamespaceDeclarations(element, copy);
+  if (node.kind === "leaf" || node.kind === "leaf-list") {
+    copy.textContent = element.textContent;
+  } else {
+    copyScope(node.children, element, copy, scope, document);
+  }
+  target.appendChild(copy);
+}
+
+function materializeAbsentContainer(
+  node: CompiledSchemaNode,
+  scope: ScopeOptions,
+  document: Document,
+  target: Element,
+): void {
+  const placeholder = document.createElementNS(node.namespace, node.name);
+  // The empty placeholder copies nothing: only defaults are injected.
+  copyScope(node.children, placeholder, placeholder, scope, document);
+  if (placeholder.childNodes.length > 0) {
+    target.appendChild(placeholder);
+  }
+}
+
+function injectDefaults(
+  node: CompiledSchemaNode,
+  present: number,
+  scope: ScopeOptions,
+  document: Document,
+  target: Element,
+): void {
+  if (scope.defaults) {
+    applyDefaults(node, present, target, document);
+  }
+  if (present === 0 && absenceIsReal(node) && scope.defaults) {
+    materializeAbsentContainer(node, scope, document, target);
+  }
+}
+
 function copyScope(
   nodes: readonly CompiledSchemaNode[],
   source: Element,
@@ -254,36 +369,9 @@ function copyScope(
     }
     const present = matchingElements(source, node.namespace, node.name);
     for (const element of present) {
-      const copy = document.createElementNS(node.namespace, node.name);
-      copyNamespaceDeclarations(element, copy);
-      if (node.kind === "leaf" || node.kind === "leaf-list") {
-        copy.textContent = element.textContent;
-      } else {
-        copyScope(node.children, element, copy, scope, document);
-      }
-      target.appendChild(copy);
+      copyOneElement(node, element, scope, document, target);
     }
-    if (scope.defaults) {
-      applyDefaults(node, present.length, target, document);
-    }
-    // RFC 7950 section 7.6.1: defaults of a leaf inside an absent non-presence
-    // container stay in effect, so the subtree is materialized for the
-    // accessible tree (and section 7.6.5 mandatory descendants are visited). A
-    // when-gated container can be legitimately absent: skip it and leave the
-    // verdict to the when probe. Empty materialization (no defaults inside)
-    // keeps the instance shape unchanged.
-    const absenceIsReal =
-      node.kind === "container" &&
-      node.properties.presence === undefined &&
-      node.whenConstraints.length === 0;
-    if (!present.length && absenceIsReal && scope.defaults) {
-      const placeholder = document.createElementNS(node.namespace, node.name);
-      // The empty placeholder copies nothing: only defaults are injected.
-      copyScope(node.children, placeholder, placeholder, scope, document);
-      if (placeholder.childNodes.length > 0) {
-        target.appendChild(placeholder);
-      }
-    }
+    injectDefaults(node, present.length, scope, document, target);
   }
 }
 
