@@ -90,6 +90,60 @@ function die(message: string, code: 1 | 2): never {
 const revisionOf = (module: YangModule): string =>
   childOf(module, "revision")?.argument ?? "";
 
+function requireValue(
+  rest: readonly string[],
+  index: number,
+  usage: string,
+): string {
+  const value = rest[index + 1];
+  if (value === undefined) {
+    die(usage, 1);
+  }
+  return value;
+}
+
+function parsePositiveInt(value: string, usage: string): number {
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed) || parsed <= 0) {
+    die(usage, 1);
+  }
+  return parsed;
+}
+
+function parsePrecompileRest(rest: readonly string[]): PrecompileInvocation {
+  const sources: string[] = [];
+  let features = new Set<string>();
+  let outDir = "public";
+  for (let index = 0; index < rest.length; index += 1) {
+    const arg = rest[index]!;
+    if (arg === "--features") {
+      const value = requireValue(
+        rest,
+        index,
+        "usage: --features expects a comma-separated module:feature list",
+      );
+      features = new Set(
+        value
+          .split(",")
+          .map((entry) => entry.trim())
+          .filter((entry) => entry.length > 0),
+      );
+      index += 1;
+    } else if (arg === "--out") {
+      outDir = requireValue(rest, index, "usage: --out expects a directory");
+      index += 1;
+    } else if (arg.startsWith("--")) {
+      die(USAGE, 1);
+    } else {
+      sources.push(arg);
+    }
+  }
+  if (sources.length === 0) {
+    die(USAGE, 1);
+  }
+  return { command: "precompile", sources, features, outDir };
+}
+
 function parseInvocation(argv: readonly string[]): Invocation {
   if (argv.includes("--help")) {
     die(USAGE, 1);
@@ -104,43 +158,7 @@ function parseInvocation(argv: readonly string[]): Invocation {
   if (command !== "precompile") {
     die(USAGE, 1);
   }
-  const sources: string[] = [];
-  let features = new Set<string>();
-  let outDir = "public";
-  for (let index = 0; index < rest.length; index += 1) {
-    const arg = rest[index]!;
-    if (arg === "--features") {
-      const value = rest[index + 1];
-      if (value === undefined) {
-        die(
-          "usage: --features expects a comma-separated module:feature list",
-          1,
-        );
-      }
-      features = new Set(
-        value
-          .split(",")
-          .map((entry) => entry.trim())
-          .filter((entry) => entry.length > 0),
-      );
-      index += 1;
-    } else if (arg === "--out") {
-      const value = rest[index + 1];
-      if (value === undefined) {
-        die("usage: --out expects a directory", 1);
-      }
-      outDir = value;
-      index += 1;
-    } else if (arg.startsWith("--")) {
-      die(USAGE, 1);
-    } else {
-      sources.push(arg);
-    }
-  }
-  if (sources.length === 0) {
-    die(USAGE, 1);
-  }
-  return { command: "precompile", sources, features, outDir };
+  return parsePrecompileRest(rest);
 }
 
 function parseCheckExport(rest: readonly string[]): CheckExportInvocation {
@@ -152,40 +170,34 @@ function parseCheckExport(rest: readonly string[]): CheckExportInvocation {
   for (let index = 0; index < rest.length; index += 1) {
     const arg = rest[index]!;
     if (arg === "--budget") {
-      const value = rest[index + 1];
-      if (value === undefined) {
-        die("usage: --budget expects a byte count", 1);
-      }
-      const parsed = Number(value);
-      if (!Number.isInteger(parsed) || parsed <= 0) {
-        die("usage: --budget expects a positive integer byte count", 1);
-      }
-      budgetBytes = parsed;
+      budgetBytes = parsePositiveInt(
+        requireValue(rest, index, "usage: --budget expects a byte count"),
+        "usage: --budget expects a positive integer byte count",
+      );
       index += 1;
     } else if (arg === "--marker") {
-      const value = rest[index + 1];
-      if (value === undefined) {
-        die("usage: --marker expects a text fingerprint", 1);
-      }
-      marker = value;
+      marker = requireValue(
+        rest,
+        index,
+        "usage: --marker expects a text fingerprint",
+      );
       index += 1;
     } else if (arg === "--base-path") {
-      const value = rest[index + 1];
-      if (value === undefined) {
-        die("usage: --base-path expects a deployment prefix", 1);
-      }
-      basePath = value;
+      basePath = requireValue(
+        rest,
+        index,
+        "usage: --base-path expects a deployment prefix",
+      );
       index += 1;
     } else if (arg === "--expected-chunks") {
-      const value = rest[index + 1];
-      if (value === undefined) {
-        die("usage: --expected-chunks expects a positive integer", 1);
-      }
-      const parsed = Number(value);
-      if (!Number.isInteger(parsed) || parsed < 1) {
-        die("usage: --expected-chunks expects a positive integer", 1);
-      }
-      expectedChunks = parsed;
+      expectedChunks = parsePositiveInt(
+        requireValue(
+          rest,
+          index,
+          "usage: --expected-chunks expects a positive integer",
+        ),
+        "usage: --expected-chunks expects a positive integer",
+      );
       index += 1;
     } else if (arg.startsWith("--")) {
       die(USAGE, 1);
@@ -196,9 +208,25 @@ function parseCheckExport(rest: readonly string[]): CheckExportInvocation {
   if (positional.length !== 1) {
     die(USAGE, 1);
   }
+  return buildCheckExportInvocation(
+    positional[0]!,
+    budgetBytes,
+    marker,
+    basePath,
+    expectedChunks,
+  );
+}
+
+function buildCheckExportInvocation(
+  outDir: string,
+  budgetBytes: number | undefined,
+  marker: string | undefined,
+  basePath: string | undefined,
+  expectedChunks: number | undefined,
+): CheckExportInvocation {
   return {
     command: "check-export",
-    outDir: positional[0]!,
+    outDir,
     ...(budgetBytes !== undefined ? { budgetBytes } : {}),
     ...(marker !== undefined ? { marker } : {}),
     ...(basePath !== undefined ? { basePath } : {}),
@@ -234,66 +262,64 @@ function parseInit(rest: readonly string[]): InitNextInvocation {
   return { command: "init", target: "next", dir: positional[0]!, connectSrc };
 }
 
-async function main(): Promise<void> {
-  const invocation = parseInvocation(process.argv.slice(2));
-
-  if (invocation.command === "init") {
-    let result: InitNextResult;
-    try {
-      result = await initNext(invocation.dir, {
-        connectSrc: invocation.connectSrc,
-      });
-    } catch (error) {
-      if (error instanceof InitError) {
-        die(error.message, 1);
-      }
-      throw error;
+async function runInit(invocation: InitNextInvocation): Promise<void> {
+  let result: InitNextResult;
+  try {
+    result = await initNext(invocation.dir, {
+      connectSrc: invocation.connectSrc,
+    });
+  } catch (error) {
+    if (error instanceof InitError) {
+      die(error.message, 1);
     }
-    process.stdout.write(
-      `initialized Next.js app in ${invocation.dir}: ${result.files.join(", ")}\nCSP: ${result.csp}\n`,
-    );
-    return;
+    throw error;
   }
+  process.stdout.write(
+    `initialized Next.js app in ${invocation.dir}: ${result.files.join(", ")}\nCSP: ${result.csp}\n`,
+  );
+}
 
-  if (invocation.command === "check-export") {
-    try {
-      await stat(invocation.outDir);
-    } catch {
-      die(`cannot read '${invocation.outDir}': not a directory`, 1);
-    }
-    let result: ExportAuditResult;
-    try {
-      result = await auditStaticExport(invocation.outDir, {
-        ...(invocation.budgetBytes !== undefined
-          ? { budgetBytes: invocation.budgetBytes }
-          : {}),
-        ...(invocation.marker !== undefined
-          ? { marker: invocation.marker }
-          : {}),
-        ...(invocation.basePath !== undefined
-          ? { basePath: invocation.basePath }
-          : {}),
-        ...(invocation.expectedChunks !== undefined
-          ? { expectedChunks: invocation.expectedChunks }
-          : {}),
-      });
-    } catch (error) {
-      die((error as Error).message, 2);
-    }
-    const budget = invocation.budgetBytes ?? DEFAULT_CHUNK_BUDGET_BYTES;
-    const sizes = result.engineChunks.map(
-      (chunk) => `${(chunk.bytes / 1024).toFixed(1)} KiB`,
-    );
-    const line =
-      result.engineChunks.length === 1
-        ? `dynamic engine chunk ${sizes[0]} / ${(budget / 1024).toFixed(0)} KiB budget.`
-        : `dynamic engine chunks ${sizes.join(" + ")} / ${(budget / 1024).toFixed(0)} KiB each budget.`;
-    process.stdout.write(`Static export is server-free; ${line}\n`);
-    return;
+async function runCheckExport(
+  invocation: CheckExportInvocation,
+): Promise<void> {
+  try {
+    await stat(invocation.outDir);
+  } catch {
+    die(`cannot read '${invocation.outDir}': not a directory`, 1);
   }
+  let result: ExportAuditResult;
+  try {
+    result = await auditStaticExport(invocation.outDir, {
+      ...(invocation.budgetBytes !== undefined
+        ? { budgetBytes: invocation.budgetBytes }
+        : {}),
+      ...(invocation.marker !== undefined ? { marker: invocation.marker } : {}),
+      ...(invocation.basePath !== undefined
+        ? { basePath: invocation.basePath }
+        : {}),
+      ...(invocation.expectedChunks !== undefined
+        ? { expectedChunks: invocation.expectedChunks }
+        : {}),
+    });
+  } catch (error) {
+    die((error as Error).message, 2);
+  }
+  const budget = invocation.budgetBytes ?? DEFAULT_CHUNK_BUDGET_BYTES;
+  const sizes = result.engineChunks.map(
+    (chunk) => `${(chunk.bytes / 1024).toFixed(1)} KiB`,
+  );
+  const line =
+    result.engineChunks.length === 1
+      ? `dynamic engine chunk ${sizes[0]} / ${(budget / 1024).toFixed(0)} KiB budget.`
+      : `dynamic engine chunks ${sizes.join(" + ")} / ${(budget / 1024).toFixed(0)} KiB each budget.`;
+  process.stdout.write(`Static export is server-free; ${line}\n`);
+}
 
+async function readSources(
+  sources: readonly string[],
+): Promise<{ file: string; text: string }[]> {
   const texts: { file: string; text: string }[] = [];
-  for (const file of invocation.sources) {
+  for (const file of sources) {
     try {
       texts.push({ file, text: await readFile(file, "utf8") });
     } catch (error) {
@@ -303,7 +329,10 @@ async function main(): Promise<void> {
       );
     }
   }
+  return texts;
+}
 
+function parseSources(texts: { file: string; text: string }[]): YangModule[] {
   const parsed: YangModule[] = [];
   for (const { file, text } of texts) {
     try {
@@ -312,6 +341,149 @@ async function main(): Promise<void> {
       die(`${file}: ${(error as Error).message}`, 2);
     }
   }
+  return parsed;
+}
+
+function reportSetDiagnostics(set: {
+  diagnostics: readonly {
+    sourceModule?: string;
+    code: string;
+    message: string;
+    sourceLocation: { line: number; column: number };
+  }[];
+}): void {
+  for (const diagnostic of set.diagnostics) {
+    const location = diagnostic.sourceLocation;
+    process.stderr.write(
+      `${diagnostic.sourceModule ?? diagnostic.code}: ${diagnostic.code}: ${diagnostic.message} (${location.line}:${location.column})\n`,
+    );
+  }
+  if (set.diagnostics.length > 0) {
+    die("", 2);
+  }
+}
+
+function reportSchemaDiagnostics(schema: {
+  diagnostics: readonly {
+    module: string;
+    code: string;
+    message: string;
+    source: { location: { line: number; column: number } };
+  }[];
+}): void {
+  if (schema.diagnostics.length === 0) {
+    return;
+  }
+  for (const diagnostic of schema.diagnostics) {
+    const location = diagnostic.source.location;
+    process.stderr.write(
+      `${diagnostic.module}: ${diagnostic.code}: ${diagnostic.message} (${location.line}:${location.column})\n`,
+    );
+  }
+  die("", 2);
+}
+
+function indexSourceTexts(
+  parsed: YangModule[],
+  texts: { file: string; text: string }[],
+): Map<string, string> {
+  const sourceByModule = new Map<string, string>();
+  for (let index = 0; index < parsed.length; index += 1) {
+    const module = parsed[index]!;
+    const text = texts[index]!.text;
+    const id = `${module.argument}@${revisionOf(module)}`;
+    if (sourceByModule.has(id)) {
+      die(
+        `module '${module.argument}@${revisionOf(module)}' is given by two sources`,
+        2,
+      );
+    }
+    sourceByModule.set(id, text);
+  }
+  return sourceByModule;
+}
+
+async function writeModuleTexts(
+  outDir: string,
+  schema: { modules: readonly YangModule[] },
+  sourceByModule: Map<string, string>,
+  manifest: {
+    modules: {
+      name: string;
+      revision: string;
+      namespace: string;
+      file: string;
+    }[];
+  },
+): Promise<void> {
+  for (const module of schema.modules) {
+    const revision = revisionOf(module);
+    const file = `yang-modules/${module.argument}${revision ? `@${revision}` : ""}.yang`;
+    const sourceText = sourceByModule.get(`${module.argument}@${revision}`);
+    if (sourceText === undefined) {
+      die(`no source text for module '${module.argument}@${revision}'`, 2);
+    }
+    await writeFile(join(outDir, file), sourceText);
+    manifest.modules.push({
+      name: module.argument,
+      revision,
+      namespace: childOf(module, "namespace")?.argument ?? "",
+      file,
+    });
+  }
+}
+
+async function writePrecompileArtifacts(
+  invocation: PrecompileInvocation,
+  parsed: YangModule[],
+  texts: { file: string; text: string }[],
+  schema: { modules: readonly YangModule[] },
+  payload: { version: number },
+  payloadText: string,
+): Promise<void> {
+  await mkdir(join(invocation.outDir, "yang-modules"), { recursive: true });
+  const manifest: {
+    format: string;
+    version: number;
+    schemaFile: string;
+    modules: {
+      name: string;
+      revision: string;
+      namespace: string;
+      file: string;
+    }[];
+  } = {
+    format: COMPILED_SCHEMA_FORMAT,
+    version: payload.version,
+    schemaFile: "yang-schema.json",
+    modules: [],
+  };
+  const sourceByModule = indexSourceTexts(parsed, texts);
+  await writeModuleTexts(invocation.outDir, schema, sourceByModule, manifest);
+  await writeFile(join(invocation.outDir, "yang-schema.json"), payloadText);
+  await writeFile(
+    join(invocation.outDir, "yang-manifest.json"),
+    `${JSON.stringify(manifest, null, 2)}\n`,
+  );
+  process.stdout.write(
+    `wrote yang-schema.json (${payloadText.length} bytes) and ${manifest.modules.length} module texts to ${invocation.outDir}\n`,
+  );
+}
+
+async function main(): Promise<void> {
+  const invocation = parseInvocation(process.argv.slice(2));
+
+  if (invocation.command === "init") {
+    await runInit(invocation);
+    return;
+  }
+  if (invocation.command === "check-export") {
+    await runCheckExport(invocation);
+    return;
+  }
+
+  const texts = await readSources(invocation.sources);
+  const parsed = parseSources(texts);
 
   const roots = parsed.filter((module) => module.keyword === "module");
   // Imports resolve against the given files first (a self-contained set),
@@ -342,90 +514,27 @@ async function main(): Promise<void> {
       return newestOf("submodule", name, pinned);
     },
   });
-  for (const diagnostic of set.diagnostics) {
-    const location = diagnostic.sourceLocation;
-    process.stderr.write(
-      `${diagnostic.sourceModule ?? diagnostic.code}: ${diagnostic.code}: ${diagnostic.message} (${location.line}:${location.column})\n`,
-    );
-  }
-  if (set.diagnostics.length > 0) {
-    die("", 2);
-  }
+  reportSetDiagnostics(set);
 
   const schema = compileYangModules(set, {
     ...(invocation.features.size > 0
       ? { enabledFeatures: invocation.features }
       : {}),
   });
-  if (schema.diagnostics.length > 0) {
-    for (const diagnostic of schema.diagnostics) {
-      const location = diagnostic.source.location;
-      process.stderr.write(
-        `${diagnostic.module}: ${diagnostic.code}: ${diagnostic.message} (${location.line}:${location.column})\n`,
-      );
-    }
-    die("", 2);
-  }
+  reportSchemaDiagnostics(schema);
   if (schema.roots.length === 0) {
     die("no data trees compiled from the given sources", 2);
   }
 
   const payload = serializeCompiledSchema(schema);
   const payloadText = `${JSON.stringify(payload, null, 2)}\n`;
-
-  await mkdir(join(invocation.outDir, "yang-modules"), { recursive: true });
-  const manifest: {
-    format: string;
-    version: number;
-    schemaFile: string;
-    modules: {
-      name: string;
-      revision: string;
-      namespace: string;
-      file: string;
-    }[];
-  } = {
-    format: COMPILED_SCHEMA_FORMAT,
-    version: payload.version,
-    schemaFile: "yang-schema.json",
-    modules: [],
-  };
-  const sourceByModule = new Map<string, string>();
-  for (let index = 0; index < parsed.length; index += 1) {
-    const module = parsed[index]!;
-    const text = texts[index]!.text;
-    const id = `${module.argument}@${revisionOf(module)}`;
-    if (sourceByModule.has(id)) {
-      die(
-        `module '${module.argument}@${revisionOf(module)}' is given by two sources`,
-        2,
-      );
-    }
-    sourceByModule.set(id, text);
-  }
-  for (const module of schema.modules) {
-    const revision = revisionOf(module);
-    const file = `yang-modules/${module.argument}${revision ? `@${revision}` : ""}.yang`;
-    const sourceText = sourceByModule.get(`${module.argument}@${revision}`);
-    if (sourceText === undefined) {
-      die(`no source text for module '${module.argument}@${revision}'`, 2);
-    }
-    await writeFile(join(invocation.outDir, file), sourceText);
-    manifest.modules.push({
-      name: module.argument,
-      revision,
-      namespace: childOf(module, "namespace")?.argument ?? "",
-      file,
-    });
-  }
-  await writeFile(join(invocation.outDir, "yang-schema.json"), payloadText);
-  await writeFile(
-    join(invocation.outDir, "yang-manifest.json"),
-    `${JSON.stringify(manifest, null, 2)}\n`,
-  );
-
-  process.stdout.write(
-    `wrote yang-schema.json (${payloadText.length} bytes) and ${manifest.modules.length} module texts to ${invocation.outDir}\n`,
+  await writePrecompileArtifacts(
+    invocation,
+    parsed,
+    texts,
+    schema,
+    payload,
+    payloadText,
   );
 }
 
