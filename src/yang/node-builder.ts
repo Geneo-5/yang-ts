@@ -413,6 +413,48 @@ export function createNodeBuilder(deps: NodeBuilderDeps): NodeBuilder {
     }
   };
 
+  // Grouping references resolve with the RFC 7950 §6.2.1 scope of the
+  // statement itself: unqualified names look through the enclosing
+  // grouping levels first, then the module family's top level; qualified
+  // names address the family (groupings are never imported).
+  const resolveGroupingEntry = (
+    rawName: string,
+    sourceModule: YangModule,
+    groupingStack: readonly ScopeLevel[],
+  ) => {
+    if (!rawName.includes(":")) {
+      return findSymbol("grouping", groupingStack, sourceModule, rawName);
+    }
+    const resolved = resolveQName(sourceModule, rawName, modules);
+    return resolved
+      ? familyIndexOf(resolved.module).groupings.get(resolved.name)
+      : undefined;
+  };
+
+  // RFC 8528 §3.1: a YANG 1 module must not reach a mount-point, neither
+  // explicitly nor via uses. Reports and returns true when the grouping must
+  // be rejected.
+  const rejectsMountPointGrouping = (
+    owner: YangModule,
+    entry: { statement: YangStatement },
+    rawName: string,
+    statement: YangStatement,
+  ): boolean => {
+    const ownerYangVersion = childOf(owner, "yang-version")?.argument;
+    if (ownerYangVersion === undefined || ownerYangVersion === "1") {
+      if (containsMountPoint(entry.statement)) {
+        report(
+          "invalid-schema-mount",
+          `Grouping '${rawName}' contains a mount-point, which is not allowed in a YANG version 1 module`,
+          owner,
+          statement,
+        );
+        return true;
+      }
+    }
+    return false;
+  };
+
   const expandUses = (
     statement: YangStatement,
     owner: YangModule,
@@ -425,18 +467,7 @@ export function createNodeBuilder(deps: NodeBuilderDeps): NodeBuilder {
     sourceModule: YangModule,
   ): CompiledSchemaNode[] => {
     const rawName = statement.argument ?? "";
-    // Grouping references resolve with the RFC 7950 §6.2.1 scope of the
-    // statement itself: unqualified names look through the enclosing
-    // grouping levels first, then the module family's top level; qualified
-    // names address the family (groupings are never imported).
-    const entry = rawName.includes(":")
-      ? (() => {
-          const resolved = resolveQName(sourceModule, rawName, modules);
-          return resolved
-            ? familyIndexOf(resolved.module).groupings.get(resolved.name)
-            : undefined;
-        })()
-      : findSymbol("grouping", groupingStack, sourceModule, rawName);
+    const entry = resolveGroupingEntry(rawName, sourceModule, groupingStack);
     if (!entry) {
       report(
         "unresolved-grouping",
@@ -446,19 +477,8 @@ export function createNodeBuilder(deps: NodeBuilderDeps): NodeBuilder {
       );
       return [];
     }
-    // RFC 8528 §3.1: a YANG 1 module must not reach a mount-point, neither
-    // explicitly nor via uses.
-    const ownerYangVersion = childOf(owner, "yang-version")?.argument;
-    if (ownerYangVersion === undefined || ownerYangVersion === "1") {
-      if (containsMountPoint(entry.statement)) {
-        report(
-          "invalid-schema-mount",
-          `Grouping '${rawName}' contains a mount-point, which is not allowed in a YANG version 1 module`,
-          owner,
-          statement,
-        );
-        return [];
-      }
+    if (rejectsMountPointGrouping(owner, entry, rawName, statement)) {
+      return [];
     }
     if (groupingStack.some((level) => level.statement === entry.statement)) {
       report(
@@ -533,6 +553,67 @@ export function createNodeBuilder(deps: NodeBuilderDeps): NodeBuilder {
       }
       return found;
     };
+    const applyRefineProperty = (
+      target: CompiledSchemaNode,
+      property: YangStatement,
+      owner: YangModule,
+    ): void => {
+      const allowed = REFINEMENT_ALLOWED[target.kind];
+      if (!allowed?.has(property.keyword)) {
+        report(
+          "invalid-refine",
+          `Property '${property.keyword}' cannot refine a '${target.kind}' node`,
+          owner,
+          property,
+        );
+        return;
+      }
+      if (property.keyword === "must" || property.keyword === "if-feature") {
+        target.properties[property.keyword] = [
+          ...(target.properties[property.keyword] ?? []),
+          property,
+        ];
+      } else {
+        target.properties[property.keyword] = [property];
+      }
+    };
+    const refreshLeafListDefault = (
+      target: CompiledSchemaNode,
+      refine: YangStatement,
+    ): void => {
+      if (
+        target.kind === "leaf-list" &&
+        refine.children.some((property) => property.keyword === "default")
+      ) {
+        target.properties.default = refine.children.filter(
+          (property) => property.keyword === "default",
+        );
+      }
+    };
+    const mergeRefinedFeatures = (
+      target: CompiledSchemaNode,
+      owner: YangModule,
+    ): void => {
+      target.must = target.properties.must ?? [];
+      const refinedFeatures = (target.properties["if-feature"] ?? []).map(
+        (feature) => ({
+          module: owner.argument,
+          expression: feature.argument ?? "",
+          source: feature,
+        }),
+      );
+      target.featureRequirements = [
+        ...target.featureRequirements,
+        ...refinedFeatures.map(({ module, expression }) => ({
+          module,
+          expression,
+        })),
+      ];
+      target.ifFeatures = [
+        ...target.ifFeatures,
+        ...refinedFeatures.map((feature) => feature.expression),
+      ];
+    };
     const applyRefines = (expanded: CompiledSchemaNode[]): void => {
       for (const refine of childrenOf(statement, "refine")) {
         const target = findRelative(
@@ -548,56 +629,55 @@ export function createNodeBuilder(deps: NodeBuilderDeps): NodeBuilder {
           );
           continue;
         }
-        const allowed = REFINEMENT_ALLOWED[target.kind];
         for (const property of refine.children) {
-          if (!allowed?.has(property.keyword)) {
-            report(
-              "invalid-refine",
-              `Property '${property.keyword}' cannot refine a '${target.kind}' node`,
-              owner,
-              property,
-            );
-            continue;
-          }
-          if (
-            property.keyword === "must" ||
-            property.keyword === "if-feature"
-          ) {
-            target.properties[property.keyword] = [
-              ...(target.properties[property.keyword] ?? []),
-              property,
-            ];
-          } else {
-            target.properties[property.keyword] = [property];
-          }
+          applyRefineProperty(target, property, owner);
         }
-        if (
-          target.kind === "leaf-list" &&
-          refine.children.some((property) => property.keyword === "default")
-        ) {
-          target.properties.default = refine.children.filter(
-            (property) => property.keyword === "default",
-          );
-        }
-        target.must = target.properties.must ?? [];
-        const refinedFeatures = (target.properties["if-feature"] ?? []).map(
-          (feature) => ({
-            module: owner.argument,
-            expression: feature.argument ?? "",
-            source: feature,
-          }),
+        refreshLeafListDefault(target, refine);
+        mergeRefinedFeatures(target, owner);
+      }
+    };
+    const augmentContext = (
+      augment: YangStatement,
+      target: CompiledSchemaNode,
+      when: readonly WhenOrigin[],
+      features: readonly FeatureRequirement[],
+      owner: YangModule,
+    ) => ({
+      augmentWhen: [
+        ...when,
+        ...childrenOf(augment, "when").map((item) => ({
+          statement: item,
+          holder: target.path,
+        })),
+      ],
+      augmentFeatures: [
+        ...features,
+        ...childrenOf(augment, "if-feature").map((feature) => ({
+          module: owner.argument,
+          expression: feature.argument ?? "",
+          source: feature,
+        })),
+      ],
+    });
+    const pushAugmentAddition = (
+      target: CompiledSchemaNode,
+      addition: CompiledSchemaNode,
+      owner: YangModule,
+    ): void => {
+      if (
+        target.children.some(
+          (child) =>
+            child.module === addition.module && child.name === addition.name,
+        )
+      ) {
+        report(
+          "augment-conflict",
+          `Augment adds duplicate node '${addition.name}' at '${target.path}'`,
+          owner,
+          addition.source,
         );
-        target.featureRequirements = [
-          ...target.featureRequirements,
-          ...refinedFeatures.map(({ module, expression }) => ({
-            module,
-            expression,
-          })),
-        ];
-        target.ifFeatures = [
-          ...target.ifFeatures,
-          ...refinedFeatures.map((feature) => feature.expression),
-        ];
+      } else {
+        target.children.push(addition);
       }
     };
     const applyAugments = (expanded: CompiledSchemaNode[]): void => {
@@ -627,21 +707,13 @@ export function createNodeBuilder(deps: NodeBuilderDeps): NodeBuilder {
           );
           continue;
         }
-        const augmentWhen = [
-          ...when,
-          ...childrenOf(augment, "when").map((item) => ({
-            statement: item,
-            holder: target.path,
-          })),
-        ];
-        const augmentFeatures = [
-          ...features,
-          ...childrenOf(augment, "if-feature").map((feature) => ({
-            module: owner.argument,
-            expression: feature.argument ?? "",
-            source: feature,
-          })),
-        ];
+        const { augmentWhen, augmentFeatures } = augmentContext(
+          augment,
+          target,
+          when,
+          features,
+          owner,
+        );
         if (enabledFeatures && !featureRequirementsEnabled(augmentFeatures)) {
           continue;
         }
@@ -670,22 +742,7 @@ export function createNodeBuilder(deps: NodeBuilderDeps): NodeBuilder {
           target,
         );
         for (const addition of additions) {
-          if (
-            target.children.some(
-              (child) =>
-                child.module === addition.module &&
-                child.name === addition.name,
-            )
-          ) {
-            report(
-              "augment-conflict",
-              `Augment adds duplicate node '${addition.name}' at '${target.path}'`,
-              owner,
-              addition.source,
-            );
-          } else {
-            target.children.push(addition);
-          }
+          pushAugmentAddition(target, addition, owner);
         }
         checkDuplicates(target.children, owner);
       }
@@ -709,6 +766,294 @@ export function createNodeBuilder(deps: NodeBuilderDeps): NodeBuilder {
     return keepEnabledFeatures(expanded);
   };
 
+  const featureRequirementsOf = (
+    statement: YangStatement,
+    owner: YangModule,
+    inheritedFeatures: readonly FeatureRequirement[],
+  ): FeatureRequirement[] => [
+    ...inheritedFeatures,
+    ...childrenOf(statement, "if-feature").map((item) => ({
+      module: owner.argument,
+      expression: item.argument ?? "",
+      source: item,
+    })),
+  ];
+
+  const whenOriginsOf = (
+    statement: YangStatement,
+    inheritedWhen: readonly WhenOrigin[],
+    holder: string,
+  ): WhenOrigin[] => [
+    ...inheritedWhen,
+    ...childrenOf(statement, "when").map((item) => ({
+      statement: item,
+      holder,
+    })),
+  ];
+
+  const propertiesOf = (
+    statement: YangStatement,
+  ): Record<string, YangStatement[]> =>
+    statement.children.reduce<Record<string, YangStatement[]>>(
+      (properties, child) => {
+        if (
+          dataKinds.has(child.keyword as SchemaNodeKind) ||
+          child.keyword === "uses"
+        ) {
+          return properties;
+        }
+        (properties[child.keyword] ??= []).push(child);
+        return properties;
+      },
+      {},
+    );
+
+  // RFC 7950 §6.2.1: definitions declared inside this data node are visible
+  // only to it and its descendants, so the node itself becomes a scope level
+  // for its children (innermost levels are searched first and shadow outer
+  // and top-level ones).
+  const scopeStackFor = (
+    kind: SchemaNodeKind,
+    groupingStack: readonly ScopeLevel[],
+    statement: YangStatement,
+    sourceModule: YangModule,
+  ): readonly ScopeLevel[] => {
+    const kindScopesSymbols = [
+      "container",
+      "list",
+      "grouping",
+      "rpc",
+      "action",
+      "notification",
+      "input",
+      "output",
+    ];
+    return kindScopesSymbols.includes(kind)
+      ? [...groupingStack, { statement, document: sourceModule }]
+      : groupingStack;
+  };
+
+  const optionalNodeFields = (
+    statement: YangStatement,
+    typeStatement: YangStatement | undefined,
+    resolvedType: { name?: string } | undefined,
+    metadata: Record<string, YangStatement[]> | undefined,
+  ) => ({
+    ...(typeStatement ? { type: typeStatement } : {}),
+    ...(resolvedType?.name ? { resolvedType: resolvedType.name } : {}),
+    ...(metadata ? { metadata } : {}),
+    ...(childOf(statement, "mount-point")
+      ? { mountPoint: childOf(statement, "mount-point")! }
+      : {}),
+  });
+
+  const assembleNode = (parts: {
+    kind: SchemaNodeKind;
+    name: string;
+    statement: YangStatement;
+    instantiatingModule: YangModule;
+    sourceModule: YangModule;
+    path: string;
+    config: boolean;
+    keys: string[];
+    typeStatement: YangStatement | undefined;
+    resolvedType:
+      | { name?: string; chain: YangStatement[]; chainModules: string[] }
+      | undefined;
+    nodeWhen: readonly WhenOrigin[];
+    nodeFeatureRequirements: readonly FeatureRequirement[];
+  }): CompiledSchemaNode => {
+    const {
+      kind,
+      name,
+      statement,
+      instantiatingModule,
+      sourceModule,
+      path,
+      config,
+      keys,
+      typeStatement,
+      resolvedType,
+      nodeWhen,
+      nodeFeatureRequirements,
+    } = parts;
+    const metadata = metadataOf(statement);
+    return {
+      kind,
+      name,
+      module: instantiatingModule.argument,
+      namespace: childOf(instantiatingModule, "namespace")?.argument ?? "",
+      declaredIn: sourceModule.argument ?? "",
+      path,
+      config,
+      keys,
+      typedefChain: resolvedType?.chain ?? [],
+      typedefChainModules: resolvedType?.chainModules ?? [],
+      must: childrenOf(statement, "must"),
+      whenConstraints: nodeWhen.map((origin) => origin.statement),
+      whenHolders: nodeWhen.map((origin) => origin.holder),
+      ifFeatures: nodeFeatureRequirements.map(
+        (requirement) => requirement.expression,
+      ),
+      featureRequirements: nodeFeatureRequirements.map(
+        ({ module, expression }) => ({ module, expression }),
+      ),
+      properties: propertiesOf(statement),
+      ...optionalNodeFields(statement, typeStatement, resolvedType, metadata),
+      deviations: [],
+      source: statement,
+      children: [],
+    };
+  };
+
+  const disabledByFeatures = (
+    nodeFeatureRequirements: readonly FeatureRequirement[],
+  ): boolean =>
+    enabledFeatures !== undefined &&
+    !featureRequirementsEnabled(nodeFeatureRequirements);
+
+  const resolveNodeType = (
+    sourceModule: YangModule,
+    typeStatement: YangStatement | undefined,
+    groupingStack: readonly ScopeLevel[],
+  ) =>
+    typeStatement
+      ? resolveType(sourceModule, typeStatement, [], groupingStack)
+      : undefined;
+
+  const keysOf = (statement: YangStatement): string[] =>
+    (childOf(statement, "key")?.argument ?? "").split(/\s+/).filter(Boolean);
+
+  const reportUnresolvedType = (
+    typeStatement: YangStatement,
+    owner: YangModule,
+  ): void => {
+    report(
+      "unresolved-type",
+      `Type '${typeStatement.argument ?? ""}' could not be resolved`,
+      owner,
+      typeStatement,
+    );
+  };
+
+  const assembleChildren = (
+    statement: YangStatement,
+    node: CompiledSchemaNode,
+    owner: YangModule,
+    path: string,
+    config: boolean,
+    childGroupingStack: readonly ScopeLevel[],
+    nodeWhen: readonly WhenOrigin[],
+    nodeFeatureRequirements: readonly FeatureRequirement[],
+    instantiatingModule: YangModule,
+    sourceModule: YangModule,
+  ): CompiledSchemaNode[] =>
+    normalizeChoiceChildren(
+      dataChildren(statement).flatMap((child) =>
+        makeNode(
+          child,
+          owner,
+          path,
+          config,
+          childGroupingStack,
+          nodeWhen,
+          nodeFeatureRequirements,
+          instantiatingModule,
+          sourceModule,
+        ),
+      ),
+      node,
+    );
+
+  const buildDataNode = (parts: {
+    statement: YangStatement;
+    owner: YangModule;
+    parentPath: string;
+    inheritedConfig: boolean;
+    groupingStack: readonly ScopeLevel[];
+    inheritedWhen: readonly WhenOrigin[];
+    inheritedFeatures: readonly FeatureRequirement[];
+    instantiatingModule: YangModule;
+    sourceModule: YangModule;
+  }): CompiledSchemaNode[] => {
+    const {
+      statement,
+      owner,
+      parentPath,
+      inheritedConfig,
+      groupingStack,
+      inheritedWhen,
+      inheritedFeatures,
+      instantiatingModule,
+      sourceModule,
+    } = parts;
+    const kind = statement.keyword as SchemaNodeKind;
+    const name = statement.argument ?? "";
+    const nodeFeatureRequirements = featureRequirementsOf(
+      statement,
+      owner,
+      inheritedFeatures,
+    );
+    if (disabledByFeatures(nodeFeatureRequirements)) {
+      return [];
+    }
+    const path = `${parentPath}/${name}`;
+    const config = resolveConfig(statement, inheritedConfig);
+    const keys = keysOf(statement);
+    const nodeWhen = whenOriginsOf(statement, inheritedWhen, path);
+    const typeStatement = childOf(statement, "type");
+    const resolvedType = resolveNodeType(
+      sourceModule,
+      typeStatement,
+      groupingStack,
+    );
+    if (typeStatement && !resolvedType?.name) {
+      reportUnresolvedType(typeStatement, owner);
+    }
+    const node = assembleNode({
+      kind,
+      name,
+      statement,
+      instantiatingModule,
+      sourceModule,
+      path,
+      config,
+      keys,
+      typeStatement,
+      resolvedType,
+      nodeWhen,
+      nodeFeatureRequirements,
+    });
+    // RFC 7950 §9.6.4/§9.7.4: a value carries no feature requirements for the
+    // enabled set — record the gated names so value domains stay honest.
+    recordGatedValues(node, resolvedType, typeStatement, sourceModule);
+    // Nested nodes belong to the instantiating module too: only the grouping's
+    // defining module resolves their type/prefix references, not their
+    // namespace. Inherited when/if-feature keep propagating from the parent.
+    const childGroupingStack = scopeStackFor(
+      kind,
+      groupingStack,
+      statement,
+      sourceModule,
+    );
+    node.children = assembleChildren(
+      statement,
+      node,
+      owner,
+      path,
+      config,
+      childGroupingStack,
+      nodeWhen,
+      nodeFeatureRequirements,
+      instantiatingModule,
+      sourceModule,
+    );
+    checkListKeys(node, keys, statement, owner, instantiatingModule, path);
+    checkChoiceDuplicates(node, owner);
+    checkDuplicates(node.children, owner);
+    return [node];
+  };
+
   const makeNode = (
     statement: YangStatement,
     owner: YangModule,
@@ -716,11 +1061,7 @@ export function createNodeBuilder(deps: NodeBuilderDeps): NodeBuilder {
     inheritedConfig: boolean,
     groupingStack: readonly ScopeLevel[] = [],
     inheritedWhen: readonly WhenOrigin[] = [],
-    inheritedFeatures: readonly {
-      module: string;
-      expression: string;
-      source: YangStatement;
-    }[] = [],
+    inheritedFeatures: readonly FeatureRequirement[] = [],
     instantiatingModule: YangModule = owner,
     // Prefixes of type/uses references resolve in the document that carries the
     // statement (module or submodule, RFC 7950 §5.6.2), not in the namespace module.
@@ -746,134 +1087,17 @@ export function createNodeBuilder(deps: NodeBuilderDeps): NodeBuilder {
     if (!dataKinds.has(statement.keyword as SchemaNodeKind)) {
       return [];
     }
-    const kind = statement.keyword as SchemaNodeKind;
-    const name = statement.argument ?? "";
-    const nodeFeatureRequirements = [
-      ...inheritedFeatures,
-      ...childrenOf(statement, "if-feature").map((item) => ({
-        module: owner.argument,
-        expression: item.argument ?? "",
-        source: item,
-      })),
-    ];
-    if (
-      enabledFeatures &&
-      !featureRequirementsEnabled(nodeFeatureRequirements)
-    ) {
-      return [];
-    }
-    const path = `${parentPath}/${name}`;
-    const config = resolveConfig(statement, inheritedConfig);
-    const keys = (childOf(statement, "key")?.argument ?? "")
-      .split(/\s+/)
-      .filter(Boolean);
-    const nodeWhen = [
-      ...inheritedWhen,
-      ...childrenOf(statement, "when").map((item) => ({
-        statement: item,
-        holder: path,
-      })),
-    ];
-    const nodeFeatures = nodeFeatureRequirements.map(
-      (requirement) => requirement.expression,
-    );
-    const typeStatement = childOf(statement, "type");
-    const resolvedType = typeStatement
-      ? resolveType(sourceModule, typeStatement, [], groupingStack)
-      : undefined;
-    if (typeStatement && !resolvedType?.name) {
-      report(
-        "unresolved-type",
-        `Type '${typeStatement.argument ?? ""}' could not be resolved`,
-        owner,
-        typeStatement,
-      );
-    }
-    const metadata = metadataOf(statement);
-    const node: CompiledSchemaNode = {
-      kind,
-      name,
-      module: instantiatingModule.argument,
-      namespace: childOf(instantiatingModule, "namespace")?.argument ?? "",
-      declaredIn: sourceModule.argument ?? "",
-      path,
-      config,
-      keys,
-      ...(typeStatement ? { type: typeStatement } : {}),
-      ...(resolvedType?.name ? { resolvedType: resolvedType.name } : {}),
-      typedefChain: resolvedType?.chain ?? [],
-      typedefChainModules: resolvedType?.chainModules ?? [],
-      must: childrenOf(statement, "must"),
-      whenConstraints: nodeWhen.map((origin) => origin.statement),
-      whenHolders: nodeWhen.map((origin) => origin.holder),
-      ifFeatures: nodeFeatures,
-      featureRequirements: nodeFeatureRequirements.map(
-        ({ module, expression }) => ({ module, expression }),
-      ),
-      properties: statement.children.reduce<Record<string, YangStatement[]>>(
-        (properties, child) => {
-          if (
-            dataKinds.has(child.keyword as SchemaNodeKind) ||
-            child.keyword === "uses"
-          ) {
-            return properties;
-          }
-          (properties[child.keyword] ??= []).push(child);
-          return properties;
-        },
-        {},
-      ),
-      ...(metadata ? { metadata } : {}),
-      ...(childOf(statement, "mount-point")
-        ? { mountPoint: childOf(statement, "mount-point")! }
-        : {}),
-      deviations: [],
-      source: statement,
-      children: [],
-    };
-    // RFC 7950 §9.6.4/§9.7.4: a value carries no feature requirements for the
-    // enabled set — record the gated names so value domains stay honest.
-    recordGatedValues(node, resolvedType, typeStatement, sourceModule);
-    // Nested nodes belong to the instantiating module too: only the grouping's
-    // defining module resolves their type/prefix references, not their
-    // namespace. Inherited when/if-feature keep propagating from the parent.
-    // RFC 7950 §6.2.1: definitions declared inside this data node are visible
-    // only to it and its descendants, so the node itself becomes a scope level
-    // for its children (innermost levels are searched first and shadow outer
-    // and top-level ones).
-    const kindScopesSymbols = [
-      "container",
-      "list",
-      "grouping",
-      "rpc",
-      "action",
-      "notification",
-      "input",
-      "output",
-    ].includes(kind);
-    const childGroupingStack = kindScopesSymbols
-      ? [...groupingStack, { statement, document: sourceModule }]
-      : groupingStack;
-    node.children = normalizeChoiceChildren(
-      dataChildren(statement).flatMap((child) =>
-        makeNode(
-          child,
-          owner,
-          path,
-          config,
-          childGroupingStack,
-          nodeWhen,
-          nodeFeatureRequirements,
-          instantiatingModule,
-          sourceModule,
-        ),
-      ),
-      node,
-    );
-    checkListKeys(node, keys, statement, owner, instantiatingModule, path);
-    checkChoiceDuplicates(node, owner);
-    checkDuplicates(node.children, owner);
-    return [node];
+    return buildDataNode({
+      statement,
+      owner,
+      parentPath,
+      inheritedConfig,
+      groupingStack,
+      inheritedWhen,
+      inheritedFeatures,
+      instantiatingModule,
+      sourceModule,
+    });
   };
 
   return { makeNode };
