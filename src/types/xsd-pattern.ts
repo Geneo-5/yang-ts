@@ -565,144 +565,144 @@ function translateClassBody(body: string, depth: number): string | undefined {
   return translateNormalClass(body);
 }
 
+/** Simple one-character escapes whose JavaScript meaning matches the XSD rule. */
+const SIMPLE_ESCAPES: Record<string, string> = {
+  d: "\\p{Nd}",
+  D: "[^\\p{Nd}]",
+  s: "[\\x20\\x09\\x0A\\x0D]",
+  S: "[^\\x20\\x09\\x0A\\x0D]",
+  w: "[^\\p{P}\\p{Z}\\p{C}]",
+  W: "[\\p{P}\\p{Z}\\p{C}]",
+  i: `[${NAME_START_CHAR_INNER}]`,
+  I: `[^${NAME_START_CHAR_INNER}]`,
+  c: `[${NAME_CHAR_INNER}]`,
+  C: `[^${NAME_CHAR_INNER}]`,
+};
+
+/** Translate a `\\p{…}` / `\\P{…}` property escape; pass the property name through and let the RegExp constructor validate it. */
+function translatePropertyEscape(
+  pattern: string,
+  index: number,
+  next: string,
+): { text: string; nextIndex: number } | undefined {
+  const closing = pattern.indexOf("}", index);
+  if (closing < 0) {
+    return undefined;
+  }
+  const body = pattern.slice(index + 3, closing);
+  if (!/^[A-Za-z][A-Za-z0-9_]*(?:-[A-Za-z0-9_]+)*$/.test(body)) {
+    return undefined;
+  }
+  return {
+    text: next === "p" ? `\\p{${body}}` : `[^\\p{${body}}]`,
+    nextIndex: closing + 1,
+  };
+}
+
+/** Translate one backslash escape at `index`; returns the emitted text and the next index, or `undefined` when the escape cannot be proven equivalent. */
+function translateBackslashEscape(
+  pattern: string,
+  index: number,
+): { text: string; nextIndex: number } | undefined {
+  const next = pattern[index + 1];
+  if (next === undefined) {
+    return undefined; // trailing backslash
+  }
+  if (next === "p" || next === "P") {
+    return translatePropertyEscape(pattern, index, next);
+  }
+  const simple = SIMPLE_ESCAPES[next];
+  if (simple !== undefined) {
+    return { text: simple, nextIndex: index + 2 };
+  }
+  if (/[1-9]/.test(next)) {
+    return undefined; // backreference
+  }
+  // XML Schema §F.1 single character escapes: \n \r \t mean newline,
+  // return and tab — the same characters JavaScript's \n \r \t mean.
+  if (next === "n" || next === "r" || next === "t") {
+    return { text: `\\${next}`, nextIndex: index + 2 };
+  }
+  // Escapes whose JavaScript meaning differs from the XSD
+  // "backslash + character = character" rule, and escapes XML Schema
+  // does not define at all.
+  if ("fvabe0xu".includes(next)) {
+    return undefined;
+  }
+  // Any other escape is the character itself in both grammars.
+  return { text: `\\${next}`, nextIndex: index + 2 };
+}
+
+/** Translate a `[…]` class starting at `index`; returns the emitted text and the next index, or `undefined` when the class cannot be proven equivalent. */
+function translateClassAt(
+  pattern: string,
+  index: number,
+): { text: string; nextIndex: number } | undefined {
+  // Empty class [] or negated empty class [^] are rejected outright.
+  if (
+    pattern[index + 1] === "]" ||
+    (pattern[index + 1] === "^" && pattern[index + 2] === "]")
+  ) {
+    return undefined;
+  }
+  const closing = findClassClosing(pattern, index + 1);
+  if (closing < 0) {
+    return undefined;
+  }
+  const body = pattern.slice(index + 1, closing);
+  const translated = translateClassBody(body, 0);
+  if (translated === undefined) {
+    return undefined;
+  }
+  return { text: translated, nextIndex: closing + 1 };
+}
+
 /**
  * Translate an XML Schema pattern to an equivalent JavaScript regex source,
  * or return `undefined` when the pattern uses a construct that cannot be
  * proven equivalent. The output is anchored by the caller.
  */
+/** Emit a literal character that needs escaping in the regex, or `undefined` when the character is not one of them. */
+function literalEmission(char: string): string | undefined {
+  if (char === ".") {
+    return "[^\\n\\r]"; // R0: WildcardEsc
+  }
+  if (char === "^" || char === "$") {
+    return `\\${char}`;
+  }
+  return undefined;
+}
+
 function translateXsdPattern(pattern: string): string | undefined {
   let out = "";
   let index = 0;
   while (index < pattern.length) {
     const char = pattern[index]!;
     if (char === "\\") {
-      const next = pattern[index + 1];
-      if (next === undefined) {
-        return undefined;
-      } // trailing backslash
-      if (next === "p" || next === "P") {
-        // \p{…} / \P{…}: pass the property name through; the RegExp
-        // constructor validates it (and the u flag makes it legal).
-        const closing = pattern.indexOf("}", index);
-        if (closing < 0) {
-          return undefined;
-        }
-        const body = pattern.slice(index + 3, closing);
-        if (!/^[A-Za-z][A-Za-z0-9_]*(?:-[A-Za-z0-9_]+)*$/.test(body)) {
-          return undefined;
-        }
-        out += next === "p" ? `\\p{${body}}` : `[^\\p{${body}}]`;
-        index = closing + 1;
-        continue;
-      }
-      if (next === "d") {
-        out += "\\p{Nd}";
-        index += 2;
-        continue;
-      }
-      if (next === "D") {
-        out += "[^\\p{Nd}]";
-        index += 2;
-        continue;
-      }
-      if (next === "s") {
-        out += "[\\x20\\x09\\x0A\\x0D]";
-        index += 2;
-        continue;
-      }
-      if (next === "S") {
-        out += "[^\\x20\\x09\\x0A\\x0D]";
-        index += 2;
-        continue;
-      }
-      if (next === "w") {
-        out += "[^\\p{P}\\p{Z}\\p{C}]";
-        index += 2;
-        continue;
-      }
-      if (next === "W") {
-        out += "[\\p{P}\\p{Z}\\p{C}]";
-        index += 2;
-        continue;
-      }
-      if (next === "i") {
-        out += `[${NAME_START_CHAR_INNER}]`;
-        index += 2;
-        continue;
-      }
-      if (next === "I") {
-        out += `[^${NAME_START_CHAR_INNER}]`;
-        index += 2;
-        continue;
-      }
-      if (next === "c") {
-        out += `[${NAME_CHAR_INNER}]`;
-        index += 2;
-        continue;
-      }
-      if (next === "C") {
-        out += `[^${NAME_CHAR_INNER}]`;
-        index += 2;
-        continue;
-      }
-      if (/[1-9]/.test(next)) {
-        return undefined;
-      } // backreference
-      // XML Schema §F.1 single character escapes: \n \r \t mean newline,
-      // return and tab — the same characters JavaScript's \n \r \t mean.
-      if (next === "n" || next === "r" || next === "t") {
-        out += `\\${next}`;
-        index += 2;
-        continue;
-      }
-      // Escapes whose JavaScript meaning differs from the XSD
-      // "backslash + character = character" rule, and escapes XML Schema
-      // does not define at all.
-      if ("fvabe0xu".includes(next)) {
+      const escape = translateBackslashEscape(pattern, index);
+      if (escape === undefined) {
         return undefined;
       }
-      // Any other escape is the character itself in both grammars.
-      out += `\\${next}`;
-      index += 2;
+      out += escape.text;
+      index = escape.nextIndex;
       continue;
     }
-    if (char === ".") {
-      out += "[^\\n\\r]";
-      index++;
-      continue;
-    } // R0: WildcardEsc
-    if (char === "^") {
-      out += "\\^";
-      index++;
-      continue;
-    }
-    if (char === "$") {
-      out += "\\$";
+    const literal = literalEmission(char);
+    if (literal !== undefined) {
+      out += literal;
       index++;
       continue;
     }
     if (char === "(" && pattern[index + 1] === "?") {
-      return undefined;
-    } // lookaround
+      return undefined; // lookaround
+    }
     if (char === "[") {
-      // Empty class [] or negated empty class [^] are rejected outright.
-      if (
-        pattern[index + 1] === "]" ||
-        (pattern[index + 1] === "^" && pattern[index + 2] === "]")
-      ) {
+      const cls = translateClassAt(pattern, index);
+      if (cls === undefined) {
         return undefined;
       }
-      const closing = findClassClosing(pattern, index + 1);
-      if (closing < 0) {
-        return undefined;
-      }
-      const body = pattern.slice(index + 1, closing);
-      const translated = translateClassBody(body, 0);
-      if (translated === undefined) {
-        return undefined;
-      }
-      out += translated;
-      index = closing + 1;
+      out += cls.text;
+      index = cls.nextIndex;
       continue;
     }
     out += char;
