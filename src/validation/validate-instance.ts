@@ -156,11 +156,15 @@ export function validateDataTree(
   // Reads evaluatorOptions lazily per call — the graft block below sets both
   // the twin store and the wrapper before the walk runs.
   const resolveLeafref = createLeafrefResolver(schema, evaluatorOptions);
-  const deadlineAt =
+  const computeDeadlineAt = (
+    options: InstanceValidationOptions,
+  ): number | undefined =>
     options.deadlineAt ??
     (options.deadlineMs !== undefined
       ? Date.now() + options.deadlineMs
       : undefined);
+  const deadlineAt = computeDeadlineAt(options);
+
   /** A spent wall-clock budget behaves like an aborted signal at every check. */
   const cancelledNow = (): boolean =>
     Boolean(options.signal?.aborted) ||
@@ -274,6 +278,47 @@ export function validateDataTree(
     }
   }
 
+  const validateParsedIdentifier = (
+    value: string,
+    schemaNode: CompiledSchemaNode,
+    element: Element,
+    store: Document,
+    requireInstance: boolean,
+  ): void => {
+    const parsed = parseInstanceIdentifier(value, element);
+    if (!parsed.ok) {
+      issue(
+        "instance-identifier-invalid",
+        schemaNode,
+        `instance-identifier '${schemaNode.path}' is not a valid instance-identifier: ${parsed.reason}`,
+      );
+      return;
+    }
+    const schemaError = validateInstanceIdentifierSchema(
+      schema,
+      parsed.steps,
+      requireInstance ? schemaNode : undefined,
+    );
+    if (schemaError) {
+      issue(
+        "instance-identifier-invalid",
+        schemaNode,
+        `instance-identifier '${schemaNode.path}' is not valid for the schema: ${schemaError}`,
+      );
+      return;
+    }
+    if (
+      requireInstance &&
+      !resolvesInstanceIdentifier(store, parsed.steps, schema)
+    ) {
+      issue(
+        "instance-identifier-dangling",
+        schemaNode,
+        `instance-identifier of '${schemaNode.path}' does not resolve in the instance`,
+      );
+    }
+  };
+
   function checkInstanceIdentifiers(
     element: Element,
     schemaNode: CompiledSchemaNode,
@@ -283,38 +328,13 @@ export function validateDataTree(
       schemaNode.resolvedType === "instance-identifier" &&
       schemaNode.kind === "leaf"
     ) {
-      const value = element.textContent ?? "";
-      const requireInstance = !requireInstanceDisabled(schemaNode);
-      const parsed = parseInstanceIdentifier(value, element);
-      if (!parsed.ok) {
-        issue(
-          "instance-identifier-invalid",
-          schemaNode,
-          `instance-identifier '${schemaNode.path}' is not a valid instance-identifier: ${parsed.reason}`,
-        );
-      } else {
-        const schemaError = validateInstanceIdentifierSchema(
-          schema,
-          parsed.steps,
-          requireInstance ? schemaNode : undefined,
-        );
-        if (schemaError) {
-          issue(
-            "instance-identifier-invalid",
-            schemaNode,
-            `instance-identifier '${schemaNode.path}' is not valid for the schema: ${schemaError}`,
-          );
-        } else if (
-          requireInstance &&
-          !resolvesInstanceIdentifier(store, parsed.steps, schema)
-        ) {
-          issue(
-            "instance-identifier-dangling",
-            schemaNode,
-            `instance-identifier of '${schemaNode.path}' does not resolve in the instance`,
-          );
-        }
-      }
+      validateParsedIdentifier(
+        element.textContent ?? "",
+        schemaNode,
+        element,
+        store,
+        !requireInstanceDisabled(schemaNode),
+      );
     }
     for (const child of schemaNode.children) {
       if (child.kind === "choice" || child.kind === "case") {
@@ -349,30 +369,29 @@ export function validateDataTree(
         rawTop.namespaceURI === root.namespace) ||
       elementsOf(rawTop, root).length > 0,
   );
-  if (!cancelled && hasDataRoot) {
-    const accessible = buildAccessibleTree(schema, instance, {
-      context: includeState ? "datastore-state" : "datastore-config",
-    });
+  // RFC 8528 §4: the graft is for XPath evaluation only. Instance-identifier
+  // resolution must see the jail alone, so a twin jail-only document keeps
+  // the grafted nodes invisible to it.
+  const applyGraft = (
+    accessible: { document: Document },
+    graft: Element | undefined,
+  ): {
+    accessibleTop: Element;
+    instanceIdentifierStore: Document | undefined;
+  } => {
     let accessibleTop: Element = accessible.document.documentElement!;
-    const graft = options.parentReferenceGraft;
-    // RFC 8528 §4: the graft is for XPath evaluation only. Instance-identifier
-    // resolution must see the jail alone, so a twin jail-only document keeps
-    // the grafted nodes invisible to it.
-    let instanceIdentifierStore: Document | undefined;
+    let twin: Document | undefined;
     if (graft && graft.children.length > 0) {
       // the graft is injected as top-level nodes next to the jail root under
       // a synthetic transport wrapper (the same pattern as RFC 7950 §5.3),
       // so relative paths reach the grafted nodes through the jail's parent
       // steps while structural validation still only walks the jail. Grafted
       // nodes are never structurally validated.
-      instanceIdentifierStore =
-        accessible.document.implementation.createDocument(null, "", null);
-      instanceIdentifierStore.appendChild(
-        accessible.document.importNode(accessibleTop, true),
-      );
+      twin = accessible.document.implementation.createDocument(null, "", null);
+      twin.appendChild(accessible.document.importNode(accessibleTop, true));
       // RFC 8528 §4: the graft is XPath-only — the mounted must/when libraries
       // resolve instance-identifier values (and deref()) against the twin.
-      evaluatorOptions.instanceIdentifierStore = instanceIdentifierStore;
+      evaluatorOptions.instanceIdentifierStore = twin;
       const wrapper = accessible.document.createElementNS(
         "urn:ietf:params:xml:ns:netconf:base:1.0",
         "data",
@@ -388,33 +407,70 @@ export function validateDataTree(
       evaluatorOptions.virtualRoot = wrapper;
       accessibleTop = wrapper;
     }
+    return { accessibleTop, instanceIdentifierStore: twin };
+  };
+
+  const presentEntries = (
+    accessibleTop: Element,
+    root: CompiledSchemaNode,
+  ): Element[] =>
+    accessibleTop.localName === root.name &&
+    accessibleTop.namespaceURI === root.namespace
+      ? [accessibleTop]
+      : elementsOf(accessibleTop, root);
+
+  const visitRootEntries = (accessibleTop: Element, store: Document): void => {
     for (const root of roots) {
       if (cancelled) {
         break;
       }
-      const present =
-        accessibleTop.localName === root.name &&
-        accessibleTop.namespaceURI === root.namespace
-          ? [accessibleTop]
-          : elementsOf(accessibleTop, root);
-      for (const entry of present) {
+      for (const entry of presentEntries(accessibleTop, root)) {
         if (cancelled) {
           break;
         }
         checkLeafrefs(entry, root);
-        checkInstanceIdentifiers(
-          entry,
-          root,
-          instanceIdentifierStore ?? accessible.document,
-        );
+        checkInstanceIdentifiers(entry, root, store);
         treeWalker.visitElement(entry, root);
       }
     }
+  };
+
+  if (!cancelled && hasDataRoot) {
+    const accessible = buildAccessibleTree(schema, instance, {
+      context: includeState ? "datastore-state" : "datastore-config",
+    });
+    const { accessibleTop, instanceIdentifierStore } = applyGraft(
+      accessible,
+      options.parentReferenceGraft,
+    );
+    visitRootEntries(
+      accessibleTop,
+      instanceIdentifierStore ?? accessible.document,
+    );
   }
   // RFC 8528 §3.3: data under a mount point that the parent schema does not
   // define is invisible to the accessible tree (it drops unmatched elements),
   // so it is detected on the original instance document instead. The walk
   // mirrors the schema tree, so nested mount points are covered.
+  const walkChoiceMembers = (
+    element: Element,
+    child: CompiledSchemaNode,
+  ): void => {
+    for (const member of child.children) {
+      if (member.kind === "case") {
+        for (const caseMember of member.children) {
+          for (const entry of elementsOf(element, caseMember)) {
+            walkMountPoints(caseMember, entry);
+          }
+        }
+      } else {
+        for (const entry of elementsOf(element, member)) {
+          walkMountPoints(member, entry);
+        }
+      }
+    }
+  };
+
   const walkMountPoints = (
     schemaNode: CompiledSchemaNode,
     element: Element,
@@ -427,19 +483,7 @@ export function validateDataTree(
     }
     for (const child of schemaNode.children) {
       if (child.kind === "choice" || child.kind === "case") {
-        for (const member of child.children) {
-          if (member.kind === "case") {
-            for (const caseMember of member.children) {
-              for (const entry of elementsOf(element, caseMember)) {
-                walkMountPoints(caseMember, entry);
-              }
-            }
-          } else {
-            for (const entry of elementsOf(element, member)) {
-              walkMountPoints(member, entry);
-            }
-          }
-        }
+        walkChoiceMembers(element, child);
         continue;
       }
       for (const entry of elementsOf(element, child)) {
@@ -447,29 +491,40 @@ export function validateDataTree(
       }
     }
   };
-  if (!cancelled) {
+  const mountEntryEntries = (
+    top: Element,
+    root: CompiledSchemaNode,
+  ): Element[] =>
+    top.localName === root.name && top.namespaceURI === root.namespace
+      ? [top]
+      : Array.from(top.childNodes).filter(
+          (child): child is Element =>
+            isElement(child) &&
+            child.localName === root.name &&
+            child.namespaceURI === root.namespace,
+        );
+
+  const detectUnmatchedMountData = (): void => {
+    if (cancelled) {
+      return;
+    }
     const top = instance.documentElement;
-    if (top) {
-      for (const root of roots) {
-        const entries =
-          top.localName === root.name && top.namespaceURI === root.namespace
-            ? [top]
-            : Array.from(top.childNodes).filter(
-                (child): child is Element =>
-                  isElement(child) &&
-                  child.localName === root.name &&
-                  child.namespaceURI === root.namespace,
-              );
-        for (const entry of entries) {
-          walkMountPoints(root, entry);
-        }
+    if (!top) {
+      return;
+    }
+    for (const root of roots) {
+      for (const entry of mountEntryEntries(top, root)) {
+        walkMountPoints(root, entry);
       }
     }
-  }
+  };
+
+  detectUnmatchedMountData();
   // Cancellation replaces the verdict: a partial tree walk says nothing about
   // the whole instance, so the status is indeterminate and `cancelled` says why.
-  return cancelled
-    ? {
+  const finalResult = (): InstanceValidationResult => {
+    if (cancelled) {
+      return {
         status: "indeterminate",
         issues: [
           ...issues,
@@ -480,13 +535,17 @@ export function validateDataTree(
             message: "Validation was cancelled before completion.",
           },
         ],
-      }
-    : {
-        status: issues.length
-          ? "invalid"
-          : indeterminate
-            ? "indeterminate"
-            : "valid",
-        issues: [...issues, ...pendingIssues],
       };
+    }
+    return {
+      status: issues.length
+        ? "invalid"
+        : indeterminate
+          ? "indeterminate"
+          : "valid",
+      issues: [...issues, ...pendingIssues],
+    };
+  };
+
+  return finalResult();
 }
