@@ -304,33 +304,36 @@ function translateClassItem(item: ClassItem): string | undefined {
   return undefined;
 }
 
+const CLASS_ESCAPE_LETTERS = new Set([
+  "d",
+  "D",
+  "s",
+  "S",
+  "w",
+  "W",
+  "i",
+  "I",
+  "c",
+  "C",
+]);
+
 /** True when the body contains a class escape (\d \D \s \S \w \W \i \I \c \C \p \P). */
 function hasClassEscape(body: string): boolean {
   for (let i = 0; i < body.length; i++) {
-    if (body[i] === "\\") {
-      const next = body[i + 1];
-      if (
-        next === "d" ||
-        next === "D" ||
-        next === "s" ||
-        next === "S" ||
-        next === "w" ||
-        next === "W" ||
-        next === "i" ||
-        next === "I" ||
-        next === "c" ||
-        next === "C"
-      ) {
+    if (body[i] !== "\\") {
+      continue;
+    }
+    const next = body[i + 1];
+    if (next !== undefined && CLASS_ESCAPE_LETTERS.has(next)) {
+      return true;
+    }
+    if (next === "p" || next === "P") {
+      const closing = body.indexOf("}", i);
+      if (closing >= 0) {
         return true;
       }
-      if (next === "p" || next === "P") {
-        const closing = body.indexOf("}", i);
-        if (closing >= 0) {
-          return true;
-        }
-      }
-      i++;
     }
+    i++;
   }
   return false;
 }
