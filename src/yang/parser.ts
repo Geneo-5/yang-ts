@@ -34,175 +34,207 @@ export interface ParseYangOptions {
   deadlineMs?: number;
 }
 
-// eslint-disable-next-line complexity -- ROADMAP refactor candidate (42); ceiling tightens as it splits
+interface ScanState {
+  i: number;
+  line: number;
+  column: number;
+}
+
+function advanceIn(state: ScanState, text: string): void {
+  for (const c of text) {
+    if (c === "\n") {
+      state.line++;
+      state.column = 1;
+    } else {
+      state.column++;
+    }
+  }
+  state.i += text.length;
+}
+
+function scanSingleQuoted(
+  input: string,
+  state: ScanState,
+  start: { offset: number; line: number; column: number },
+): Token {
+  // Single-quoted strings preserve every character (RFC 7950 §6.1.3).
+  advanceIn(state, "'");
+  let value = "";
+  while (state.i < input.length && input[state.i] !== "'") {
+    value += input[state.i]!;
+    advanceIn(state, input[state.i]!);
+  }
+  if (input[state.i] !== "'") {
+    throw new YangSyntaxError("Unterminated string", start);
+  }
+  advanceIn(state, "'");
+  return { ...start, value, kind: "string" };
+}
+
+function scanDoubleQuoted(
+  input: string,
+  state: ScanState,
+  start: { offset: number; line: number; column: number },
+): Token {
+  // Double-quoted strings (RFC 7950 §6.1.3): trailing whitespace before
+  // each line break and the indentation of continuation lines — up to and
+  // including the column of the opening quote, tabs counting as 8 spaces —
+  // are stripped first; backslash escapes are substituted afterwards.
+  const openColumn = state.column;
+  advanceIn(state, '"');
+  let raw = "";
+  let lineText = ""; // kept content of the current line
+  let trailing = ""; // whitespace kept since the last non-whitespace char
+  let sawNonWs = false; // a non-whitespace char already occurs on this line
+  let continuation = false; // at least one line break was consumed
+  let contColumn = 1; // column of the next char within its own line
+  while (state.i < input.length && input[state.i] !== '"') {
+    const ch = input[state.i]!;
+    if (ch === "\n") {
+      raw += lineText + "\n";
+      lineText = "";
+      trailing = "";
+      sawNonWs = false;
+      continuation = true;
+      contColumn = 1;
+      advanceIn(state, ch);
+      continue;
+    }
+    if (ch === "\\") {
+      // Escapes are validated at scan time (they are value characters, not
+      // whitespace, and must not terminate the string).
+      const next = input[state.i + 1];
+      if (next !== "n" && next !== "t" && next !== '"' && next !== "\\") {
+        throw new YangSyntaxError(
+          `The backslash must be followed by n, t, '"' or '\\'`,
+          { offset: state.i, line: state.line, column: state.column },
+        );
+      }
+      lineText += trailing + ch + next;
+      trailing = "";
+      sawNonWs = true;
+      advanceIn(state, ch + next);
+      continue;
+    }
+    const isWhitespace = /\s/.test(ch);
+    if (isWhitespace && !sawNonWs && continuation) {
+      // Examine the leading whitespace of a continuation line.
+      if (contColumn <= openColumn) {
+        contColumn += ch === "\t" ? 8 : 1;
+        advanceIn(state, ch);
+        continue;
+      }
+    }
+    if (isWhitespace) {
+      trailing += ch;
+      contColumn += ch === "\t" ? 8 : 1;
+      advanceIn(state, ch);
+      continue;
+    }
+    lineText += trailing + ch;
+    trailing = "";
+    sawNonWs = true;
+    contColumn += 1;
+    advanceIn(state, ch);
+  }
+  raw += lineText + trailing; // closing-quote line keeps its trailing whitespace (only line breaks strip it)
+  if (input[state.i] !== '"') {
+    throw new YangSyntaxError("Unterminated string", start);
+  }
+  advanceIn(state, '"');
+  // Escape substitution happens after trimming; concatenation is last.
+  let value = "";
+  for (let j = 0; j < raw.length; j++) {
+    const ch = raw[j]!;
+    if (ch !== "\\") {
+      value += ch;
+      continue;
+    }
+    const next = raw[j + 1]!;
+    value +=
+      next === "n" ? "\n" : next === "t" ? "\t" : next === '"' ? '"' : "\\";
+    j++;
+  }
+  return { ...start, value, kind: "string" };
+}
+
+function scanWord(
+  input: string,
+  state: ScanState,
+): { value: string; start: { offset: number; line: number; column: number } } {
+  const start = { offset: state.i, line: state.line, column: state.column };
+  let value = "";
+  while (
+    state.i < input.length &&
+    !/\s/.test(input[state.i]!) &&
+    !"{};'\"".includes(input[state.i]!) &&
+    !input.startsWith("//", state.i) &&
+    !input.startsWith("/*", state.i)
+  ) {
+    value += input[state.i]!;
+    advanceIn(state, input[state.i]!);
+  }
+  return { value, start };
+}
+
 function tokenize(
   input: string,
   check?: () => void,
 ): { tokens: Token[]; eof: SourceLocation } {
   const out: Token[] = [];
-  let i = 0,
-    line = 1,
-    column = 1;
-  const advance = (text: string) => {
-    for (const c of text) {
-      if (c === "\n") {
-        line++;
-        column = 1;
-      } else {
-        column++;
-      }
-    }
-    i += text.length;
-  };
-  while (i < input.length) {
+  const state: ScanState = { i: 0, line: 1, column: 1 };
+  while (state.i < input.length) {
     // Cooperative cancellation: check every 4096 characters so a hostile or
     // pathological document cannot stall the parser in a single pass.
-    if (check && i % 4096 === 0) {
+    if (check && state.i % 4096 === 0) {
       check();
     }
-    const c = input[i]!;
+    const c = input[state.i]!;
     if (/\s/.test(c)) {
-      advance(c);
+      advanceIn(state, c);
       continue;
     }
-    if (input.startsWith("//", i)) {
-      const end = input.indexOf("\n", i);
-      advance(input.slice(i, end < 0 ? input.length : end));
+    if (input.startsWith("//", state.i)) {
+      const end = input.indexOf("\n", state.i);
+      advanceIn(state, input.slice(state.i, end < 0 ? input.length : end));
       continue;
     }
-    if (input.startsWith("/*", i)) {
-      const end = input.indexOf("*/", i + 2);
+    if (input.startsWith("/*", state.i)) {
+      const end = input.indexOf("*/", state.i + 2);
       if (end < 0) {
         throw new YangSyntaxError("Unterminated comment", {
-          offset: i,
-          line,
-          column,
+          offset: state.i,
+          line: state.line,
+          column: state.column,
         });
       }
-      advance(input.slice(i, end + 2));
+      advanceIn(state, input.slice(state.i, end + 2));
       continue;
     }
-    const start = { offset: i, line, column };
+    const start = { offset: state.i, line: state.line, column: state.column };
     if (c === "'") {
-      // Single-quoted strings preserve every character (RFC 7950 §6.1.3).
-      advance(c);
-      let value = "";
-      while (i < input.length && input[i] !== "'") {
-        value += input[i]!;
-        advance(input[i]!);
-      }
-      if (input[i] !== "'") {
-        throw new YangSyntaxError("Unterminated string", start);
-      }
-      advance("'");
-      out.push({ ...start, value, kind: "string" });
+      out.push(scanSingleQuoted(input, state, start));
       continue;
     }
     if (c === '"') {
-      // Double-quoted strings (RFC 7950 §6.1.3): trailing whitespace before
-      // each line break and the indentation of continuation lines — up to and
-      // including the column of the opening quote, tabs counting as 8 spaces —
-      // are stripped first; backslash escapes are substituted afterwards.
-      const openColumn = column;
-      advance(c);
-      let raw = "";
-      let lineText = ""; // kept content of the current line
-      let trailing = ""; // whitespace kept since the last non-whitespace char
-      let sawNonWs = false; // a non-whitespace char already occurs on this line
-      let continuation = false; // at least one line break was consumed
-      let contColumn = 1; // column of the next char within its own line
-      while (i < input.length && input[i] !== '"') {
-        const ch = input[i]!;
-        if (ch === "\n") {
-          raw += lineText + "\n";
-          lineText = "";
-          trailing = "";
-          sawNonWs = false;
-          continuation = true;
-          contColumn = 1;
-          advance(ch);
-          continue;
-        }
-        if (ch === "\\") {
-          // Escapes are validated at scan time (they are value characters, not
-          // whitespace, and must not terminate the string).
-          const next = input[i + 1];
-          if (next !== "n" && next !== "t" && next !== '"' && next !== "\\") {
-            throw new YangSyntaxError(
-              `The backslash must be followed by n, t, '"' or '\'`,
-              { offset: i, line, column },
-            );
-          }
-          lineText += trailing + ch + next;
-          trailing = "";
-          sawNonWs = true;
-          advance(ch + next);
-          continue;
-        }
-        const isWhitespace = /\s/.test(ch);
-        if (isWhitespace && !sawNonWs && continuation) {
-          // Examine the leading whitespace of a continuation line.
-          if (contColumn <= openColumn) {
-            contColumn += ch === "\t" ? 8 : 1;
-            advance(ch);
-            continue;
-          }
-        }
-        if (isWhitespace) {
-          trailing += ch;
-          contColumn += ch === "\t" ? 8 : 1;
-          advance(ch);
-          continue;
-        }
-        lineText += trailing + ch;
-        trailing = "";
-        sawNonWs = true;
-        contColumn += 1;
-        advance(ch);
-      }
-      raw += lineText + trailing; // closing-quote line keeps its trailing whitespace (only line breaks strip it)
-      if (input[i] !== '"') {
-        throw new YangSyntaxError("Unterminated string", start);
-      }
-      advance('"');
-      // Escape substitution happens after trimming; concatenation is last.
-      let value = "";
-      for (let j = 0; j < raw.length; j++) {
-        const ch = raw[j]!;
-        if (ch !== "\\") {
-          value += ch;
-          continue;
-        }
-        const next = raw[j + 1]!;
-        value +=
-          next === "n" ? "\n" : next === "t" ? "\t" : next === '"' ? '"' : "\\";
-        j++;
-      }
-      out.push({ ...start, value, kind: "string" });
+      out.push(scanDoubleQuoted(input, state, start));
       continue;
     }
     if ("{};".includes(c)) {
       out.push({ ...start, value: c, kind: "symbol" });
-      advance(c);
+      advanceIn(state, c);
       continue;
     }
-    let value = "";
-    while (
-      i < input.length &&
-      !/\s/.test(input[i]!) &&
-      !"{};'\"".includes(input[i]!) &&
-      !input.startsWith("//", i) &&
-      !input.startsWith("/*", i)
-    ) {
-      value += input[i]!;
-      advance(input[i]!);
-    }
+    const { value } = scanWord(input, state);
     if (!value) {
       throw new YangSyntaxError(`Unexpected character '${c}'`, start);
     }
     out.push({ ...start, value, kind: "word" });
   }
-  return { tokens: out, eof: { offset: i, line, column } };
+  return {
+    tokens: out,
+    eof: { offset: state.i, line: state.line, column: state.column },
+  };
 }
 
 /** Parses the YANG statement grammar into a source-located generic AST. */
