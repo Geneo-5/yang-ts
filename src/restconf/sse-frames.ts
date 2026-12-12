@@ -18,36 +18,49 @@ export interface SseFrameParser {
   push(text: string): void;
 }
 
+interface ParsedSseFrame {
+  dataLines: string[];
+  frameId: string | undefined;
+  retry: number | undefined;
+}
+function parseRetryValue(value: string): number | undefined {
+  const parsed = Number.parseInt(value, 10);
+  if (Number.isFinite(parsed) && parsed >= 0) {
+    return parsed;
+  }
+  return undefined;
+}
+function parseSseFrameLines(raw: string): ParsedSseFrame {
+  const dataLines: string[] = [];
+  let frameId: string | undefined;
+  let retry: number | undefined;
+  for (const line of raw.split(/\r?\n/)) {
+    if (line === "" || line.startsWith(":")) {
+      continue;
+    }
+    const colon = line.indexOf(":");
+    const field = colon === -1 ? line : line.slice(0, colon);
+    let value = colon === -1 ? "" : line.slice(colon + 1);
+    if (value.startsWith(" ")) {
+      value = value.slice(1);
+    }
+    if (field === "data") {
+      dataLines.push(value);
+    } else if (field === "id") {
+      frameId = value;
+    } else if (field === "retry") {
+      retry = parseRetryValue(value);
+    }
+  }
+  return { dataLines, frameId, retry };
+}
 export function createSseFrameParser(
   handlers: SseFrameHandlers,
 ): SseFrameParser {
   let buffer = "";
 
   const dispatch = (raw: string): void => {
-    const dataLines: string[] = [];
-    let frameId: string | undefined;
-    let retry: number | undefined;
-    for (const line of raw.split(/\r?\n/)) {
-      if (line === "" || line.startsWith(":")) {
-        continue;
-      }
-      const colon = line.indexOf(":");
-      const field = colon === -1 ? line : line.slice(0, colon);
-      let value = colon === -1 ? "" : line.slice(colon + 1);
-      if (value.startsWith(" ")) {
-        value = value.slice(1);
-      }
-      if (field === "data") {
-        dataLines.push(value);
-      } else if (field === "id") {
-        frameId = value;
-      } else if (field === "retry") {
-        const parsed = Number.parseInt(value, 10);
-        if (Number.isFinite(parsed) && parsed >= 0) {
-          retry = parsed;
-        }
-      }
-    }
+    const { dataLines, frameId, retry } = parseSseFrameLines(raw);
     if (frameId !== undefined) {
       handlers.onId?.(frameId);
     }

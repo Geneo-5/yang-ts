@@ -63,6 +63,86 @@ function isNamePart(character: string | undefined): boolean {
   return Boolean(character && /[A-Za-z0-9_.-]/.test(character));
 }
 
+/** Skip a quoted literal starting at `index` (which points at the opening quote); returns the index just past the closing quote. */
+function skipQuotedLiteral(expression: string, index: number): number {
+  const quote = expression[index]!;
+  index++;
+  while (index < expression.length && expression[index] !== quote) {
+    index++;
+  }
+  return index + 1;
+}
+
+/** Index of the first non-whitespace character at or before `index`, or -1. */
+function previousNonWhitespace(expression: string, index: number): number {
+  let previous = index;
+  while (previous >= 0 && /\s/.test(expression[previous]!)) {
+    previous--;
+  }
+  return previous;
+}
+
+/** Index of the first non-whitespace character at or after `index`, or the length. */
+function nextNonWhitespace(expression: string, index: number): number {
+  let next = index;
+  while (next < expression.length && /\s/.test(expression[next]!)) {
+    next++;
+  }
+  return next;
+}
+
+/** An axis step: a `:` immediately preceded by another `:` (e.g. `::`). */
+function isAxisStepToken(
+  expression: string,
+  previous: number,
+  previousCharacter: string | undefined,
+): boolean {
+  return (
+    previousCharacter === ":" &&
+    expression.slice(0, previous + 1).endsWith("::")
+  );
+}
+
+/** A logical/arithmetic operator glued to a value on its left. */
+function isOperatorToken(
+  token: string,
+  previous: number,
+  previousCharacter: string | undefined,
+): boolean {
+  return (
+    ["and", "or", "div", "mod"].includes(token) &&
+    previous >= 0 &&
+    /[A-Za-z0-9_.\])'\"]/.test(previousCharacter!)
+  );
+}
+
+/** Decide whether the scanned token is an unprefixed node test worth qualifying. */
+function isQualifiableToken(
+  expression: string,
+  start: number,
+  end: number,
+  previous: number,
+  next: number,
+): boolean {
+  const token = expression.slice(start, end);
+  const previousCharacter = expression[previous];
+  const nextCharacter = expression[next];
+  const isAxisStep = isAxisStepToken(expression, previous, previousCharacter);
+  const isPrefixedName =
+    nextCharacter === ":" || (previousCharacter === ":" && !isAxisStep);
+  const isFunctionOrAxis =
+    nextCharacter === "(" || expression.slice(next, next + 2) === "::";
+  const isVariableOrAttribute =
+    previousCharacter === "$" || previousCharacter === "@";
+  const isOperator = isOperatorToken(token, previous, previousCharacter);
+  return (
+    !isPrefixedName &&
+    !isFunctionOrAxis &&
+    !isVariableOrAttribute &&
+    !isOperator
+  );
+}
+
 /** Add an explicit module namespace to unprefixed XPath node tests (YANG 1.1, section 6.4.1). */
 export function qualifyYangXPathNodeTests(
   expression: string,
@@ -73,12 +153,7 @@ export function qualifyYangXPathNodeTests(
   while (index < expression.length) {
     const character = expression[index]!;
     if (character === "'" || character === '"') {
-      const quote = character;
-      index++;
-      while (index < expression.length && expression[index] !== quote) {
-        index++;
-      }
-      index++;
+      index = skipQuotedLiteral(expression, index);
       continue;
     }
     if (!isNameStart(character)) {
@@ -90,36 +165,9 @@ export function qualifyYangXPathNodeTests(
       index++;
     }
     const end = index;
-    let previous = start - 1;
-    while (previous >= 0 && /\s/.test(expression[previous]!)) {
-      previous--;
-    }
-    let next = end;
-    while (next < expression.length && /\s/.test(expression[next]!)) {
-      next++;
-    }
-    const token = expression.slice(start, end);
-    const previousCharacter = expression[previous];
-    const nextCharacter = expression[next];
-    const isAxisStep =
-      previousCharacter === ":" &&
-      expression.slice(0, previous + 1).endsWith("::");
-    const isPrefixedName =
-      nextCharacter === ":" || (previousCharacter === ":" && !isAxisStep);
-    const isFunctionOrAxis =
-      nextCharacter === "(" || expression.slice(next, next + 2) === "::";
-    const isVariableOrAttribute =
-      previousCharacter === "$" || previousCharacter === "@";
-    const isOperator =
-      ["and", "or", "div", "mod"].includes(token) &&
-      previous >= 0 &&
-      /[A-Za-z0-9_.\])'\"]/.test(previousCharacter!);
-    if (
-      !isPrefixedName &&
-      !isFunctionOrAxis &&
-      !isVariableOrAttribute &&
-      !isOperator
-    ) {
+    const previous = previousNonWhitespace(expression, start - 1);
+    const next = nextNonWhitespace(expression, end);
+    if (isQualifiableToken(expression, start, end, previous, next)) {
       replacements.push({ start, end });
     }
   }

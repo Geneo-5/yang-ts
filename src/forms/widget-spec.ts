@@ -132,6 +132,37 @@ function parseRangeEndpoint(
   return /^[+-]?\d+$/.test(endpoint) ? BigInt(endpoint) : undefined;
 }
 
+/** Intersect every single-interval layer; any multi-interval, unparsable or inverted layer omits the bounds entirely. */
+function intersectSingleIntervalLayers(
+  expressions: readonly string[],
+  parseEndpoint: (text: string) => bigint | undefined,
+  initialMinimum: bigint,
+  initialMaximum: bigint,
+): { min: bigint; max: bigint } | undefined {
+  let minimum = initialMinimum;
+  let maximum = initialMaximum;
+  for (const expression of expressions) {
+    const intervals = expression.split("|");
+    if (intervals.length !== 1) {
+      return undefined;
+    } // multi-interval → no DOM bounds
+    const halves = intervals[0]!.trim().split("..");
+    if (halves.length !== 2) {
+      return undefined;
+    } // not a single interval → no DOM bounds
+    const low = parseEndpoint(halves[0]!.trim());
+    const high = parseEndpoint(halves[1]!.trim());
+    if (low === undefined || high === undefined) {
+      return undefined;
+    } // unparsable → no DOM bounds
+    minimum = low > minimum ? low : minimum;
+    maximum = high < maximum ? high : maximum;
+  }
+  if (minimum > maximum) {
+    return undefined;
+  } // empty intersection → no DOM bounds
+  return { min: minimum, max: maximum };
+}
 /**
  * Effective [min, max] for a number widget: the intersection of every
  * single-interval range layer, clamped to the builtin's own bounds. ANY
@@ -145,30 +176,16 @@ function effectiveNumericBounds(
   if (!builtin) {
     return undefined;
   }
-  const ranges = field.restrictions.ranges;
-  let minimum = builtin[0];
-  let maximum = builtin[1];
-  for (const expression of ranges) {
-    const intervals = expression.split("|");
-    if (intervals.length !== 1) {
-      return undefined;
-    } // multi-interval → no DOM bounds
-    const halves = intervals[0]!.trim().split("..");
-    if (halves.length !== 2) {
-      return undefined;
-    } // not a single interval → no DOM bounds
-    const low = parseRangeEndpoint(halves[0]!.trim(), builtin);
-    const high = parseRangeEndpoint(halves[1]!.trim(), builtin);
-    if (low === undefined || high === undefined) {
-      return undefined;
-    } // unparsable → no DOM bounds
-    minimum = low > minimum ? low : minimum;
-    maximum = high < maximum ? high : maximum;
-  }
-  if (minimum > maximum) {
+  const intersection = intersectSingleIntervalLayers(
+    field.restrictions.ranges,
+    (endpoint) => parseRangeEndpoint(endpoint, builtin),
+    builtin[0],
+    builtin[1],
+  );
+  if (!intersection) {
     return undefined;
-  } // empty intersection → no DOM bounds
-  return { min: Number(minimum), max: Number(maximum) };
+  }
+  return { min: Number(intersection.min), max: Number(intersection.max) };
 }
 
 /** Effective [min, max] for a string's length: same intersection rule, base 0..2^64-1. */
@@ -179,34 +196,19 @@ function effectiveLengthBounds(
   if (!lengths.length) {
     return undefined;
   } // no attribute — the builtin string admits any length
-  let minimum = 0n;
-  let maximum = (1n << 64n) - 1n;
-  for (const expression of lengths) {
-    const intervals = expression.split("|");
-    if (intervals.length !== 1) {
-      return undefined;
-    }
-    const halves = intervals[0]!.trim().split("..");
-    if (halves.length !== 2) {
-      return undefined;
-    }
-    const lowText = halves[0]!.trim();
-    const highText = halves[1]!.trim();
-    const low = /^\d+$/.test(lowText) ? BigInt(lowText) : undefined;
-    const high = /^\d+$/.test(highText) ? BigInt(highText) : undefined;
-    if (low === undefined || high === undefined) {
-      return undefined;
-    }
-    minimum = low > minimum ? low : minimum;
-    maximum = high < maximum ? high : maximum;
-  }
-  if (minimum > maximum) {
+  const intersection = intersectSingleIntervalLayers(
+    lengths,
+    (text) => (/^\d+$/.test(text) ? BigInt(text) : undefined),
+    0n,
+    (1n << 64n) - 1n,
+  );
+  if (!intersection) {
     return undefined;
   }
-  if (minimum > MAX_DOM_BOUND || maximum > MAX_DOM_BOUND) {
+  if (intersection.min > MAX_DOM_BOUND || intersection.max > MAX_DOM_BOUND) {
     return undefined;
   } // beyond 2^53 → omit, never corrupt
-  return { min: Number(minimum), max: Number(maximum) };
+  return { min: Number(intersection.min), max: Number(intersection.max) };
 }
 
 /** The DOM pattern rides only with exactly one non-inverted, translatable pattern (JS-regex vs XSD-regex). */
@@ -261,8 +263,8 @@ function choiceSpec(
   };
 }
 
-function fieldSpec(field: FormField, radioThreshold: number): YangFieldSpec {
-  const base: YangFieldSpec = {
+function fieldBase(field: FormField): YangFieldSpec {
+  return {
     path: field.path,
     target: "field",
     widget: "unsupported",
@@ -273,14 +275,43 @@ function fieldSpec(field: FormField, radioThreshold: number): YangFieldSpec {
     ...(field.multiple ? { multiple: true } : {}),
     yangType: field.yangType,
   };
-  if (field.unresolvedType || !field.yangType) {
-    return {
-      ...base,
-      widget: "unsupported",
-      reason: "type could not be resolved from the supplied modules",
-    };
-  }
-  const type = field.yangType;
+}
+function enumerationSpec(
+  base: YangFieldSpec,
+  field: FormField,
+  radioThreshold: number,
+): YangFieldSpec {
+  return {
+    ...base,
+    widget: field.options.length <= radioThreshold ? "radio-group" : "select",
+    options: field.options,
+  };
+}
+function numberSpec(base: YangFieldSpec, field: FormField): YangFieldSpec {
+  const bounds = effectiveNumericBounds(field);
+  return {
+    ...base,
+    widget: "number",
+    step: 1,
+    ...(bounds ? { min: bounds.min, max: bounds.max } : {}),
+  };
+}
+function stringSpec(base: YangFieldSpec, field: FormField): YangFieldSpec {
+  const length = effectiveLengthBounds(field);
+  const pattern = domPattern(field);
+  return {
+    ...base,
+    widget: "text",
+    ...(pattern ? { pattern } : {}),
+    ...(length ? { minLength: length.min, maxLength: length.max } : {}),
+  };
+}
+function fieldWidgetSpec(
+  base: YangFieldSpec,
+  field: FormField,
+  type: string,
+  radioThreshold: number,
+): YangFieldSpec {
   if (type === "boolean") {
     return { ...base, widget: "switch" };
   }
@@ -288,36 +319,19 @@ function fieldSpec(field: FormField, radioThreshold: number): YangFieldSpec {
     return { ...base, widget: "presence" };
   }
   if (type === "enumeration") {
-    return {
-      ...base,
-      widget: field.options.length <= radioThreshold ? "radio-group" : "select",
-      options: field.options,
-    };
+    return enumerationSpec(base, field, radioThreshold);
   }
   if (type === "bits") {
     return { ...base, widget: "checkbox-group", options: orderedBits(field) };
   }
   if (NUMBER_WIDGET_TYPES.has(type)) {
-    const bounds = effectiveNumericBounds(field);
-    return {
-      ...base,
-      widget: "number",
-      step: 1,
-      ...(bounds ? { min: bounds.min, max: bounds.max } : {}),
-    };
+    return numberSpec(base, field);
   }
   if (TEXT_INPUTMODE_TYPES[type]) {
     return { ...base, widget: "text", inputmode: TEXT_INPUTMODE_TYPES[type] };
   }
   if (type === "string") {
-    const length = effectiveLengthBounds(field);
-    const pattern = domPattern(field);
-    return {
-      ...base,
-      widget: "text",
-      ...(pattern ? { pattern } : {}),
-      ...(length ? { minLength: length.min, maxLength: length.max } : {}),
-    };
+    return stringSpec(base, field);
   }
   if (TEXT_TYPES.has(type)) {
     // binary carries no character bounds (its length unit is octets); union,
@@ -329,6 +343,17 @@ function fieldSpec(field: FormField, radioThreshold: number): YangFieldSpec {
     widget: "unsupported",
     reason: `unsupported YANG type '${type}'`,
   };
+}
+function fieldSpec(field: FormField, radioThreshold: number): YangFieldSpec {
+  const base = fieldBase(field);
+  if (field.unresolvedType || !field.yangType) {
+    return {
+      ...base,
+      widget: "unsupported",
+      reason: "type could not be resolved from the supplied modules",
+    };
+  }
+  return fieldWidgetSpec(base, field, field.yangType, radioThreshold);
 }
 
 /**

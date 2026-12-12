@@ -199,7 +199,25 @@ function resolveMember(
  * no wrapper element of their own — their entries are direct children of
  * the parent element (RFC 7950 XML encoding).
  */
-function buildValue(
+/** The element a list entry fills: a fresh element when attaching, the parent itself for a root list's first entry, anything else is rejected. */
+function listEntryElement(
+  doc: Document,
+  schemaNode: CompiledSchemaNode,
+  parent: Element,
+  attach: boolean,
+  index: number,
+  path: string,
+): Element {
+  if (attach) {
+    return doc.createElementNS(schemaNode.namespace, schemaNode.name);
+  }
+  if (index === 0) {
+    return parent;
+  }
+  return fail(`a document root list entry carries exactly one entry`, path);
+}
+
+function buildList(
   schema: CompiledYangSchema,
   schemaNode: CompiledSchemaNode,
   value: unknown,
@@ -209,116 +227,169 @@ function buildValue(
   path: string,
 ): void {
   const doc = parent.ownerDocument;
+  if (!Array.isArray(value)) {
+    fail(`expected an array of list entries for '${schemaNode.name}'`, path);
+  }
+  for (const [index, entry] of value.entries()) {
+    const entryPath = `${path}[${index}]`;
+    if (!isPlainObject(entry)) {
+      fail(
+        `expected an object for a list entry of '${schemaNode.name}'`,
+        entryPath,
+      );
+    }
+    const item = listEntryElement(doc, schemaNode, parent, attach, index, path);
+    if (attach) {
+      parent.appendChild(item);
+    }
+    for (const key of Object.keys(entry)) {
+      const child = resolveMember(
+        schemaNode,
+        key,
+        modules,
+        `${entryPath}/${key}`,
+      );
+      buildValue(
+        schema,
+        child,
+        entry[key],
+        item,
+        true,
+        modules,
+        `${entryPath}/${key}`,
+      );
+    }
+  }
+}
+
+function buildLeafList(
+  schema: CompiledYangSchema,
+  schemaNode: CompiledSchemaNode,
+  value: unknown,
+  parent: Element,
+  path: string,
+): void {
+  const doc = parent.ownerDocument;
+  if (!Array.isArray(value)) {
+    fail(`expected an array for leaf-list '${schemaNode.name}'`, path);
+  }
+  for (const item of value) {
+    const itemElement = doc.createElementNS(
+      schemaNode.namespace,
+      schemaNode.name,
+    );
+    parent.appendChild(itemElement);
+    itemElement.textContent = scalarText(schemaNode, item, path);
+  }
+}
+
+function buildContainer(
+  schema: CompiledYangSchema,
+  schemaNode: CompiledSchemaNode,
+  value: unknown,
+  own: Element,
+  modules: ReturnType<typeof moduleInfos>,
+  path: string,
+): void {
+  if (!isPlainObject(value)) {
+    fail(`expected an object for container '${schemaNode.name}'`, path);
+  }
+  for (const key of Object.keys(value)) {
+    const child = resolveMember(schemaNode, key, modules, `${path}/${key}`);
+    buildValue(schema, child, value[key], own, true, modules, `${path}/${key}`);
+  }
+}
+
+function buildLeaf(
+  schema: CompiledYangSchema,
+  schemaNode: CompiledSchemaNode,
+  value: unknown,
+  own: Element,
+  modules: ReturnType<typeof moduleInfos>,
+  path: string,
+): void {
+  // RFC 7951 §6.9: the value of an empty leaf is the single-element
+  // array [null]; it maps to an element without content.
+  if (schemaNode.resolvedType === "empty") {
+    if (!Array.isArray(value) || value.length !== 1 || value[0] !== null) {
+      fail(`expected [null] for empty leaf '${schemaNode.name}'`, path);
+    }
+    return;
+  }
+  own.textContent =
+    schemaNode.resolvedType === "instance-identifier"
+      ? instanceIdentifierText(value, modules, own, path)
+      : identityrefText(schemaNode, value, modules, own, path);
+}
+
+function buildAny(
+  schema: CompiledYangSchema,
+  schemaNode: CompiledSchemaNode,
+  value: unknown,
+  own: Element,
+  path: string,
+): void {
+  const doc = own.ownerDocument;
+  for (const node of anyValueToNodes(
+    value,
+    schemaNode.namespace,
+    schemaNode.name,
+    doc,
+    path,
+  )) {
+    own.appendChild(node);
+  }
+}
+
+function buildOwn(
+  schema: CompiledYangSchema,
+  schemaNode: CompiledSchemaNode,
+  value: unknown,
+  own: Element,
+  modules: ReturnType<typeof moduleInfos>,
+  path: string,
+): void {
+  switch (schemaNode.kind) {
+    case "container":
+      buildContainer(schema, schemaNode, value, own, modules, path);
+      return;
+    case "leaf":
+      buildLeaf(schema, schemaNode, value, own, modules, path);
+      return;
+    case "anydata":
+    case "anyxml":
+      buildAny(schema, schemaNode, value, own, path);
+      return;
+    default:
+      fail(`schema node kind '${schemaNode.kind}' carries no JSON value`, path);
+  }
+}
+
+function buildValue(
+  schema: CompiledYangSchema,
+  schemaNode: CompiledSchemaNode,
+  value: unknown,
+  parent: Element,
+  attach: boolean,
+  modules: ReturnType<typeof moduleInfos>,
+  path: string,
+): void {
   if (schemaNode.kind === "list") {
-    if (!Array.isArray(value)) {
-      fail(`expected an array of list entries for '${schemaNode.name}'`, path);
-    }
-    for (const [index, entry] of value.entries()) {
-      const entryPath = `${path}[${index}]`;
-      if (!isPlainObject(entry)) {
-        fail(
-          `expected an object for a list entry of '${schemaNode.name}'`,
-          entryPath,
-        );
-      }
-      const item = attach
-        ? doc.createElementNS(schemaNode.namespace, schemaNode.name)
-        : index === 0
-          ? parent
-          : fail(`a document root list entry carries exactly one entry`, path);
-      if (attach) {
-        parent.appendChild(item);
-      }
-      for (const key of Object.keys(entry)) {
-        const child = resolveMember(
-          schemaNode,
-          key,
-          modules,
-          `${entryPath}/${key}`,
-        );
-        buildValue(
-          schema,
-          child,
-          entry[key],
-          item,
-          true,
-          modules,
-          `${entryPath}/${key}`,
-        );
-      }
-    }
+    buildList(schema, schemaNode, value, parent, attach, modules, path);
     return;
   }
   if (schemaNode.kind === "leaf-list") {
-    if (!Array.isArray(value)) {
-      fail(`expected an array for leaf-list '${schemaNode.name}'`, path);
-    }
-    for (const item of value) {
-      const itemElement = doc.createElementNS(
-        schemaNode.namespace,
-        schemaNode.name,
-      );
-      parent.appendChild(itemElement);
-      itemElement.textContent = scalarText(schemaNode, item, path);
-    }
+    buildLeafList(schema, schemaNode, value, parent, path);
     return;
   }
+  const doc = parent.ownerDocument;
   const own = attach
     ? doc.createElementNS(schemaNode.namespace, schemaNode.name)
     : parent;
   if (attach) {
     parent.appendChild(own);
   }
-  switch (schemaNode.kind) {
-    case "container": {
-      if (!isPlainObject(value)) {
-        fail(`expected an object for container '${schemaNode.name}'`, path);
-      }
-      for (const key of Object.keys(value)) {
-        const child = resolveMember(schemaNode, key, modules, `${path}/${key}`);
-        buildValue(
-          schema,
-          child,
-          value[key],
-          own,
-          true,
-          modules,
-          `${path}/${key}`,
-        );
-      }
-      return;
-    }
-    case "leaf": {
-      // RFC 7951 §6.9: the value of an empty leaf is the single-element
-      // array [null]; it maps to an element without content.
-      if (schemaNode.resolvedType === "empty") {
-        if (!Array.isArray(value) || value.length !== 1 || value[0] !== null) {
-          fail(`expected [null] for empty leaf '${schemaNode.name}'`, path);
-        }
-        return;
-      }
-      own.textContent =
-        schemaNode.resolvedType === "instance-identifier"
-          ? instanceIdentifierText(value, modules, own, path)
-          : identityrefText(schemaNode, value, modules, own, path);
-      return;
-    }
-    case "anydata":
-    case "anyxml": {
-      for (const node of anyValueToNodes(
-        value,
-        schemaNode.namespace,
-        schemaNode.name,
-        doc,
-        path,
-      )) {
-        own.appendChild(node);
-      }
-      return;
-    }
-    default:
-      fail(`schema node kind '${schemaNode.kind}' carries no JSON value`, path);
-  }
+  buildOwn(schema, schemaNode, value, own, modules, path);
 }
 
 /**
@@ -499,6 +570,43 @@ function rewriteInstanceIdentifier(
     .join("/");
 }
 
+function encodeBoolean(text: string): unknown {
+  if (text === "true" || text === "false") {
+    return text === "true";
+  }
+  return text;
+}
+
+function encodeIdentityref(
+  schema: CompiledYangSchema,
+  schemaNode: CompiledSchemaNode,
+  text: string,
+  element: Element,
+): unknown {
+  const colon = text.indexOf(":");
+  const namespaces = inScopeNamespaces(element);
+  if (colon <= 0) {
+    // Unprefixed: the identity lives in the leaf's own namespace.
+    const identity = schema.identities.find(
+      (candidate) =>
+        candidate.name === text && candidate.namespace === schemaNode.namespace,
+    );
+    return identity ? `${identity.module}:${text}` : text;
+  }
+  const namespace = namespaces.get(text.slice(0, colon));
+  if (namespace) {
+    const identity = schema.identities.find(
+      (candidate) =>
+        candidate.name === text.slice(colon + 1) &&
+        candidate.namespace === namespace,
+    );
+    if (identity) {
+      return `${identity.module}:${text.slice(colon + 1)}`;
+    }
+  }
+  return text;
+}
+
 function encodeScalar(
   schema: CompiledYangSchema,
   schemaNode: CompiledSchemaNode,
@@ -512,37 +620,11 @@ function encodeScalar(
   }
   switch (schemaNode.resolvedType) {
     case "boolean":
-      if (text === "true" || text === "false") {
-        return text === "true";
-      }
-      return text;
+      return encodeBoolean(text);
     case "empty":
       return [null];
-    case "identityref": {
-      const colon = text.indexOf(":");
-      const namespaces = inScopeNamespaces(element);
-      if (colon <= 0) {
-        // Unprefixed: the identity lives in the leaf's own namespace.
-        const identity = schema.identities.find(
-          (candidate) =>
-            candidate.name === text &&
-            candidate.namespace === schemaNode.namespace,
-        );
-        return identity ? `${identity.module}:${text}` : text;
-      }
-      const namespace = namespaces.get(text.slice(0, colon));
-      if (namespace) {
-        const identity = schema.identities.find(
-          (candidate) =>
-            candidate.name === text.slice(colon + 1) &&
-            candidate.namespace === namespace,
-        );
-        if (identity) {
-          return `${identity.module}:${text.slice(colon + 1)}`;
-        }
-      }
-      return text;
-    }
+    case "identityref":
+      return encodeIdentityref(schema, schemaNode, text, element);
     case "instance-identifier":
       return rewriteInstanceIdentifier(
         text,

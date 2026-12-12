@@ -101,16 +101,11 @@ function walkChoice(
   choices.push(choice);
 }
 
-/** Build the FormField for one leaf/leaf-list node. */
-function buildField(
-  schema: CompiledYangSchema,
+/** Deduplicated help text: the node's own description plus typedef/type-layer descriptions. */
+function descriptionOf(
   node: CompiledSchemaNode,
-  path: string,
-  context: WalkContext,
-  inherited: { constraints: FormConstraint[]; readOnly: boolean },
-): FormField {
-  const name = node.name;
-  const resolved = resolvedOfNode(node, schema);
+  resolved: ReturnType<typeof resolvedOfNode>,
+): string {
   const descriptions = [
     childOf(node.source, "description")?.argument,
     ...node.typedefChain.map(
@@ -121,26 +116,98 @@ function buildField(
     (value, index, all): value is string =>
       Boolean(value) && all.indexOf(value) === index,
   );
-  const description = descriptions.join("\n\n");
-  const inheritedConstraints = [
-    ...inherited.constraints,
-    // Node if-features stay pending constraints: the feature verdict lives
-    // in the compiled schema (compiling with `enabledFeatures` drops the
-    // node entirely); a raw feature expression needs schema context again.
-    ...node.featureRequirements.map(
-      (requirement) =>
-        ({
-          kind: "if-feature",
-          expression: requirement.expression,
-          source: node.source,
-        }) as FormConstraint,
-    ),
-  ];
-  const insideCase =
-    context.caseName !== undefined && context.choicePath !== undefined;
-  const mandatory =
+  return descriptions.join("\n\n");
+}
+
+/** Node if-features stay pending constraints: the feature verdict lives in the compiled schema (compiling with `enabledFeatures` drops the node entirely); a raw feature expression needs schema context again. */
+function pendingFeatureConstraints(node: CompiledSchemaNode): FormConstraint[] {
+  return node.featureRequirements.map(
+    (requirement) =>
+      ({
+        kind: "if-feature",
+        expression: requirement.expression,
+        source: node.source,
+      }) as FormConstraint,
+  );
+}
+
+/** Truthy `units` argument of the node, if any. */
+function unitsOf(node: CompiledSchemaNode): string | undefined {
+  return childOf(node.source, "units")?.argument;
+}
+
+/** Truthy `default` argument of the node, if any. */
+function defaultValueOf(node: CompiledSchemaNode): string | undefined {
+  return node.properties["default"]?.[0]?.argument;
+}
+
+/** Truthy numeric argument (min-elements/max-elements) of the node, if any. */
+function numericPropertyOf(
+  node: CompiledSchemaNode,
+  name: string,
+): number | undefined {
+  const argument = node.properties[name]?.[0]?.argument;
+  return argument ? Number(argument) : undefined;
+}
+
+function mandatoryOf(node: CompiledSchemaNode, context: WalkContext): boolean {
+  return (
     (node.properties["mandatory"]?.[0]?.argument ?? "") === "true" ||
-    context.keyNames.has(name);
+    context.keyNames.has(node.name)
+  );
+}
+
+function insideCaseOf(context: WalkContext): boolean {
+  return context.caseName !== undefined && context.choicePath !== undefined;
+}
+
+/** §87: a mandatory leaf inside a case is required only while its case is active. */
+function requiredOf(node: CompiledSchemaNode, context: WalkContext): boolean {
+  return insideCaseOf(context) ? false : mandatoryOf(node, context);
+}
+
+function helpSpread(description: string): { help?: string } {
+  return description ? { help: description } : {};
+}
+
+function unitsSpread(units: string | undefined): { units?: string } {
+  return units ? { units } : {};
+}
+
+function defaultSpread(defaultValue: string | undefined): {
+  defaultValue?: string;
+} {
+  return defaultValue ? { defaultValue } : {};
+}
+
+function elementsSpread(
+  key: "minElements" | "maxElements",
+  value: number | undefined,
+): { minElements?: number; maxElements?: number } {
+  return value !== undefined ? { [key]: value } : {};
+}
+
+function caseSpread(context: WalkContext): {
+  casePath?: string;
+  caseName?: string;
+} {
+  if (context.caseName !== undefined && context.choicePath !== undefined) {
+    return { casePath: context.choicePath, caseName: context.caseName };
+  }
+  return {};
+}
+
+/** Build the FormField for one leaf/leaf-list node. */
+function buildField(
+  schema: CompiledYangSchema,
+  node: CompiledSchemaNode,
+  path: string,
+  context: WalkContext,
+  inherited: { constraints: FormConstraint[]; readOnly: boolean },
+): FormField {
+  const name = node.name;
+  const resolved = resolvedOfNode(node, schema);
+  const description = descriptionOf(node, resolved);
   const field: FormField = {
     name,
     path,
@@ -149,35 +216,29 @@ function buildField(
     control: CONTROL_BY_TYPE[resolved.name] ?? "unsupported",
     yangType: resolved.name,
     label: name,
-    ...(description ? { help: description } : {}),
-    ...(childOf(node.source, "units")?.argument
-      ? { units: childOf(node.source, "units")!.argument! }
-      : {}),
-    ...(node.properties["default"]?.[0]?.argument
-      ? { defaultValue: node.properties["default"][0]!.argument! }
-      : {}),
+    ...helpSpread(description),
+    ...unitsSpread(unitsOf(node)),
+    ...defaultSpread(defaultValueOf(node)),
     // §87: a mandatory leaf inside a case is required only while its case
     // is active — the choice's models carry it instead (see FormChoice).
-    required: insideCase ? false : mandatory,
+    required: requiredOf(node, context),
     readOnly: inherited.readOnly || !node.config,
     multiple: node.kind === "leaf-list",
-    ...(node.properties["min-elements"]?.[0]?.argument
-      ? { minElements: Number(node.properties["min-elements"][0]!.argument) }
-      : {}),
-    ...(node.properties["max-elements"]?.[0]?.argument
-      ? { maxElements: Number(node.properties["max-elements"][0]!.argument) }
-      : {}),
+    ...elementsSpread("minElements", numericPropertyOf(node, "min-elements")),
+    ...elementsSpread("maxElements", numericPropertyOf(node, "max-elements")),
     options: filterDisabledOptions(
       optionsFromType(resolved),
       node.featureDisabledValues,
     ),
     restrictions: restrictionsFromType(resolved),
-    constraints: [...inheritedConstraints, ...constraintsOfNode(node)],
+    constraints: [
+      ...inherited.constraints,
+      ...pendingFeatureConstraints(node),
+      ...constraintsOfNode(node),
+    ],
     source: node.source,
     unresolvedType: resolved.unresolved,
-    ...(insideCase
-      ? { casePath: context.choicePath, caseName: context.caseName }
-      : {}),
+    ...caseSpread(context),
   };
   return field;
 }

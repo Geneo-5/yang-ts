@@ -55,6 +55,14 @@ const OPERATION_KINDS: ReadonlySet<string> = new Set([
 /* Serialization: deep-clone the compiled schema as pure JSON data.    */
 /* ------------------------------------------------------------------ */
 
+function describeDomNode(value: object): string | undefined {
+  const nodeType = (value as { nodeType?: unknown }).nodeType;
+  if (typeof nodeType !== "number") {
+    return undefined;
+  }
+  const nodeName = (value as { nodeName?: unknown }).nodeName;
+  return `a DOM node${typeof nodeName === "string" ? ` (${nodeName})` : ""}`;
+}
 function describeValue(value: unknown): string {
   if (value === null) {
     return "null";
@@ -71,10 +79,9 @@ function describeValue(value: unknown): string {
   if (typeof value !== "object") {
     return `the ${typeof value} ${JSON.stringify(value)}`;
   }
-  const nodeType = (value as { nodeType?: unknown }).nodeType;
-  if (typeof nodeType === "number") {
-    const nodeName = (value as { nodeName?: unknown }).nodeName;
-    return `a DOM node${typeof nodeName === "string" ? ` (${nodeName})` : ""}`;
+  const domNode = describeDomNode(value);
+  if (domNode !== undefined) {
+    return domNode;
   }
   const name = (value as object).constructor?.name;
   return name && name !== "Object" ? `a ${name} instance` : "an exotic object";
@@ -92,6 +99,42 @@ function describePath(path: readonly (string | number)[]): string {
   return rendered.startsWith(".") ? rendered.slice(1) : rendered;
 }
 
+function cloneArrayItem(
+  item: unknown,
+  where: readonly (string | number)[],
+  index: number,
+): unknown {
+  if (item === undefined) {
+    throw new CompiledSchemaFormatError(
+      "unsupported-value",
+      `JSON cannot carry undefined at ${describePath([...where, index])}`,
+    );
+  }
+  return cloneData(item, [...where, index]);
+}
+function clonePlainObject(
+  value: Record<string, unknown>,
+  where: readonly (string | number)[],
+): Record<string, unknown> {
+  const clone: Record<string, unknown> = {};
+  for (const key of Object.keys(value)) {
+    const item = value[key];
+    if (item === undefined) {
+      continue;
+    }
+    clone[key] = cloneData(item, [...where, key]);
+  }
+  return clone;
+}
+function cloneScalar(value: unknown): unknown | undefined {
+  if (typeof value === "string" || typeof value === "boolean") {
+    return value;
+  }
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return value;
+  }
+  return undefined;
+}
 function cloneData(
   value: unknown,
   where: readonly (string | number)[],
@@ -100,35 +143,17 @@ function cloneData(
     return null;
   }
   if (Array.isArray(value)) {
-    return value.map((item, index) => {
-      if (item === undefined) {
-        throw new CompiledSchemaFormatError(
-          "unsupported-value",
-          `JSON cannot carry undefined at ${describePath([...where, index])}`,
-        );
-      }
-      return cloneData(item, [...where, index]);
-    });
+    return value.map((item, index) => cloneArrayItem(item, where, index));
   }
   if (typeof value === "object") {
     const prototype = Object.getPrototypeOf(value);
     if (prototype === Object.prototype || prototype === null) {
-      const clone: Record<string, unknown> = {};
-      for (const key of Object.keys(value)) {
-        const item = (value as Record<string, unknown>)[key];
-        if (item === undefined) {
-          continue;
-        }
-        clone[key] = cloneData(item, [...where, key]);
-      }
-      return clone;
+      return clonePlainObject(value as Record<string, unknown>, where);
     }
   }
-  if (typeof value === "string" || typeof value === "boolean") {
-    return value;
-  }
-  if (typeof value === "number" && Number.isFinite(value)) {
-    return value;
+  const scalar = cloneScalar(value);
+  if (scalar !== undefined) {
+    return scalar;
   }
   throw new CompiledSchemaFormatError(
     "unsupported-value",
@@ -243,6 +268,73 @@ function revStatement(value: unknown, where: string): YangStatement {
   return statement;
 }
 
+function revFeatureRequirements(
+  raw: unknown,
+  where: string,
+): { module: string; expression: string }[] {
+  if (!Array.isArray(raw)) {
+    return fail(`${where}: featureRequirements must be an array`);
+  }
+  return raw.map((entry, index): { module: string; expression: string } => {
+    const requirement = asPlainObject(
+      entry,
+      `${where}.featureRequirements[${index}]`,
+    );
+    return {
+      module: stringOf(
+        requirement.module,
+        `${where}.featureRequirements[${index}].module`,
+      ),
+      expression: stringOf(
+        requirement.expression,
+        `${where}.featureRequirements[${index}].expression`,
+      ),
+    };
+  });
+}
+function revProperties(
+  raw: unknown,
+  where: string,
+): Record<string, YangStatement[]> {
+  const rawProperties = asPlainObject(raw, `${where}.properties`);
+  const properties: Record<string, YangStatement[]> = {};
+  for (const key of Object.keys(rawProperties)) {
+    properties[key] = statementArrayOf(
+      rawProperties[key],
+      `${where}.properties.${key}`,
+    );
+  }
+  return properties;
+}
+function revChildren(raw: unknown, where: string): CompiledSchemaNode[] {
+  if (!Array.isArray(raw)) {
+    return fail(`${where}: children must be an array`);
+  }
+  return raw.map((child, index) =>
+    revNode(child, `${where}.children[${index}]`),
+  );
+}
+function applyOptionalNodeFields(
+  node: CompiledSchemaNode,
+  raw: Record<string, unknown>,
+  where: string,
+): void {
+  if (raw.type !== undefined) {
+    node.type = revStatement(raw.type, `${where}.type`);
+  }
+  if (raw.resolvedType !== undefined) {
+    node.resolvedType = stringOf(raw.resolvedType, `${where}.resolvedType`);
+  }
+  if (raw.mountPoint !== undefined) {
+    node.mountPoint = revStatement(raw.mountPoint, `${where}.mountPoint`);
+  }
+  if (raw.featureDisabledValues !== undefined) {
+    node.featureDisabledValues = stringArrayOf(
+      raw.featureDisabledValues,
+      `${where}.featureDisabledValues`,
+    );
+  }
+}
 function revNode(value: unknown, where: string): CompiledSchemaNode {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     return fail(
@@ -278,72 +370,16 @@ function revNode(value: unknown, where: string): CompiledSchemaNode {
     ),
     whenHolders: stringArrayOf(raw.whenHolders, `${where}.whenHolders`),
     ifFeatures: stringArrayOf(raw.ifFeatures, `${where}.ifFeatures`),
-    featureRequirements: (() => {
-      if (!Array.isArray(raw.featureRequirements)) {
-        return fail(`${where}: featureRequirements must be an array`);
-      }
-      return raw.featureRequirements.map(
-        (entry, index): { module: string; expression: string } => {
-          const requirement = asPlainObject(
-            entry,
-            `${where}.featureRequirements[${index}]`,
-          );
-          return {
-            module: stringOf(
-              requirement.module,
-              `${where}.featureRequirements[${index}].module`,
-            ),
-            expression: stringOf(
-              requirement.expression,
-              `${where}.featureRequirements[${index}].expression`,
-            ),
-          };
-        },
-      );
-    })(),
-    properties: (() => {
-      const rawProperties = asPlainObject(
-        raw.properties,
-        `${where}.properties`,
-      );
-      const properties: Record<string, YangStatement[]> = {};
-      for (const key of Object.keys(rawProperties)) {
-        properties[key] = statementArrayOf(
-          rawProperties[key],
-          `${where}.properties.${key}`,
-        );
-      }
-      return properties;
-    })(),
+    featureRequirements: revFeatureRequirements(raw.featureRequirements, where),
+    properties: revProperties(raw.properties, where),
     deviations: statementArrayOf(raw.deviations, `${where}.deviations`),
     ...(raw.metadata !== undefined
       ? { metadata: metadataOf(raw.metadata, `${where}.metadata`) }
       : {}),
     source: revStatement(raw.source, `${where}.source`),
-    children: (() => {
-      if (!Array.isArray(raw.children)) {
-        return fail(`${where}: children must be an array`);
-      }
-      return raw.children.map((child, index) =>
-        revNode(child, `${where}.children[${index}]`),
-      );
-    })(),
+    children: revChildren(raw.children, where),
   };
-  if (raw.type !== undefined) {
-    node.type = revStatement(raw.type, `${where}.type`);
-  }
-  if (raw.resolvedType !== undefined) {
-    node.resolvedType = stringOf(raw.resolvedType, `${where}.resolvedType`);
-  }
-  if (raw.mountPoint !== undefined) {
-    node.mountPoint = revStatement(raw.mountPoint, `${where}.mountPoint`);
-  }
-  if (raw.featureDisabledValues !== undefined) {
-    node.featureDisabledValues = stringArrayOf(
-      raw.featureDisabledValues,
-      `${where}.featureDisabledValues`,
-    );
-  }
+  applyOptionalNodeFields(node, raw, where);
   return node;
 }
 
@@ -424,6 +460,59 @@ function revModule(value: unknown, where: string): YangModule {
  * or `structure` (payload does not match the compiled schema shape) so
  * callers can distinguish a stale artifact from genuine corruption.
  */
+function requireArrayField(
+  rawSchema: Record<string, unknown>,
+  field: string,
+): unknown[] {
+  const value = rawSchema[field];
+  if (!Array.isArray(value)) {
+    return fail(`schema: ${field} must be an array`);
+  }
+  return value;
+}
+function revIdentities(raw: unknown[], where: string): CompiledIdentity[] {
+  return raw.map((entry, index) => {
+    const rawEntry = asPlainObject(entry, `${where}[${index}]`);
+    return {
+      name: stringOf(rawEntry.name, `${where}[${index}].name`),
+      module: stringOf(rawEntry.module, `${where}[${index}].module`),
+      namespace: stringOf(rawEntry.namespace, `${where}[${index}].namespace`),
+      bases: stringArrayOf(rawEntry.bases, `${where}[${index}].bases`),
+      source: revStatement(rawEntry.source, `${where}[${index}].source`),
+    };
+  });
+}
+function revDiagnostics(
+  raw: unknown[],
+  where: string,
+): CompiledYangSchema["diagnostics"] {
+  return raw.map((entry, index) => {
+    const rawEntry = asPlainObject(entry, `${where}[${index}]`);
+    return {
+      code: stringOf(
+        rawEntry.code,
+        `${where}[${index}].code`,
+      ) as CompilerDiagnostic["code"],
+      message: stringOf(rawEntry.message, `${where}[${index}].message`),
+      module: stringOf(rawEntry.module, `${where}[${index}].module`),
+      source: revStatement(rawEntry.source, `${where}[${index}].source`),
+    };
+  });
+}
+function revMountPoints(raw: unknown): Record<string, CompiledSchemaNode[]> {
+  if (raw === undefined) {
+    return {};
+  }
+  const rawMountPoints = asPlainObject(raw, "schema.mountPoints");
+  const mountPoints: Record<string, CompiledSchemaNode[]> = {};
+  for (const key of Object.keys(rawMountPoints)) {
+    mountPoints[key] = revNodeArray(
+      rawMountPoints[key],
+      `schema.mountPoints.${key}`,
+    );
+  }
+  return mountPoints;
+}
 export function deserializeCompiledSchema(
   payload: unknown,
 ): CompiledYangSchema {
@@ -455,83 +544,27 @@ export function deserializeCompiledSchema(
     );
   }
   const rawSchema = asPlainObject(envelope.schema, "schema");
-  if (!Array.isArray(rawSchema.roots)) {
-    return fail("schema: roots must be an array");
-  }
-  if (!Array.isArray(rawSchema.operations)) {
-    return fail("schema: operations must be an array");
-  }
-  if (!Array.isArray(rawSchema.identities)) {
-    return fail("schema: identities must be an array");
-  }
-  if (!Array.isArray(rawSchema.diagnostics)) {
-    return fail("schema: diagnostics must be an array");
-  }
-  if (!Array.isArray(rawSchema.modules)) {
-    return fail("schema: modules must be an array");
-  }
-  if (!Array.isArray(rawSchema.submodules)) {
-    return fail("schema: submodules must be an array");
-  }
-  const identities: CompiledIdentity[] = rawSchema.identities.map(
-    (entry, index) => {
-      const raw = asPlainObject(entry, `schema.identities[${index}]`);
-      return {
-        name: stringOf(raw.name, `schema.identities[${index}].name`),
-        module: stringOf(raw.module, `schema.identities[${index}].module`),
-        namespace: stringOf(
-          raw.namespace,
-          `schema.identities[${index}].namespace`,
-        ),
-        bases: stringArrayOf(raw.bases, `schema.identities[${index}].bases`),
-        source: revStatement(raw.source, `schema.identities[${index}].source`),
-      };
-    },
-  );
-  const diagnostics: CompiledYangSchema["diagnostics"] =
-    rawSchema.diagnostics.map((entry, index) => {
-      const raw = asPlainObject(entry, `schema.diagnostics[${index}]`);
-      return {
-        code: stringOf(
-          raw.code,
-          `schema.diagnostics[${index}].code`,
-        ) as CompilerDiagnostic["code"],
-        message: stringOf(raw.message, `schema.diagnostics[${index}].message`),
-        module: stringOf(raw.module, `schema.diagnostics[${index}].module`),
-        source: revStatement(raw.source, `schema.diagnostics[${index}].source`),
-      };
-    });
+  const roots = requireArrayField(rawSchema, "roots");
+  const operations = requireArrayField(rawSchema, "operations");
+  const identitiesRaw = requireArrayField(rawSchema, "identities");
+  const diagnosticsRaw = requireArrayField(rawSchema, "diagnostics");
+  const modulesRaw = requireArrayField(rawSchema, "modules");
+  const submodulesRaw = requireArrayField(rawSchema, "submodules");
+  const identities = revIdentities(identitiesRaw, "schema.identities");
+  const diagnostics = revDiagnostics(diagnosticsRaw, "schema.diagnostics");
   return {
-    roots: revNodeArray(rawSchema.roots, "schema.roots"),
-    operations: Array.isArray(rawSchema.operations)
-      ? rawSchema.operations.map((entry, index) =>
-          revOperation(entry, `schema.operations[${index}]`),
-        )
-      : fail("schema: operations must be an array"),
+    roots: revNodeArray(roots, "schema.roots"),
+    operations: operations.map((entry, index) =>
+      revOperation(entry, `schema.operations[${index}]`),
+    ),
     identities,
     diagnostics,
-    modules: rawSchema.modules.map((entry, index) =>
+    modules: modulesRaw.map((entry, index) =>
       revModule(entry, `schema.modules[${index}]`),
     ),
-    submodules: rawSchema.submodules.map((entry, index) =>
+    submodules: submodulesRaw.map((entry, index) =>
       revModule(entry, `schema.submodules[${index}]`),
     ),
-    mountPoints: (() => {
-      if (rawSchema.mountPoints === undefined) {
-        return {};
-      }
-      const rawMountPoints = asPlainObject(
-        rawSchema.mountPoints,
-        "schema.mountPoints",
-      );
-      const mountPoints: Record<string, CompiledSchemaNode[]> = {};
-      for (const key of Object.keys(rawMountPoints)) {
-        mountPoints[key] = revNodeArray(
-          rawMountPoints[key],
-          `schema.mountPoints.${key}`,
-        );
-      }
-      return mountPoints;
-    })(),
+    mountPoints: revMountPoints(rawSchema.mountPoints),
   };
 }
