@@ -140,18 +140,18 @@ function checkOptions(options: PrepareSchemaMountsOptions): void {
   }
 }
 
-async function readLibrary(
-  path: NonNullable<DiscoveredMountInstance["path"]>,
-  entry: SchemaMountEntry,
-  mountPoint: CompiledSchemaNode,
+function anchoredLibrary(
   context: PreparationContext,
-): Promise<MountedYangLibrary | undefined> {
-  if (entry.kind === "shared-schema") {
-    const anchored = context.anchorByMountPoint.get(mountPoint);
-    if (anchored) {
-      return anchored;
-    }
+  mountPoint: CompiledSchemaNode,
+  entry: SchemaMountEntry,
+): MountedYangLibrary | undefined {
+  if (entry.kind !== "shared-schema") {
+    return undefined;
   }
+  return context.anchorByMountPoint.get(mountPoint);
+}
+
+function budgetCheck(context: PreparationContext): void {
   const { options } = context;
   if (
     options.maxInstances !== undefined &&
@@ -159,9 +159,15 @@ async function readLibrary(
   ) {
     throw new BudgetExceededError();
   }
-  let library: MountedYangLibrary | undefined;
+}
+
+async function readLibraryRequest(
+  path: NonNullable<DiscoveredMountInstance["path"]>,
+  context: PreparationContext,
+): Promise<MountedYangLibrary | undefined> {
+  const { options } = context;
   try {
-    library = await readMountedYangLibrary(options.client, path, {
+    return await readMountedYangLibrary(options.client, path, {
       ...(options.libraryResource
         ? { libraryResource: options.libraryResource }
         : {}),
@@ -172,6 +178,20 @@ async function readLibrary(
     // The reason travels on the outcome, not here — rethrow as a tagged error.
     throw new LibraryReadError(String(error));
   }
+}
+
+async function readLibrary(
+  path: NonNullable<DiscoveredMountInstance["path"]>,
+  entry: SchemaMountEntry,
+  mountPoint: CompiledSchemaNode,
+  context: PreparationContext,
+): Promise<MountedYangLibrary | undefined> {
+  const anchored = anchoredLibrary(context, mountPoint, entry);
+  if (anchored) {
+    return anchored;
+  }
+  budgetCheck(context);
+  const library = await readLibraryRequest(path, context);
   context.reads++;
   if (library && entry.kind === "shared-schema") {
     context.anchorByMountPoint.set(mountPoint, library);
@@ -179,62 +199,65 @@ async function readLibrary(
   return library;
 }
 
-async function processInstance(
-  instance: DiscoveredMountInstance,
-  entry: SchemaMountEntry | undefined,
-  context: PreparationContext,
-): Promise<Outcome> {
-  if (!entry) {
-    return {
-      instance,
-      status: "void",
-      reason: `no /schema-mounts entry for '${instance.key}'`,
-    };
-  }
-  if (!instance.path) {
-    return {
-      instance,
-      status: "unavailable",
-      reason:
-        instance.reason ??
-        `list '${instance.mountPoint.path}' has no readable keys`,
-    };
-  }
+function voidOutcome(instance: DiscoveredMountInstance): Outcome {
+  return {
+    instance,
+    status: "void",
+    reason: `no /schema-mounts entry for '${instance.key}'`,
+  };
+}
 
-  let library: MountedYangLibrary | undefined;
+function unavailableOutcome(
+  instance: DiscoveredMountInstance,
+  reason: string,
+): Outcome {
+  return { instance, status: "unavailable", reason };
+}
+
+async function readOutcome(
+  instance: DiscoveredMountInstance,
+  entry: SchemaMountEntry,
+  context: PreparationContext,
+): Promise<MountedYangLibrary | Outcome> {
   try {
-    library = await readLibrary(
-      instance.path,
+    const library = await readLibrary(
+      instance.path!,
       entry,
       instance.mountPoint,
       context,
     );
+    if (!library) {
+      return unavailableOutcome(
+        instance,
+        `instance '${instance.key}' carries no YANG Library data`,
+      );
+    }
+    return library;
   } catch (error) {
     if (error instanceof BudgetExceededError) {
-      return {
+      return unavailableOutcome(
         instance,
-        status: "unavailable",
-        reason: `instance budget (${context.options.maxInstances}) exceeded; not read`,
-      };
+        `instance budget (${context.options.maxInstances}) exceeded; not read`,
+      );
     }
     if (error instanceof LibraryReadError) {
-      return { instance, status: "unavailable", reason: error.message };
+      return unavailableOutcome(instance, error.message);
     }
     throw error;
   }
-  if (!library) {
-    return {
-      instance,
-      status: "unavailable",
-      reason: `instance '${instance.key}' carries no YANG Library data`,
-    };
-  }
+}
 
+async function compilationOutcome(
+  library: MountedYangLibrary,
+  entry: SchemaMountEntry,
+  instance: DiscoveredMountInstance,
+  context: PreparationContext,
+): Promise<MountedSchemaResult | Outcome> {
   const compilation = await compileMountedSchema(library.inventory, {
     baseUrl: context.options.baseUrl,
     kind: entry.kind,
     ...(library.id ? { id: library.id } : {}),
-    instancePath: instance.path,
+    instancePath: instance.path!,
     cache: context.cache,
     ...(context.options.fetchImpl
       ? { fetchImpl: context.options.fetchImpl }
@@ -242,10 +265,17 @@ async function processInstance(
     ...(context.options.signal ? { signal: context.options.signal } : {}),
   });
   if (compilation.status === "unavailable") {
-    return { instance, status: "unavailable", reason: compilation.reason };
+    return unavailableOutcome(instance, compilation.reason);
   }
+  return { schema: compilation.schema };
+}
 
-  const result: MountedSchemaResult = { schema: compilation.schema };
+function resultFor(
+  entry: SchemaMountEntry,
+  context: PreparationContext,
+  base: MountedSchemaResult,
+): MountedSchemaResult {
+  const result: MountedSchemaResult = { ...base };
   if (entry.config !== undefined) {
     result.config = entry.config;
   }
@@ -257,6 +287,40 @@ async function processInstance(
       result.parentReferenceNamespaces = context.namespaces;
     }
   }
+  return result;
+}
+
+async function processInstance(
+  instance: DiscoveredMountInstance,
+  entry: SchemaMountEntry | undefined,
+  context: PreparationContext,
+): Promise<Outcome> {
+  if (!entry) {
+    return voidOutcome(instance);
+  }
+  if (!instance.path) {
+    return unavailableOutcome(
+      instance,
+      instance.reason ??
+        `list '${instance.mountPoint.path}' has no readable keys`,
+    );
+  }
+
+  const read = await readOutcome(instance, entry, context);
+  if (!("inventory" in read)) {
+    return read;
+  }
+  const library = read;
+  const compilation = await compilationOutcome(
+    library,
+    entry,
+    instance,
+    context,
+  );
+  if (!("schema" in compilation)) {
+    return compilation;
+  }
+  const result = resultFor(entry, context, compilation);
   return { instance, status: "compiled", result };
 }
 
