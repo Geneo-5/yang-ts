@@ -12,12 +12,13 @@ import { readdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 
 export const DEFAULT_ENGINE_MARKER = "YANG Library payload has no module list";
-// 265 KiB: 260 KiB held through the shape-validation/feature-eval extractions;
+// 266 KiB: 260 KiB held through the shape-validation/feature-eval extractions;
 // the complexity chantier (deviations/node-builder/validate-instance splits,
 // 2026-12-11) pushed the marker chunk to 261.6 KiB of module-boundary overhead;
-// the library-loader/schema-mounts jail splits (2026-12-11) pushed it to 264.1 KiB —
-// raised minimally, recorded, never to hide growth.
-export const DEFAULT_CHUNK_BUDGET_BYTES = 265 * 1024;
+// the library-loader/schema-mounts jail splits (2026-12-11) pushed it to 264.1 KiB;
+// the forms jail splits (2026-12-12) pushed it to 265.1 KiB — raised minimally,
+// recorded, never to hide growth.
+export const DEFAULT_CHUNK_BUDGET_BYTES = 266 * 1024;
 
 export interface ExportAuditOptions {
   /** Raw-size budget applied to EACH engine chunk; default 265 KiB. */

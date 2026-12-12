@@ -240,7 +240,22 @@ function subscriptionInput(
 function establishedFromOutput(
   output: Record<string, unknown>,
 ): EstablishedSubscription {
-  return establishedFromOutput(output);
+  const id = output["id"];
+  if (typeof id !== "number" || !Number.isFinite(id)) {
+    throw new Error(
+      "establishRestconfSubscription: the RPC output carries no numeric id",
+    );
+  }
+  const uri = textOf(output["uri"]);
+  if (!uri) {
+    throw new Error(
+      "establishRestconfSubscription: the RPC output carries no uri",
+    );
+  }
+  const revision = textOf(output["replay-start-time-revision"]);
+  return revision
+    ? { id, uri, replayStartTimeRevision: revision }
+    : { id, uri };
 }
 
 export async function establishRestconfSubscription(
@@ -271,22 +286,7 @@ export async function establishRestconfSubscription(
       "establishRestconfSubscription: the RPC returned no readable output",
     );
   }
-  const id = output["id"];
-  if (typeof id !== "number" || !Number.isFinite(id)) {
-    throw new Error(
-      "establishRestconfSubscription: the RPC output carries no numeric id",
-    );
-  }
-  const uri = textOf(output["uri"]);
-  if (!uri) {
-    throw new Error(
-      "establishRestconfSubscription: the RPC output carries no uri",
-    );
-  }
-  const revision = textOf(output["replay-start-time-revision"]);
-  return revision
-    ? { id, uri, replayStartTimeRevision: revision }
-    : { id, uri };
+  return establishedFromOutput(output);
 }
 
 /** Structural client used by the subscription RPCs (establish/modify/delete). */

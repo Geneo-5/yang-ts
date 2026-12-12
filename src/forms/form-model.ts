@@ -377,6 +377,24 @@ function canonicalDecimal64(
   return `${negative ? "-" : ""}${whole}.${fraction}`;
 }
 
+function integerCanonical(
+  value: unknown,
+  bounds: readonly [bigint, bigint],
+): string | undefined {
+  if (typeof value === "number" && !Number.isSafeInteger(value)) {
+    return undefined;
+  }
+  const text = typeof value === "bigint" ? value.toString() : String(value);
+  if (!/^[+-]?\d+$/.test(text)) {
+    return undefined;
+  }
+  const integer = BigInt(text);
+  if (integer < bounds[0] || integer > bounds[1]) {
+    return undefined;
+  }
+  return integer.toString();
+}
+
 function canonicalIntegerLike(
   field: FormField,
   value: unknown,
@@ -395,18 +413,7 @@ function canonicalIntegerLike(
       ? String(value)
       : undefined;
   }
-  if (typeof value === "number" && !Number.isSafeInteger(value)) {
-    return undefined;
-  }
-  const text = typeof value === "bigint" ? value.toString() : String(value);
-  if (!/^[+-]?\d+$/.test(text)) {
-    return undefined;
-  }
-  const integer = BigInt(text);
-  if (integer < bounds[0] || integer > bounds[1]) {
-    return undefined;
-  }
-  return integer.toString();
+  return integerCanonical(value, bounds);
 }
 
 export function canonicalFormOf(

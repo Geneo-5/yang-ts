@@ -46,6 +46,45 @@ export const CONTROL_BY_TYPE: Record<string, FormControlKind> = {
   decimal64: "number",
 };
 
+function unionResult(
+  name: string,
+  typeStatement: YangStatement,
+  owner: YangModule,
+  allModules: readonly YangModule[],
+  stack: Set<string>,
+): ResolvedType {
+  const unionTypes = childrenOf(typeStatement, "type").map((child) =>
+    resolveType(owner, child, allModules, stack),
+  );
+  return {
+    name,
+    layers: [typeStatement],
+    unresolved: unionTypes.some((type) => type.unresolved),
+    unionTypes,
+  };
+}
+
+function qualifiedTarget(
+  name: string,
+  owner: YangModule,
+  allModules: readonly YangModule[],
+): { targetModule: YangModule; typedefName: string } | undefined {
+  const [prefix, localName] = name.split(":", 2);
+  const typedefName = localName ?? "";
+  const importedName = childrenOf(owner, "import").find(
+    (importNode) => childOf(importNode, "prefix")?.argument === prefix,
+  )?.argument;
+  if (!importedName) {
+    return undefined;
+  }
+  const targetModule =
+    allModules.find((module) => module.argument === importedName) ?? owner;
+  if (targetModule.argument !== importedName) {
+    return undefined;
+  }
+  return { targetModule, typedefName };
+}
+
 function resolveType(
   owner: YangModule,
   typeStatement: YangStatement,
@@ -55,15 +94,7 @@ function resolveType(
   const name = typeStatement.argument ?? "";
   if (BUILTIN.has(name)) {
     if (name === "union") {
-      const unionTypes = childrenOf(typeStatement, "type").map((child) =>
-        resolveType(owner, child, allModules, stack),
-      );
-      return {
-        name,
-        layers: [typeStatement],
-        unresolved: unionTypes.some((type) => type.unresolved),
-        unionTypes,
-      };
+      return unionResult(name, typeStatement, owner, allModules, stack);
     }
     return { name, layers: [typeStatement], unresolved: false };
   }
@@ -71,19 +102,12 @@ function resolveType(
   let targetModule = owner;
   let typedefName = name;
   if (name.includes(":")) {
-    const [prefix, localName] = name.split(":", 2);
-    typedefName = localName ?? "";
-    const importedName = childrenOf(owner, "import").find(
-      (importNode) => childOf(importNode, "prefix")?.argument === prefix,
-    )?.argument;
-    if (!importedName) {
+    const qualified = qualifiedTarget(name, owner, allModules);
+    if (!qualified) {
       return { name, layers: [typeStatement], unresolved: true };
     }
-    targetModule =
-      allModules.find((module) => module.argument === importedName) ?? owner;
-    if (targetModule.argument !== importedName) {
-      return { name, layers: [typeStatement], unresolved: true };
-    }
+    targetModule = qualified.targetModule;
+    typedefName = qualified.typedefName;
   }
 
   const key = `${targetModule.argument}:${typedefName}`;
@@ -120,6 +144,74 @@ function findTypedef(
   return visit(module);
 }
 
+function pushRangeLength(
+  layer: YangStatement,
+  ranges: string[],
+  lengths: string[],
+): void {
+  for (const statement of childrenOf(layer, "range")) {
+    ranges.push(statement.argument ?? "");
+  }
+  for (const statement of childrenOf(layer, "length")) {
+    lengths.push(statement.argument ?? "");
+  }
+}
+
+function pushPatterns(
+  layer: YangStatement,
+  patterns: FormPatternRestriction[],
+): void {
+  for (const statement of childrenOf(layer, "pattern")) {
+    patterns.push({
+      expression: statement.argument ?? "",
+      invertMatch: childOf(statement, "modifier")?.argument === "invert-match",
+    });
+  }
+}
+
+function layerRestrictions(
+  layer: YangStatement,
+  ranges: string[],
+  lengths: string[],
+  patterns: FormPatternRestriction[],
+  bases: string[],
+): number | undefined {
+  pushRangeLength(layer, ranges, lengths);
+  pushPatterns(layer, patterns);
+  for (const statement of childrenOf(layer, "base")) {
+    bases.push(statement.argument ?? "");
+  }
+  const digits = childOf(layer, "fraction-digits")?.argument;
+  return digits !== undefined ? Number(digits) : undefined;
+}
+
+function bitsRestriction(resolved: ResolvedType): FormBitRestriction[] {
+  // Positions default to the declaration order of the base bits type (the
+  // last layer, restricted derivation never repositions bits).
+  const bitsLayer = [...resolved.layers]
+    .reverse()
+    .find((layer) => layer.argument === "bits");
+  return bitsLayer
+    ? childrenOf(bitsLayer, "bit").map((bit, index) => {
+        const explicit = childOf(bit, "position")?.argument;
+        return {
+          name: bit.argument ?? "",
+          position: explicit !== undefined ? Number(explicit) : index,
+        };
+      })
+    : [];
+}
+
+function unionMembersFor(resolved: ResolvedType) {
+  return resolved.unionTypes?.map((member) => ({
+    name: member.name,
+    control: CONTROL_BY_TYPE[member.name] ?? ("unsupported" as const),
+    options: optionsFromType(member),
+    unresolved: member.unresolved,
+    restrictions: restrictionsFromType(member),
+  }));
+}
+
 /** Extract the serializable restriction descriptor from the resolved type layers. */
 export function restrictionsFromType(
   resolved: ResolvedType,
@@ -130,48 +222,13 @@ export function restrictionsFromType(
   const bases: string[] = [];
   let fractionDigits: number | undefined;
   for (const layer of resolved.layers) {
-    for (const statement of childrenOf(layer, "range")) {
-      ranges.push(statement.argument ?? "");
-    }
-    for (const statement of childrenOf(layer, "length")) {
-      lengths.push(statement.argument ?? "");
-    }
-    for (const statement of childrenOf(layer, "pattern")) {
-      patterns.push({
-        expression: statement.argument ?? "",
-        invertMatch:
-          childOf(statement, "modifier")?.argument === "invert-match",
-      });
-    }
-    const digits = childOf(layer, "fraction-digits")?.argument;
+    const digits = layerRestrictions(layer, ranges, lengths, patterns, bases);
     if (fractionDigits === undefined && digits !== undefined) {
-      fractionDigits = Number(digits);
-    }
-    for (const statement of childrenOf(layer, "base")) {
-      bases.push(statement.argument ?? "");
+      fractionDigits = digits;
     }
   }
-  // Positions default to the declaration order of the base bits type (the
-  // last layer, restricted derivation never repositions bits).
-  const bitsLayer = [...resolved.layers]
-    .reverse()
-    .find((layer) => layer.argument === "bits");
-  const bits: FormBitRestriction[] = bitsLayer
-    ? childrenOf(bitsLayer, "bit").map((bit, index) => {
-        const explicit = childOf(bit, "position")?.argument;
-        return {
-          name: bit.argument ?? "",
-          position: explicit !== undefined ? Number(explicit) : index,
-        };
-      })
-    : [];
-  const unionMembers = resolved.unionTypes?.map((member) => ({
-    name: member.name,
-    control: CONTROL_BY_TYPE[member.name] ?? ("unsupported" as const),
-    options: optionsFromType(member),
-    unresolved: member.unresolved,
-    restrictions: restrictionsFromType(member),
-  }));
+  const bits = bitsRestriction(resolved);
+  const unionMembers = unionMembersFor(resolved);
   return {
     ranges,
     lengths,

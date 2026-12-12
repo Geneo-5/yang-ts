@@ -80,72 +80,80 @@ export function validateCrossReference(
   return validateSingleCrossReference(field, value, errors, crossReference);
 }
 
-function validateSingleCrossReference(
+function reachedByPath(
+  crossReference: FormCrossReference,
+  schemaNode: NonNullable<ReturnType<typeof findSchemaNodeByPath>>,
+  pathArgument: string,
+  text: string,
+): Element[] | undefined {
+  const compiled = compileModuleExpression(
+    crossReference.schema,
+    schemaNode.module,
+    pathArgument,
+    schemaNode.declaredIn ?? schemaNode.module,
+  );
+  if (!compiled) {
+    return undefined;
+  }
+  try {
+    return compiled
+      .select({ node: crossReference.anchor! })
+      .filter(
+        (child): child is Element =>
+          (child as Node).nodeType === 1 &&
+          (child as Element).textContent === text,
+      );
+  } catch {
+    return undefined;
+  }
+}
+
+function validateLeafref(
+  field: FormField,
+  value: unknown,
+  errors: FormError[],
+  crossReference: FormCrossReference,
+  schemaNode: NonNullable<ReturnType<typeof findSchemaNodeByPath>>,
+): boolean {
+  const text =
+    typeof value === "string" || typeof value === "number"
+      ? String(value)
+      : undefined;
+  if (text === undefined || text === "") {
+    errors.push({
+      code: "type.leafref",
+      message: `${field.label} must be a node reference.`,
+    });
+    return false;
+  }
+  // Evaluate the declared path against the anchor element but match it
+  // against the submitted value: unlike tree validation, the form value is
+  // not committed to the element yet. The path may be declared through the
+  // typedef chain (e.g. if:interface-ref), not only on the node's type.
+  const pathArgument = leafrefPathStatementOf(schemaNode)?.argument;
+  if (!pathArgument) {
+    return true;
+  }
+  const reached = reachedByPath(crossReference, schemaNode, pathArgument, text);
+  if (reached === undefined) {
+    return true;
+  }
+  if (!reached.length) {
+    errors.push({
+      code: "constraint.leafref",
+      message: `${field.label} does not reference an existing node.`,
+    });
+    return false;
+  }
+  return false;
+}
+
+function validateIdentityref(
   field: FormField,
   value: unknown,
   errors: FormError[],
   crossReference: FormCrossReference,
 ): boolean {
-  if (field.yangType !== "leafref" && field.yangType !== "identityref") {
-    return false;
-  }
-  if (field.yangType === "leafref") {
-    if (!crossReference.anchor) {
-      return true;
-    }
-    const schemaNode = findSchemaNodeByPath(crossReference.schema, field.path);
-    if (schemaNode?.resolvedType !== "leafref") {
-      return true;
-    }
-    const text =
-      typeof value === "string" || typeof value === "number"
-        ? String(value)
-        : undefined;
-    if (text === undefined || text === "") {
-      errors.push({
-        code: "type.leafref",
-        message: `${field.label} must be a node reference.`,
-      });
-      return false;
-    }
-    // Evaluate the declared path against the anchor element but match it
-    // against the submitted value: unlike tree validation, the form value is
-    // not committed to the element yet. The path may be declared through the
-    // typedef chain (e.g. if:interface-ref), not only on the node's type.
-    const pathArgument = leafrefPathStatementOf(schemaNode)?.argument;
-    if (!pathArgument) {
-      return true;
-    }
-    const compiled = compileModuleExpression(
-      crossReference.schema,
-      schemaNode.module,
-      pathArgument,
-      schemaNode.declaredIn ?? schemaNode.module,
-    );
-    if (!compiled) {
-      return true;
-    }
-    let reached: Element[];
-    try {
-      reached = compiled
-        .select({ node: crossReference.anchor })
-        .filter(
-          (child): child is Element =>
-            (child as Node).nodeType === 1 &&
-            (child as Element).textContent === text,
-        );
-    } catch {
-      return true;
-    }
-    if (!reached.length) {
-      errors.push({
-        code: "constraint.leafref",
-        message: `${field.label} does not reference an existing node.`,
-      });
-      return false;
-    }
-    return false;
-  }
   // RFC 7950 section 9.10: an identityref evaluates to an identity derived
   // from one of the type's declared bases. Values may be module-qualified
   // ("module:name"), XML-prefixed (resolved through the anchor element's
@@ -179,6 +187,28 @@ function validateSingleCrossReference(
     });
   }
   return false;
+}
+
+function validateSingleCrossReference(
+  field: FormField,
+  value: unknown,
+  errors: FormError[],
+  crossReference: FormCrossReference,
+): boolean {
+  if (field.yangType !== "leafref" && field.yangType !== "identityref") {
+    return false;
+  }
+  if (field.yangType === "leafref") {
+    if (!crossReference.anchor) {
+      return true;
+    }
+    const schemaNode = findSchemaNodeByPath(crossReference.schema, field.path);
+    if (schemaNode?.resolvedType !== "leafref") {
+      return true;
+    }
+    return validateLeafref(field, value, errors, crossReference, schemaNode);
+  }
+  return validateIdentityref(field, value, errors, crossReference);
 }
 
 /** Resolve a base statement's prefix to the declaring module: qualified by module name or by an imported prefix. */
