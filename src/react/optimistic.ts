@@ -65,79 +65,93 @@ export interface OptimisticLocalVerdict {
  * (arrays of records at the `[*]` path) are validated entry by entry with the
  * entry number attached to the problems.
  */
+function pushFieldProblems(
+  problems: OptimisticProblem[],
+  field: FormField,
+  raw: unknown,
+): void {
+  const verdict = validateFormValue(field, raw);
+  for (const error of verdict.errors) {
+    problems.push({
+      path: field.path,
+      code: error.code,
+      message: error.message,
+      pending: false,
+    });
+  }
+  for (const constraint of verdict.pending) {
+    problems.push({
+      path: field.path,
+      code: `pending.${constraint.kind}`,
+      message: constraint.errorMessage ?? constraint.expression,
+      pending: true,
+    });
+  }
+}
+
+function collectListPaths(scoped: readonly FormField[]): Set<string> {
+  const listPaths = new Set<string>();
+  for (const field of scoped) {
+    for (const step of field.path.slice(1).split("/")) {
+      if (step.endsWith("[*]")) {
+        const marker = field.path.indexOf(`/${step}`);
+        listPaths.add(field.path.slice(0, marker + step.length + 1));
+      }
+    }
+  }
+  return listPaths;
+}
+
+function visitScope(
+  scoped: readonly FormField[],
+  scopeValues: FormValues,
+  problems: OptimisticProblem[],
+): void {
+  for (const field of scoped) {
+    const raw = scopeValues[field.path];
+    if (raw === undefined) {
+      continue;
+    } // merge semantics: untouched
+    pushFieldProblems(problems, field, raw);
+  }
+  // List entries: records keyed by full child field paths (the form bridge's
+  // contract); their subtree fields are visited per entry.
+  for (const listPath of collectListPaths(scoped)) {
+    const entries = scopeValues[listPath];
+    if (!Array.isArray(entries)) {
+      continue;
+    }
+    const childFields = scoped.filter((field) =>
+      field.path.startsWith(`${listPath}/`),
+    );
+    entries.forEach((entry, index) => {
+      if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+        problems.push({
+          path: listPath,
+          code: "type.entry",
+          message: `Entry ${index + 1} of '${listPath}' must be a record of field values.`,
+          pending: false,
+        });
+        return;
+      }
+      const before = problems.length;
+      visitScope(childFields, entry as FormValues, problems);
+      for (let at = before; at < problems.length; at++) {
+        problems[at] = {
+          ...problems[at]!,
+          path: `${problems[at]!.path}[#${index + 1}]`,
+        };
+      }
+    });
+  }
+}
+
 export function validateOptimisticValues(
   fields: readonly FormField[],
   values: FormValues,
 ): OptimisticLocalVerdict {
   const problems: OptimisticProblem[] = [];
-  const visit = (
-    scoped: readonly FormField[],
-    scopeValues: FormValues,
-  ): void => {
-    for (const field of scoped) {
-      const raw = scopeValues[field.path];
-      if (raw === undefined) {
-        continue;
-      } // merge semantics: untouched
-      const verdict = validateFormValue(field, raw);
-      for (const error of verdict.errors) {
-        problems.push({
-          path: field.path,
-          code: error.code,
-          message: error.message,
-          pending: false,
-        });
-      }
-      for (const constraint of verdict.pending) {
-        problems.push({
-          path: field.path,
-          code: `pending.${constraint.kind}`,
-          message: constraint.errorMessage ?? constraint.expression,
-          pending: true,
-        });
-      }
-    }
-    // List entries: records keyed by full child field paths (the form bridge's
-    // contract); their subtree fields are visited per entry.
-    const listPaths = new Set<string>();
-    for (const field of scoped) {
-      for (const step of field.path.slice(1).split("/")) {
-        if (step.endsWith("[*]")) {
-          const marker = field.path.indexOf(`/${step}`);
-          listPaths.add(field.path.slice(0, marker + step.length + 1));
-        }
-      }
-    }
-    for (const listPath of listPaths) {
-      const entries = scopeValues[listPath];
-      if (!Array.isArray(entries)) {
-        continue;
-      }
-      const childFields = scoped.filter((field) =>
-        field.path.startsWith(`${listPath}/`),
-      );
-      entries.forEach((entry, index) => {
-        if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
-          problems.push({
-            path: listPath,
-            code: "type.entry",
-            message: `Entry ${index + 1} of '${listPath}' must be a record of field values.`,
-            pending: false,
-          });
-          return;
-        }
-        const before = problems.length;
-        visit(childFields, entry as FormValues);
-        for (let at = before; at < problems.length; at++) {
-          problems[at] = {
-            ...problems[at]!,
-            path: `${problems[at]!.path}[#${index + 1}]`,
-          };
-        }
-      });
-    }
-  };
-  visit(fields, values);
+  visitScope(fields, values, problems);
   const localStatus = problems.some((problem) => !problem.pending)
     ? "invalid"
     : problems.length
@@ -403,6 +417,74 @@ function reconcileResponse(
   };
 }
 
+function blockedVerdictOutcome(
+  verdict: OptimisticLocalVerdict,
+  onIndeterminate: "submit" | "block",
+): OptimisticEditOutcome | undefined {
+  if (verdict.status === "invalid") {
+    return { kind: "blocked", reason: "invalid", verdict };
+  }
+  if (verdict.status === "indeterminate" && onIndeterminate === "block") {
+    return { kind: "blocked", reason: "on-indeterminate", verdict };
+  }
+  return undefined;
+}
+
+function missingClientOutcome(
+  verdict: OptimisticLocalVerdict,
+): OptimisticEditOutcome {
+  return {
+    kind: "failed",
+    verdict,
+    server: {
+      message: "No RESTCONF client configured",
+      name: "RestconfClientMissing",
+      httpStatus: undefined,
+      errorType: undefined,
+      errorTag: undefined,
+      errorPath: undefined,
+      errorMessages: [],
+    },
+  };
+}
+
+function serverFailureOutcome(
+  error: unknown,
+  model: FormModel,
+  verdict: OptimisticLocalVerdict,
+): OptimisticEditOutcome {
+  const errorPath = (error as RestconfRequestError).errorPath;
+  const fieldErrors =
+    errorPath !== undefined
+      ? restconfErrorToFieldPath(model, errorPath)
+      : undefined;
+  const server: OptimisticServerFailure = {
+    message: error instanceof Error ? error.message : String(error),
+    name: (error as { name?: string }).name ?? "Error",
+    httpStatus: (error as { status?: number }).status,
+    errorType: (error as RestconfRequestError).errorType,
+    errorTag: (error as RestconfRequestError).errorTag,
+    errorPath,
+    errorMessages: (error as RestconfRequestError).errorMessages ?? [],
+    ...(fieldErrors !== undefined ? { fieldErrors } : {}),
+  };
+  return { kind: "failed", verdict, server };
+}
+
+function errorOutcome(
+  error: unknown,
+  model: FormModel,
+  verdict: OptimisticLocalVerdict,
+): { status: "idle" | "failed"; outcome: OptimisticEditOutcome } {
+  if ((error as Error)?.name === "AbortError") {
+    return { status: "idle", outcome: { kind: "cancelled" } };
+  }
+  return {
+    status: "failed",
+    outcome: serverFailureOutcome(error, model, verdict),
+  };
+}
+
 export function useOptimisticEdit(options: OptimisticEditOptions) {
   const [state, setState] = useState<OptimisticEditState>({
     status: "idle",
@@ -430,38 +512,13 @@ export function useOptimisticEdit(options: OptimisticEditOptions) {
         onIndeterminate = "submit",
       } = optionsRef.current;
       const verdict = validateOptimisticValues(model.fields, values);
-      if (verdict.status === "invalid") {
-        const outcome: OptimisticEditOutcome = {
-          kind: "blocked",
-          reason: "invalid",
-          verdict,
-        };
-        setState({ status: "blocked", outcome });
-        return outcome;
-      }
-      if (verdict.status === "indeterminate" && onIndeterminate === "block") {
-        const outcome: OptimisticEditOutcome = {
-          kind: "blocked",
-          reason: "on-indeterminate",
-          verdict,
-        };
-        setState({ status: "blocked", outcome });
-        return outcome;
+      const blocked = blockedVerdictOutcome(verdict, onIndeterminate);
+      if (blocked) {
+        setState({ status: "blocked", outcome: blocked });
+        return blocked;
       }
       if (!client) {
-        const outcome: OptimisticEditOutcome = {
-          kind: "failed",
-          verdict,
-          server: {
-            message: "No RESTCONF client configured",
-            name: "RestconfClientMissing",
-            httpStatus: undefined,
-            errorType: undefined,
-            errorTag: undefined,
-            errorPath: undefined,
-            errorMessages: [],
-          },
-        };
+        const outcome = missingClientOutcome(verdict);
         setState({ status: "failed", outcome });
         return outcome;
       }
@@ -516,32 +573,12 @@ export function useOptimisticEdit(options: OptimisticEditOptions) {
         });
         return outcome;
       } catch (error) {
-        if ((error as Error)?.name === "AbortError") {
-          const outcome: OptimisticEditOutcome = { kind: "cancelled" };
-          setState({ status: "idle", outcome });
-          return outcome;
-        }
-        const errorPath = (error as RestconfRequestError).errorPath;
-        const fieldErrors =
-          errorPath !== undefined
-            ? restconfErrorToFieldPath(optionsRef.current.model, errorPath)
-            : undefined;
-        const server: OptimisticServerFailure = {
-          message: error instanceof Error ? error.message : String(error),
-          name: (error as { name?: string }).name ?? "Error",
-          httpStatus: (error as { status?: number }).status,
-          errorType: (error as RestconfRequestError).errorType,
-          errorTag: (error as RestconfRequestError).errorTag,
-          errorPath,
-          errorMessages: (error as RestconfRequestError).errorMessages ?? [],
-          ...(fieldErrors !== undefined ? { fieldErrors } : {}),
-        };
-        const outcome: OptimisticEditOutcome = {
-          kind: "failed",
+        const { status, outcome } = errorOutcome(
+          error,
+          optionsRef.current.model,
           verdict,
-          server,
-        };
-        setState({ status: "failed", outcome });
+        );
+        setState({ status, outcome });
         return outcome;
       }
     },

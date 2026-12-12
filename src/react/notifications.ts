@@ -34,6 +34,56 @@ export interface RestconfNotificationsState {
   error: string | undefined;
 }
 
+function reconnectOption(reconnectKey: string) {
+  return reconnectKey !== "null"
+    ? {
+        reconnect: JSON.parse(reconnectKey) as {
+          delayMs?: number;
+          maxDelayMs?: number;
+        },
+      }
+    : {};
+}
+
+function queryOption(queryKey: string) {
+  return queryKey !== "null"
+    ? {
+        query: JSON.parse(queryKey) as {
+          startTime?: string;
+          stopTime?: string;
+          filter?: string;
+        },
+      }
+    : {};
+}
+
+function notificationStreamOptions(
+  options: UseRestconfNotificationsOptions,
+  queryKey: string,
+  reconnectKey: string,
+) {
+  return {
+    baseUrl: options.baseUrl,
+    ...(options.restconfRoot !== undefined
+      ? { restconfRoot: options.restconfRoot }
+      : {}),
+    ...(options.fetchImpl !== undefined
+      ? { fetchImpl: options.fetchImpl }
+      : {}),
+    ...(options.stream !== undefined ? { stream: options.stream } : {}),
+    ...(options.encoding !== undefined ? { encoding: options.encoding } : {}),
+    ...(options.createEventSource !== undefined
+      ? { createEventSource: options.createEventSource }
+      : {}),
+    ...reconnectOption(reconnectKey),
+    ...queryOption(queryKey),
+    ...(options.withCredentials !== undefined
+      ? { withCredentials: options.withCredentials }
+      : {}),
+    ...(options.signal !== undefined ? { signal: options.signal } : {}),
+  };
+}
+
 export function useRestconfNotifications(
   options: UseRestconfNotificationsOptions,
 ): RestconfNotificationsState & { close: () => void } {
@@ -60,41 +110,7 @@ export function useRestconfNotifications(
     let stream: RestconfNotificationStream;
     try {
       stream = createRestconfNotificationStream({
-        baseUrl: options.baseUrl,
-        ...(options.restconfRoot !== undefined
-          ? { restconfRoot: options.restconfRoot }
-          : {}),
-        ...(options.fetchImpl !== undefined
-          ? { fetchImpl: options.fetchImpl }
-          : {}),
-        ...(options.stream !== undefined ? { stream: options.stream } : {}),
-        ...(options.encoding !== undefined
-          ? { encoding: options.encoding }
-          : {}),
-        ...(options.createEventSource !== undefined
-          ? { createEventSource: options.createEventSource }
-          : {}),
-        ...(reconnectKey !== "null"
-          ? {
-              reconnect: JSON.parse(reconnectKey) as {
-                delayMs?: number;
-                maxDelayMs?: number;
-              },
-            }
-          : {}),
-        ...(queryKey !== "null"
-          ? {
-              query: JSON.parse(queryKey) as {
-                startTime?: string;
-                stopTime?: string;
-                filter?: string;
-              },
-            }
-          : {}),
-        ...(options.withCredentials !== undefined
-          ? { withCredentials: options.withCredentials }
-          : {}),
-        ...(options.signal !== undefined ? { signal: options.signal } : {}),
+        ...notificationStreamOptions(options, queryKey, reconnectKey),
         onStateChange: (next) => {
           if (!cancelled) {
             setState((previous) => ({ ...previous, state: next }));

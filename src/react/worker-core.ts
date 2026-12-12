@@ -17,7 +17,9 @@ import { yangJsonToDocument } from "../restconf/yang-json.js";
 import type {
   YangCompileRequest,
   YangCompileResult,
+  YangValidateJsonRequest,
   YangWorkerRequest,
+  YangWorkerSchemaPayload,
 } from "./worker-protocol.js";
 
 /** The host supplies the DOM parser (browser `DOMParser`, xmldom in tests/SSR). */
@@ -48,6 +50,67 @@ export async function compileSources(
   return { schema, diagnostics: schema.diagnostics };
 }
 
+interface ValidationRequestShape {
+  includeState?: boolean;
+  deadlineMs?: number;
+}
+
+function validationOptions(
+  request: ValidationRequestShape,
+  env: YangTaskEnvironment,
+) {
+  return {
+    ...(request.includeState !== undefined
+      ? { includeState: request.includeState }
+      : {}),
+    ...(request.deadlineMs !== undefined
+      ? { deadlineMs: request.deadlineMs }
+      : {}),
+    ...(env.signal ? { signal: env.signal } : {}),
+  };
+}
+
+async function handleValidateJson(
+  request: YangValidateJsonRequest,
+  env: YangTaskEnvironment,
+): Promise<unknown> {
+  const schema = request.schema as CompiledYangSchema;
+  // The adapter replaces the document's root; an almost-empty placeholder supplies the DOM.
+  const document = yangJsonToDocument(schema, request.json, {
+    document: env.parseXml("<root/>"),
+  });
+  return validateDataTree(schema, document, validationOptions(request, env));
+}
+
+async function handleValidate(
+  request: YangWorkerSchemaPayload,
+  schema: CompiledYangSchema,
+  instance: Document | undefined,
+  env: YangTaskEnvironment,
+): Promise<unknown> {
+  if (!instance) {
+    throw new Error("A validate request requires an `instance` XML string");
+  }
+  return validateDataTree(schema, instance, validationOptions(request, env));
+}
+
+async function handleCandidates(
+  request: YangWorkerSchemaPayload,
+  schema: CompiledYangSchema,
+  instance: Document | undefined,
+  env: YangTaskEnvironment,
+): Promise<unknown> {
+  if (!instance) {
+    throw new Error("A candidates request requires an `instance` XML string");
+  }
+  return evaluateCandidates(
+    schema,
+    instance,
+    request.path ?? "",
+    env.signal ? { signal: env.signal } : {},
+  );
+}
+
 /** Dispatch one request to the engine; throws on unknown kinds (protocol bugs are loud). */
 export async function handleYangTask(
   request: YangWorkerRequest,
@@ -63,50 +126,16 @@ export async function handleYangTask(
     return { schema, diagnostics };
   }
   if (request.kind === "validate-json") {
-    const schema = request.schema as CompiledYangSchema;
-    // The adapter replaces the document's root; an almost-empty placeholder supplies the DOM.
-    const document = yangJsonToDocument(schema, request.json, {
-      document: env.parseXml("<root/>"),
-    });
-    return validateDataTree(schema, document, {
-      ...(request.includeState !== undefined
-        ? { includeState: request.includeState }
-        : {}),
-      ...(request.deadlineMs !== undefined
-        ? { deadlineMs: request.deadlineMs }
-        : {}),
-      ...(env.signal ? { signal: env.signal } : {}),
-    });
+    return handleValidateJson(request, env);
   }
   const schema = request.schema as CompiledYangSchema;
   const instance =
     request.instance === undefined ? undefined : env.parseXml(request.instance);
   switch (request.kind) {
     case "validate":
-      if (!instance) {
-        throw new Error("A validate request requires an `instance` XML string");
-      }
-      return validateDataTree(schema, instance, {
-        ...(request.includeState !== undefined
-          ? { includeState: request.includeState }
-          : {}),
-        ...(request.deadlineMs !== undefined
-          ? { deadlineMs: request.deadlineMs }
-          : {}),
-        ...(env.signal ? { signal: env.signal } : {}),
-      });
+      return handleValidate(request, schema, instance, env);
     case "candidates":
-      if (!instance) {
-        throw new Error(
-          "A candidates request requires an `instance` XML string",
-        );
-      }
-      return evaluateCandidates(
-        schema,
-        instance,
-        request.path ?? "",
-        env.signal ? { signal: env.signal } : {},
-      );
+      return handleCandidates(request, schema, instance, env);
     case "form-model":
       return createFormModel(schema, {});
   }

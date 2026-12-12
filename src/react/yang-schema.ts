@@ -82,6 +82,136 @@ export type YangRestconfSchemaState =
     }
   | { status: "error"; error: string };
 
+function parseBudget(budgetKey: string): ModuleSetBudget | undefined {
+  return budgetKey === "null"
+    ? undefined
+    : (JSON.parse(budgetKey) as ModuleSetBudget);
+}
+
+function createRunController(signal: AbortSignal | undefined): AbortController {
+  const controller = new AbortController();
+  if (signal) {
+    if (signal.aborted) {
+      controller.abort(signal.reason);
+    } else {
+      signal.addEventListener("abort", () => controller.abort(signal.reason), {
+        once: true,
+      });
+    }
+  }
+  return controller;
+}
+
+async function discoverRoot(
+  restconfRoot: string | undefined,
+  baseUrl: string,
+  fetchImpl: typeof fetch | undefined,
+  parseXml: ((text: string) => Document) | undefined,
+): Promise<string> {
+  return (
+    restconfRoot ??
+    (await discoverRestconfRoot({
+      baseUrl,
+      ...(fetchImpl !== undefined ? { fetchImpl } : {}),
+      ...(parseXml !== undefined ? { parseXml } : {}),
+    }))
+  );
+}
+
+interface LoaderSpec {
+  baseUrl: string;
+  root: string;
+  libraryResource: string | undefined;
+  fetchImpl: typeof fetch | undefined;
+  schemaSource:
+    | ((module: {
+        name: string;
+        revision?: string;
+        namespace?: string;
+      }) => Promise<string | undefined> | string | undefined)
+    | undefined;
+  schemaUrlTemplate:
+    | ((module: {
+        name: string;
+        revision?: string;
+        namespace?: string;
+      }) => string)
+    | undefined;
+  getSchema: boolean | undefined;
+  signal: AbortSignal;
+}
+
+function createLoader(spec: LoaderSpec) {
+  return createRestconfModuleLoader({
+    baseUrl: spec.baseUrl,
+    restconfRoot: spec.root,
+    libraryResource: spec.libraryResource ?? "auto",
+    ...(spec.fetchImpl !== undefined ? { fetchImpl: spec.fetchImpl } : {}),
+    ...(spec.schemaSource !== undefined
+      ? { schemaSource: spec.schemaSource }
+      : {}),
+    ...(spec.schemaUrlTemplate !== undefined
+      ? { schemaUrlTemplate: spec.schemaUrlTemplate }
+      : {}),
+    ...(spec.getSchema !== undefined ? { getSchema: spec.getSchema } : {}),
+    signal: spec.signal,
+  });
+}
+
+async function loadDeviationDocs(
+  loader: ReturnType<typeof createRestconfModuleLoader>,
+  names: readonly string[],
+  controller: AbortController,
+): Promise<YangModule[] | undefined> {
+  const deviationDocs: YangModule[] = [];
+  for (const name of names) {
+    const document = await loader.loadModule(name);
+    if (controller.signal.aborted) {
+      return undefined;
+    }
+    if (document === undefined) {
+      throw new Error(
+        `Deviation module '${name}' is missing from the inventory`,
+      );
+    }
+    for (const item of Array.isArray(document) ? document : [document]) {
+      deviationDocs.push(
+        typeof item === "string"
+          ? parseYang(item, { signal: controller.signal })
+          : item,
+      );
+    }
+  }
+  return deviationDocs;
+}
+
+async function resolveSet(
+  rootModule: YangModule,
+  deviationDocs: YangModule[],
+  loader: ReturnType<typeof createRestconfModuleLoader>,
+  budget: ModuleSetBudget | undefined,
+  controller: AbortController,
+) {
+  return resolveModuleSet([rootModule, ...deviationDocs], loader, {
+    ...(budget !== undefined ? { budget } : {}),
+    signal: controller.signal,
+  });
+}
+
+function errorState(
+  error: unknown,
+  cancelled: boolean,
+  controller: AbortController,
+): YangRestconfSchemaState | undefined {
+  if (cancelled || controller.signal.aborted) {
+    return undefined;
+  }
+  return {
+    status: "error",
+    error: error instanceof Error ? error.message : String(error),
+  };
+}
+
 export function useYangRestconfSchema(
   options: UseYangRestconfSchemaOptions,
 ): YangRestconfSchemaState {
@@ -103,43 +233,28 @@ export function useYangRestconfSchema(
   });
 
   useEffect(() => {
-    const budget =
-      budgetKey === "null"
-        ? undefined
-        : (JSON.parse(budgetKey) as ModuleSetBudget);
-    const controller = new AbortController();
-    if (signal) {
-      if (signal.aborted) {
-        controller.abort(signal.reason);
-      } else {
-        signal.addEventListener(
-          "abort",
-          () => controller.abort(signal.reason),
-          { once: true },
-        );
-      }
-    }
+    const budget = parseBudget(budgetKey);
+    const controller = createRunController(signal);
     let cancelled = false;
     const run = async (): Promise<void> => {
       try {
-        const root =
-          restconfRoot ??
-          (await discoverRestconfRoot({
-            baseUrl,
-            ...(fetchImpl !== undefined ? { fetchImpl } : {}),
-            ...(parseXml !== undefined ? { parseXml } : {}),
-          }));
+        const root = await discoverRoot(
+          restconfRoot,
+          baseUrl,
+          fetchImpl,
+          parseXml,
+        );
         if (controller.signal.aborted) {
           return;
         }
-        const loader = createRestconfModuleLoader({
+        const loader = createLoader({
           baseUrl,
-          restconfRoot: root,
-          libraryResource: libraryResource ?? "auto",
-          ...(fetchImpl !== undefined ? { fetchImpl } : {}),
-          ...(schemaSource !== undefined ? { schemaSource } : {}),
-          ...(schemaUrlTemplate !== undefined ? { schemaUrlTemplate } : {}),
-          ...(getSchema !== undefined ? { getSchema } : {}),
+          root,
+          libraryResource,
+          fetchImpl,
+          schemaSource,
+          schemaUrlTemplate,
+          getSchema,
           signal: controller.signal,
         });
         const inventory = await loader.inventory();
@@ -147,33 +262,23 @@ export function useYangRestconfSchema(
           return;
         }
         const inputs = compileInputsFromInventory(inventory);
-        const deviationDocs: YangModule[] = [];
-        for (const name of inputs.deviationModules) {
-          const document = await loader.loadModule(name);
-          if (controller.signal.aborted) {
-            return;
-          }
-          if (document === undefined) {
-            throw new Error(
-              `Deviation module '${name}' is missing from the inventory`,
-            );
-          }
-          for (const item of Array.isArray(document) ? document : [document]) {
-            deviationDocs.push(
-              typeof item === "string"
-                ? parseYang(item, { signal: controller.signal })
-                : item,
-            );
-          }
-        }
-        const rootModule = parseYang(rootSource, { signal: controller.signal });
-        const set = await resolveModuleSet(
-          [rootModule, ...deviationDocs],
+        const deviationDocs = await loadDeviationDocs(
           loader,
-          {
-            ...(budget !== undefined ? { budget } : {}),
-            signal: controller.signal,
-          },
+          inputs.deviationModules,
+          controller,
+        );
+        if (deviationDocs === undefined) {
+          return;
+        }
+        const rootModule = parseYang(rootSource, {
+          signal: controller.signal,
+        });
+        const set = await resolveSet(
+          rootModule,
+          deviationDocs,
+          loader,
+          budget,
+          controller,
         );
         if (controller.signal.aborted) {
           return;
@@ -192,11 +297,9 @@ export function useYangRestconfSchema(
           });
         }
       } catch (error) {
-        if (!cancelled && !controller.signal.aborted) {
-          setState({
-            status: "error",
-            error: error instanceof Error ? error.message : String(error),
-          });
+        const next = errorState(error, cancelled, controller);
+        if (next) {
+          setState(next);
         }
       }
     };

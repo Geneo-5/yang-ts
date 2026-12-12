@@ -74,6 +74,64 @@ function missingOutcome(
   };
 }
 
+function buildInvokeRequest(
+  operation: FormRpcOperation,
+  options: RestconfOperationOptions,
+  input: Record<string, unknown> | undefined,
+) {
+  return operation.kind === "action"
+    ? createRestconfActionRequest(
+        operation,
+        options.path ?? [],
+        input,
+        options.restconfRoot,
+      )
+    : createRestconfRpcRequest(operation, input, options.restconfRoot);
+}
+
+function wireHostSignal(
+  hostSignal: AbortSignal | undefined,
+  controller: AbortController,
+): void {
+  if (hostSignal) {
+    if (hostSignal.aborted) {
+      controller.abort(hostSignal.reason);
+    } else {
+      hostSignal.addEventListener(
+        "abort",
+        () => controller.abort(hostSignal.reason),
+        { once: true },
+      );
+    }
+  }
+}
+
+function sendExtras(
+  options: RestconfOperationOptions,
+  controller: AbortController,
+): RestconfSendOptions {
+  return {
+    ...(options.headers !== undefined ? { headers: options.headers } : {}),
+    ...(options.timeoutMs !== undefined
+      ? { timeoutMs: options.timeoutMs }
+      : {}),
+    signal: controller.signal,
+  };
+}
+
+function failureOutcome(error: unknown): RestconfOperationOutcome {
+  const typed = error as RestconfRequestError;
+  return {
+    kind: "failed",
+    message: error instanceof Error ? error.message : String(error),
+    name: (error as { name?: string }).name ?? "Error",
+    httpStatus: (error as { status?: number }).status,
+    errorType: typed.errorType,
+    errorTag: typed.errorTag,
+    errorMessages: typed.errorMessages ?? [],
+  };
+}
+
 export function useRestconfOperation(
   client: RestconfClient | undefined,
   operation: FormRpcOperation | undefined,
@@ -130,43 +188,16 @@ export function useRestconfOperation(
       // Structural build stays OUTSIDE the try: a wrong parent path or an input
       // on a no-input operation is a programmer error and rejects, mirroring
       // useOptimisticEdit — state is left untouched.
-      const request =
-        currentOperation.kind === "action"
-          ? createRestconfActionRequest(
-              currentOperation,
-              currentOptions.path ?? [],
-              input,
-              currentOptions.restconfRoot,
-            )
-          : createRestconfRpcRequest(
-              currentOperation,
-              input,
-              currentOptions.restconfRoot,
-            );
+      const request = buildInvokeRequest(
+        currentOperation,
+        currentOptions,
+        input,
+      );
       const controller = new AbortController();
       controllerRef.current = controller;
-      const hostSignal = currentOptions.signal;
-      if (hostSignal) {
-        if (hostSignal.aborted) {
-          controller.abort(hostSignal.reason);
-        } else {
-          hostSignal.addEventListener(
-            "abort",
-            () => controller.abort(hostSignal.reason),
-            { once: true },
-          );
-        }
-      }
+      wireHostSignal(currentOptions.signal, controller);
       setState({ status: "sending", output: undefined, outcome: undefined });
-      const extras: RestconfSendOptions = {
-        ...(currentOptions.headers !== undefined
-          ? { headers: currentOptions.headers }
-          : {}),
-        ...(currentOptions.timeoutMs !== undefined
-          ? { timeoutMs: currentOptions.timeoutMs }
-          : {}),
-        signal: controller.signal,
-      };
+      const extras = sendExtras(currentOptions, controller);
       try {
         const response = await currentClient.send(request, extras);
         const body = await response.json();
@@ -184,16 +215,7 @@ export function useRestconfOperation(
           setState({ status: "idle", output: undefined, outcome });
           return outcome;
         }
-        const typed = error as RestconfRequestError;
-        const outcome: RestconfOperationOutcome = {
-          kind: "failed",
-          message: error instanceof Error ? error.message : String(error),
-          name: (error as { name?: string }).name ?? "Error",
-          httpStatus: (error as { status?: number }).status,
-          errorType: typed.errorType,
-          errorTag: typed.errorTag,
-          errorMessages: typed.errorMessages ?? [],
-        };
+        const outcome = failureOutcome(error);
         setState({ status: "error", output: undefined, outcome });
         return outcome;
       } finally {

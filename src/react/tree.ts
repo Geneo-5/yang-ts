@@ -107,6 +107,45 @@ function reconcileExpansions(
   return next;
 }
 
+function staleRead(mounted: boolean, signal: AbortSignal | undefined): boolean {
+  return !mounted || Boolean(signal?.aborted);
+}
+
+function expansionSegment(
+  schema: CompiledYangSchema,
+  list: string,
+  keys: readonly unknown[],
+): YangPathSegment {
+  const listNode = findSchemaListNode(schema, list);
+  return {
+    name: listNode.name,
+    module: listNode.module,
+    keys: keys.map((value, index) => ({
+      name: listNode.keys[index]!,
+      value: value as RestconfScalar,
+    })),
+  };
+}
+
+function applyConditionalHeaders(
+  response: { headers: { get(name: string): string | null } },
+  expansion: RestconfTreeExpansion,
+): void {
+  const etag = response.headers.get("etag");
+  const lastModified = response.headers.get("last-modified");
+  if (etag) {
+    expansion.etag = etag;
+  }
+  if (lastModified) {
+    expansion.lastModified = lastModified;
+  }
+}
+
+function goneExpansion(error: unknown): RestconfTreeExpansion {
+  const gone = error instanceof RestconfRequestError && error.status === 404;
+  return { status: gone ? "gone" : "error", error };
+}
+
 export function useRestconfTree(
   options: UseRestconfTreeOptions,
 ): UseRestconfTreeResult {
@@ -164,15 +203,7 @@ export function useRestconfTree(
     }
     setExpansions((prev) => ({ ...prev, [id]: { status: "loading" } }));
     try {
-      const listNode = findSchemaListNode(ctx.schema, ctx.list);
-      const segment: YangPathSegment = {
-        name: listNode.name,
-        module: listNode.module,
-        keys: entry.keys.map((value, index) => ({
-          name: listNode.keys[index]!,
-          value: value as RestconfScalar,
-        })),
-      };
+      const segment = expansionSegment(ctx.schema, ctx.list, entry.keys);
       const request = createRestconfGetRequest(
         [...ctx.parentPath, segment],
         ctx.restconfRoot ?? "/restconf",
@@ -182,32 +213,20 @@ export function useRestconfTree(
         ctx.signal ? { signal: ctx.signal } : undefined,
       );
       const body = await response.json();
-      if (!mountedRef.current || ctx.signal?.aborted) {
+      if (staleRead(mountedRef.current, ctx.signal)) {
         return;
       }
       const expansion: RestconfTreeExpansion = {
         status: "expanded",
         data: body,
       };
-      const etag = response.headers.get("etag");
-      const lastModified = response.headers.get("last-modified");
-      if (etag) {
-        expansion.etag = etag;
-      }
-      if (lastModified) {
-        expansion.lastModified = lastModified;
-      }
+      applyConditionalHeaders(response, expansion);
       setExpansions((prev) => ({ ...prev, [id]: expansion }));
     } catch (error) {
-      if (!mountedRef.current || ctx.signal?.aborted) {
+      if (staleRead(mountedRef.current, ctx.signal)) {
         return;
       }
-      const gone =
-        error instanceof RestconfRequestError && error.status === 404;
-      setExpansions((prev) => ({
-        ...prev,
-        [id]: { status: gone ? "gone" : "error", error },
-      }));
+      setExpansions((prev) => ({ ...prev, [id]: goneExpansion(error) }));
     }
   }, []);
 

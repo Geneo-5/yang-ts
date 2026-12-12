@@ -146,163 +146,229 @@ function choiceControl(
   return fieldset(spec, children, props.className);
 }
 
-function fieldControl(
+function switchControl(
   spec: YangFieldSpec,
   props: YangFieldProps,
   name: string,
 ): ReactElement {
   const { value, onChange } = props;
-  const disabled = spec.readOnly;
+  return createElement("input", {
+    type: "checkbox",
+    role: "switch",
+    name,
+    title: spec.help,
+    "aria-label": spec.label,
+    className: props.className,
+    checked: value === true,
+    disabled: spec.readOnly,
+    onChange: (event: ChangeEvent<HTMLInputElement>) =>
+      onChange(event.target.checked),
+  });
+}
+
+function presenceControl(
+  spec: YangFieldSpec,
+  props: YangFieldProps,
+  name: string,
+): ReactElement {
+  const { value, onChange } = props;
+  const present = value !== undefined && value !== null;
+  return createElement("input", {
+    type: "checkbox",
+    name,
+    title: spec.help,
+    "aria-label": spec.label,
+    className: props.className,
+    checked: present,
+    disabled: spec.readOnly,
+    onChange: (event: ChangeEvent<HTMLInputElement>) =>
+      onChange(event.target.checked ? [null] : undefined),
+  });
+}
+
+function radioGroupControl(
+  spec: YangFieldSpec,
+  props: YangFieldProps,
+  name: string,
+): ReactElement {
+  const { value, onChange } = props;
+  const children: ReactNode[] = (spec.options ?? []).map((option) =>
+    createElement(
+      "label",
+      { key: option.value },
+      createElement("input", {
+        type: "radio",
+        name,
+        value: option.value,
+        checked: value === option.value,
+        disabled: spec.readOnly,
+        onChange: () => onChange(option.value),
+      }),
+      ` ${option.label}`,
+    ),
+  );
+  return fieldset(spec, children, props.className);
+}
+
+function selectControl(
+  spec: YangFieldSpec,
+  props: YangFieldProps,
+  name: string,
+): ReactElement {
+  const { value, onChange } = props;
+  return createElement(
+    "select",
+    {
+      name,
+      title: spec.help,
+      "aria-label": spec.label,
+      className: props.className,
+      value: typeof value === "string" ? value : "",
+      disabled: spec.readOnly,
+      onChange: (event: ChangeEvent<HTMLSelectElement>) =>
+        onChange(event.target.value),
+    },
+    ...(spec.options ?? []).map((option) =>
+      createElement(
+        "option",
+        { key: option.value, value: option.value },
+        option.label,
+      ),
+    ),
+  );
+}
+
+function checkboxGroupControl(
+  spec: YangFieldSpec,
+  props: YangFieldProps,
+  name: string,
+): ReactElement {
+  const { value, onChange } = props;
+  const selected = Array.isArray(value) ? value : [];
+  const options = spec.options ?? [];
+  const children: ReactNode[] = options.map((option) =>
+    createElement(
+      "label",
+      { key: option.value },
+      createElement("input", {
+        type: "checkbox",
+        name,
+        value: option.value,
+        checked: selected.includes(option.value),
+        disabled: spec.readOnly,
+        onChange: (event: ChangeEvent<HTMLInputElement>) => {
+          const next = new Set(selected);
+          if (event.target.checked) {
+            next.add(option.value);
+          } else {
+            next.delete(option.value);
+          }
+          onChange(
+            options
+              .filter((candidate) => next.has(candidate.value))
+              .map((candidate) => candidate.value),
+          );
+        },
+      }),
+      ` ${option.label}`,
+    ),
+  );
+  return fieldset(spec, children, props.className);
+}
+
+function numberControl(
+  spec: YangFieldSpec,
+  props: YangFieldProps,
+  name: string,
+): ReactElement {
+  const { value, onChange } = props;
+  const numeric =
+    typeof value === "number" && Number.isFinite(value) ? value : undefined;
+  return createElement("input", {
+    type: "number",
+    name,
+    title: spec.help,
+    "aria-label": spec.label,
+    className: props.className,
+    min: spec.min,
+    max: spec.max,
+    step: spec.step,
+    value: numeric === undefined ? "" : String(numeric),
+    disabled: spec.readOnly,
+    onChange: (event: ChangeEvent<HTMLInputElement>) => {
+      const text = event.target.value;
+      if (text === "") {
+        onChange(undefined);
+        return;
+      }
+      const parsed = Number(text);
+      onChange(Number.isFinite(parsed) ? parsed : undefined);
+    },
+  });
+}
+
+function textControl(
+  spec: YangFieldSpec,
+  props: YangFieldProps,
+  name: string,
+): ReactElement {
+  const { value, onChange } = props;
+  return createElement("input", {
+    type: "text",
+    name,
+    title: spec.help,
+    "aria-label": spec.label,
+    className: props.className,
+    inputMode: spec.inputmode,
+    pattern: spec.pattern,
+    minLength: spec.minLength,
+    maxLength: spec.maxLength,
+    value: typeof value === "string" ? value : "",
+    disabled: spec.readOnly,
+    onChange: (event: ChangeEvent<HTMLInputElement>) =>
+      onChange(event.target.value),
+  });
+}
+
+function unsupportedControl(
+  spec: YangFieldSpec,
+  props: YangFieldProps,
+  name: string,
+): ReactElement {
+  const { value } = props;
+  return createElement("input", {
+    type: "text",
+    name,
+    title: `${spec.yangType || "unknown"}: ${spec.reason ?? "unsupported"}`,
+    "aria-label": spec.label,
+    className: props.className,
+    value: value == null ? "" : String(value),
+    disabled: true,
+  });
+}
+
+function fieldControl(
+  spec: YangFieldSpec,
+  props: YangFieldProps,
+  name: string,
+): ReactElement {
   switch (spec.widget) {
     case "switch":
-      return createElement("input", {
-        type: "checkbox",
-        role: "switch",
-        name,
-        title: spec.help,
-        "aria-label": spec.label,
-        className: props.className,
-        checked: value === true,
-        disabled,
-        onChange: (event: ChangeEvent<HTMLInputElement>) =>
-          onChange(event.target.checked),
-      });
-    case "presence": {
-      const present = value !== undefined && value !== null;
-      return createElement("input", {
-        type: "checkbox",
-        name,
-        title: spec.help,
-        "aria-label": spec.label,
-        className: props.className,
-        checked: present,
-        disabled,
-        onChange: (event: ChangeEvent<HTMLInputElement>) =>
-          onChange(event.target.checked ? [null] : undefined),
-      });
-    }
-    case "radio-group": {
-      const children: ReactNode[] = (spec.options ?? []).map((option) =>
-        createElement(
-          "label",
-          { key: option.value },
-          createElement("input", {
-            type: "radio",
-            name,
-            value: option.value,
-            checked: value === option.value,
-            disabled,
-            onChange: () => onChange(option.value),
-          }),
-          ` ${option.label}`,
-        ),
-      );
-      return fieldset(spec, children, props.className);
-    }
+      return switchControl(spec, props, name);
+    case "presence":
+      return presenceControl(spec, props, name);
+    case "radio-group":
+      return radioGroupControl(spec, props, name);
     case "select":
-      return createElement(
-        "select",
-        {
-          name,
-          title: spec.help,
-          "aria-label": spec.label,
-          className: props.className,
-          value: typeof value === "string" ? value : "",
-          disabled,
-          onChange: (event: ChangeEvent<HTMLSelectElement>) =>
-            onChange(event.target.value),
-        },
-        ...(spec.options ?? []).map((option) =>
-          createElement(
-            "option",
-            { key: option.value, value: option.value },
-            option.label,
-          ),
-        ),
-      );
-    case "checkbox-group": {
-      const selected = Array.isArray(value) ? value : [];
-      const options = spec.options ?? [];
-      const children: ReactNode[] = options.map((option) =>
-        createElement(
-          "label",
-          { key: option.value },
-          createElement("input", {
-            type: "checkbox",
-            name,
-            value: option.value,
-            checked: selected.includes(option.value),
-            disabled,
-            onChange: (event: ChangeEvent<HTMLInputElement>) => {
-              const next = new Set(selected);
-              if (event.target.checked) {
-                next.add(option.value);
-              } else {
-                next.delete(option.value);
-              }
-              onChange(
-                options
-                  .filter((candidate) => next.has(candidate.value))
-                  .map((candidate) => candidate.value),
-              );
-            },
-          }),
-          ` ${option.label}`,
-        ),
-      );
-      return fieldset(spec, children, props.className);
-    }
-    case "number": {
-      const numeric =
-        typeof value === "number" && Number.isFinite(value) ? value : undefined;
-      return createElement("input", {
-        type: "number",
-        name,
-        title: spec.help,
-        "aria-label": spec.label,
-        className: props.className,
-        min: spec.min,
-        max: spec.max,
-        step: spec.step,
-        value: numeric === undefined ? "" : String(numeric),
-        disabled,
-        onChange: (event: ChangeEvent<HTMLInputElement>) => {
-          const text = event.target.value;
-          if (text === "") {
-            onChange(undefined);
-            return;
-          }
-          const parsed = Number(text);
-          onChange(Number.isFinite(parsed) ? parsed : undefined);
-        },
-      });
-    }
+      return selectControl(spec, props, name);
+    case "checkbox-group":
+      return checkboxGroupControl(spec, props, name);
+    case "number":
+      return numberControl(spec, props, name);
     case "text":
-      return createElement("input", {
-        type: "text",
-        name,
-        title: spec.help,
-        "aria-label": spec.label,
-        className: props.className,
-        inputMode: spec.inputmode,
-        pattern: spec.pattern,
-        minLength: spec.minLength,
-        maxLength: spec.maxLength,
-        value: typeof value === "string" ? value : "",
-        disabled,
-        onChange: (event: ChangeEvent<HTMLInputElement>) =>
-          onChange(event.target.value),
-      });
+      return textControl(spec, props, name);
     default:
-      return createElement("input", {
-        type: "text",
-        name,
-        title: `${spec.yangType || "unknown"}: ${spec.reason ?? "unsupported"}`,
-        "aria-label": spec.label,
-        className: props.className,
-        value: value == null ? "" : String(value),
-        disabled: true,
-      });
+      return unsupportedControl(spec, props, name);
   }
 }
 

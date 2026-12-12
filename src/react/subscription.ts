@@ -66,6 +66,64 @@ export interface RestconfSubscriptionHookState {
   uri: string | undefined;
 }
 
+function headersOption(
+  headersIsProvider: boolean,
+  headersKey: string | undefined,
+  headers: RestconfHeaderSource | undefined,
+) {
+  if (headersIsProvider) {
+    return { headers: headers as RestconfHeaderSource };
+  }
+  if (headersKey !== "null" && headersKey !== undefined) {
+    return { headers: JSON.parse(headersKey) as Record<string, string> };
+  }
+  return {};
+}
+
+function reconnectOption(reconnectKey: string) {
+  return reconnectKey !== "null"
+    ? {
+        reconnect: JSON.parse(reconnectKey) as {
+          delayMs?: number;
+          maxDelayMs?: number;
+        },
+      }
+    : {};
+}
+
+function subscriptionOptions(
+  options: UseRestconfSubscriptionOptions,
+  filterKey: string,
+  reconnectKey: string,
+  headersIsProvider: boolean,
+  headersKey: string | undefined,
+) {
+  return {
+    client: options.client,
+    stream: options.stream,
+    ...(filterKey !== "null"
+      ? { filter: JSON.parse(filterKey) as EstablishSubscriptionFilter }
+      : {}),
+    ...(options.replayStartTime !== undefined
+      ? { replayStartTime: options.replayStartTime }
+      : {}),
+    ...(options.stopTime !== undefined ? { stopTime: options.stopTime } : {}),
+    ...(options.encoding !== undefined ? { encoding: options.encoding } : {}),
+    ...(options.restconfRoot !== undefined
+      ? { restconfRoot: options.restconfRoot }
+      : {}),
+    ...headersOption(headersIsProvider, headersKey, options.headers),
+    ...(options.credentials !== undefined
+      ? { credentials: options.credentials }
+      : {}),
+    ...(options.fetchImpl !== undefined
+      ? { fetchImpl: options.fetchImpl }
+      : {}),
+    ...reconnectOption(reconnectKey),
+    ...(options.signal !== undefined ? { signal: options.signal } : {}),
+  };
+}
+
 export function useRestconfSubscription(
   options: UseRestconfSubscriptionOptions,
 ): RestconfSubscriptionHookState & { close: () => void } {
@@ -98,39 +156,13 @@ export function useRestconfSubscription(
   useEffect(() => {
     let cancelled = false;
     const subscription = createRestconfSubscription({
-      client: options.client,
-      stream: options.stream,
-      ...(filterKey !== "null"
-        ? { filter: JSON.parse(filterKey) as EstablishSubscriptionFilter }
-        : {}),
-      ...(options.replayStartTime !== undefined
-        ? { replayStartTime: options.replayStartTime }
-        : {}),
-      ...(options.stopTime !== undefined ? { stopTime: options.stopTime } : {}),
-      ...(options.encoding !== undefined ? { encoding: options.encoding } : {}),
-      ...(options.restconfRoot !== undefined
-        ? { restconfRoot: options.restconfRoot }
-        : {}),
-      ...(headersIsProvider
-        ? { headers: options.headers as RestconfHeaderSource }
-        : headersKey !== "null" && headersKey !== undefined
-          ? { headers: JSON.parse(headersKey) as Record<string, string> }
-          : {}),
-      ...(options.credentials !== undefined
-        ? { credentials: options.credentials }
-        : {}),
-      ...(options.fetchImpl !== undefined
-        ? { fetchImpl: options.fetchImpl }
-        : {}),
-      ...(reconnectKey !== "null"
-        ? {
-            reconnect: JSON.parse(reconnectKey) as {
-              delayMs?: number;
-              maxDelayMs?: number;
-            },
-          }
-        : {}),
-      ...(options.signal !== undefined ? { signal: options.signal } : {}),
+      ...subscriptionOptions(
+        options,
+        filterKey,
+        reconnectKey,
+        headersIsProvider,
+        headersKey,
+      ),
       onNotification: (notification) => {
         if (cancelled) {
           return;
