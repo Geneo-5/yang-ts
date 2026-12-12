@@ -339,6 +339,21 @@ function hasClassEscape(body: string): boolean {
  * Translate a character-class body that is exactly one escape into a
  * whole-class regex source. Returns `undefined` for any other body.
  */
+const WHOLE_CLASS_ESCAPES: Record<string, (negated: boolean) => string> = {
+  "\\D": (n) => (n ? "[\\p{Nd}]" : "[^\\p{Nd}]"),
+  "\\S": (n) => (n ? "[\\x20\\x09\\x0A\\x0D]" : "[^\\x20\\x09\\x0A\\x0D]"),
+  "\\s": (n) => (n ? "[^\\x20\\x09\\x0A\\x0D]" : "[\\x20\\x09\\x0A\\x0D]"),
+  "\\w": (n) => (n ? "[\\p{P}\\p{Z}\\p{C}]" : "[^\\p{P}\\p{Z}\\p{C}]"),
+  "\\W": (n) => (n ? "[^\\p{P}\\p{Z}\\p{C}]" : "[\\p{P}\\p{Z}\\p{C}]"),
+  "\\d": (n) => (n ? "[^\\p{Nd}]" : "[\\p{Nd}]"),
+  "\\i": (n) =>
+    n ? `[^${NAME_START_CHAR_INNER}]` : `[${NAME_START_CHAR_INNER}]`,
+  "\\I": (n) =>
+    n ? `[${NAME_START_CHAR_INNER}]` : `[^${NAME_START_CHAR_INNER}]`,
+  "\\c": (n) => (n ? `[^${NAME_CHAR_INNER}]` : `[${NAME_CHAR_INNER}]`),
+  "\\C": (n) => (n ? `[${NAME_CHAR_INNER}]` : `[^${NAME_CHAR_INNER}]`),
+};
+
 function translateWholeClass(body: string): string | undefined {
   let negated = false;
   let b = body;
@@ -346,39 +361,9 @@ function translateWholeClass(body: string): string | undefined {
     negated = true;
     b = b.slice(1);
   }
-  if (b === "\\D") {
-    return negated ? "[\\p{Nd}]" : "[^\\p{Nd}]";
-  }
-  if (b === "\\S") {
-    return negated ? "[\\x20\\x09\\x0A\\x0D]" : "[^\\x20\\x09\\x0A\\x0D]";
-  }
-  if (b === "\\s") {
-    return negated ? "[^\\x20\\x09\\x0A\\x0D]" : "[\\x20\\x09\\x0A\\x0D]";
-  }
-  if (b === "\\w") {
-    return negated ? "[\\p{P}\\p{Z}\\p{C}]" : "[^\\p{P}\\p{Z}\\p{C}]";
-  }
-  if (b === "\\W") {
-    return negated ? "[^\\p{P}\\p{Z}\\p{C}]" : "[\\p{P}\\p{Z}\\p{C}]";
-  }
-  if (b === "\\d") {
-    return negated ? "[^\\p{Nd}]" : "[\\p{Nd}]";
-  }
-  if (b === "\\i") {
-    return negated
-      ? `[^${NAME_START_CHAR_INNER}]`
-      : `[${NAME_START_CHAR_INNER}]`;
-  }
-  if (b === "\\I") {
-    return negated
-      ? `[${NAME_START_CHAR_INNER}]`
-      : `[^${NAME_START_CHAR_INNER}]`;
-  }
-  if (b === "\\c") {
-    return negated ? `[^${NAME_CHAR_INNER}]` : `[${NAME_CHAR_INNER}]`;
-  }
-  if (b === "\\C") {
-    return negated ? `[${NAME_CHAR_INNER}]` : `[^${NAME_CHAR_INNER}]`;
+  const emit = WHOLE_CLASS_ESCAPES[b];
+  if (emit !== undefined) {
+    return emit(negated);
   }
   if (b.startsWith("\\P{") && b.endsWith("}")) {
     const prop = b.slice(3, -1);
