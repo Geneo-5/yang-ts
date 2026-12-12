@@ -132,6 +132,78 @@ export function discoverMountPointInstances(
 ): DiscoveredMountInstance[] {
   const found: DiscoveredMountInstance[] = [];
 
+  const pushMountPoint = (
+    node: CompiledSchemaNode,
+    element: Element,
+    segments: readonly YangPathSegment[] | undefined,
+    poisonReason?: string,
+  ): boolean => {
+    const label = node.mountPoint!.argument?.trim() ?? node.name;
+    if (segments === undefined) {
+      found.push({
+        key: `${node.module}:${label}`,
+        mountPoint: node,
+        reason: poisonReason ?? `list '${node.path}' has no readable keys`,
+      });
+      return true;
+    }
+    const { segment, reason } = segmentOf(schema, node, element);
+    if (!segment) {
+      found.push({
+        key: `${node.module}:${label}`,
+        mountPoint: node,
+        reason: reason ?? `list '${node.path}' has no readable keys`,
+      });
+      return true;
+    }
+    found.push({
+      key: `${node.module}:${label}`,
+      mountPoint: node,
+      path: [...segments, segment],
+    });
+    return true;
+  };
+  const nextSegmentsFor = (
+    node: CompiledSchemaNode,
+    element: Element,
+    segments: readonly YangPathSegment[] | undefined,
+    poisonReason?: string,
+  ): {
+    next: readonly YangPathSegment[] | undefined;
+    nextPoison: string | undefined;
+  } => {
+    if (segments === undefined) {
+      return { next: undefined, nextPoison: poisonReason };
+    }
+    const { segment, reason } = segmentOf(schema, node, element);
+    if (!segment) {
+      return {
+        next: undefined,
+        nextPoison: reason ?? `list '${node.path}' has no readable keys`,
+      };
+    }
+    return { next: [...segments, segment], nextPoison: poisonReason };
+  };
+  const visitChoiceMembers = (
+    child: CompiledSchemaNode,
+    element: Element,
+    next: readonly YangPathSegment[] | undefined,
+    nextPoison: string | undefined,
+  ): void => {
+    for (const member of child.children) {
+      if (member.kind === "case") {
+        for (const caseMember of member.children) {
+          for (const entry of elementChildrenOf(element, caseMember)) {
+            visit(caseMember, entry, next, nextPoison);
+          }
+        }
+      } else {
+        for (const entry of elementChildrenOf(element, member)) {
+          visit(member, entry, next, nextPoison);
+        }
+      }
+    }
+  };
   const visit = (
     node: CompiledSchemaNode,
     element: Element,
@@ -139,60 +211,22 @@ export function discoverMountPointInstances(
     poisonReason?: string,
   ): void => {
     if (node.mountPoint) {
-      const label = node.mountPoint.argument?.trim() ?? node.name;
-      if (segments === undefined) {
-        found.push({
-          key: `${node.module}:${label}`,
-          mountPoint: node,
-          reason: poisonReason ?? `list '${node.path}' has no readable keys`,
-        });
-        return;
-      }
-      const { segment, reason } = segmentOf(schema, node, element);
-      if (!segment) {
-        found.push({
-          key: `${node.module}:${label}`,
-          mountPoint: node,
-          reason: reason ?? `list '${node.path}' has no readable keys`,
-        });
-        return;
-      }
-      found.push({
-        key: `${node.module}:${label}`,
-        mountPoint: node,
-        path: [...segments, segment],
-      });
-      return; // mounted data below is not parent-defined — stop here
+      // mounted data below is not parent-defined — stop here
+      pushMountPoint(node, element, segments, poisonReason);
+      return;
     }
     if (node.kind !== "container" && node.kind !== "list") {
       return;
     } // leaves carry no children
-    let next: readonly YangPathSegment[] | undefined;
-    let nextPoison = poisonReason;
-    if (segments !== undefined) {
-      const { segment, reason } = segmentOf(schema, node, element);
-      if (!segment) {
-        next = undefined;
-        nextPoison = reason ?? `list '${node.path}' has no readable keys`;
-      } else {
-        next = [...segments, segment];
-      }
-    }
+    const { next, nextPoison } = nextSegmentsFor(
+      node,
+      element,
+      segments,
+      poisonReason,
+    );
     for (const child of node.children) {
       if (child.kind === "choice" || child.kind === "case") {
-        for (const member of child.children) {
-          if (member.kind === "case") {
-            for (const caseMember of member.children) {
-              for (const entry of elementChildrenOf(element, caseMember)) {
-                visit(caseMember, entry, next, nextPoison);
-              }
-            }
-          } else {
-            for (const entry of elementChildrenOf(element, member)) {
-              visit(member, entry, next, nextPoison);
-            }
-          }
-        }
+        visitChoiceMembers(child, element, next, nextPoison);
         continue;
       }
       for (const entry of elementChildrenOf(element, child)) {
