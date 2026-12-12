@@ -91,6 +91,72 @@ export interface NodeBuilder {
 // RFC 7950 section 7.9.2: shorthand children of a choice still have a
 // case node in the schema tree. Keep it explicit in the IR so schema paths,
 // augments and UI consumers all see the same effective tree.
+/** RFC 7950 §7.13.2: which properties each node kind may take via a refine. */
+const REFINEMENT_ALLOWED: Record<string, ReadonlySet<string>> = {
+  // RFC 7950 §7.13.2: a refine may change a leaf's mandatory statement.
+  leaf: new Set([
+    "default",
+    "description",
+    "reference",
+    "config",
+    "mandatory",
+    "must",
+    "if-feature",
+  ]),
+  "leaf-list": new Set([
+    "default",
+    "description",
+    "reference",
+    "config",
+    "min-elements",
+    "max-elements",
+    "must",
+    "if-feature",
+  ]),
+  list: new Set([
+    "description",
+    "reference",
+    "config",
+    "min-elements",
+    "max-elements",
+    "must",
+    "if-feature",
+  ]),
+  container: new Set([
+    "description",
+    "reference",
+    "config",
+    "presence",
+    "must",
+    "if-feature",
+  ]),
+  choice: new Set([
+    "default",
+    "description",
+    "reference",
+    "config",
+    "mandatory",
+    "if-feature",
+  ]),
+  case: new Set(["description", "reference", "if-feature"]),
+  anydata: new Set([
+    "description",
+    "reference",
+    "config",
+    "mandatory",
+    "must",
+    "if-feature",
+  ]),
+  anyxml: new Set([
+    "description",
+    "reference",
+    "config",
+    "mandatory",
+    "must",
+    "if-feature",
+  ]),
+};
+
 export function normalizeChoiceChildren(
   children: CompiledSchemaNode[],
   parent: CompiledSchemaNode,
@@ -216,25 +282,10 @@ export function createNodeBuilder(deps: NodeBuilderDeps): NodeBuilder {
     }
     return disabled;
   };
-  const makeNode = (
+  const exceedsBudget = (
     statement: YangStatement,
     owner: YangModule,
-    parentPath: string,
-    inheritedConfig: boolean,
-    groupingStack: readonly ScopeLevel[] = [],
-    inheritedWhen: readonly WhenOrigin[] = [],
-    inheritedFeatures: readonly {
-      module: string;
-      expression: string;
-      source: YangStatement;
-    }[] = [],
-    instantiatingModule: YangModule = owner,
-    // Prefixes of type/uses references resolve in the document that carries the
-    // statement (module or submodule, RFC 7950 §5.6.2), not in the namespace module.
-    sourceModule: YangModule = owner,
-    // eslint-disable-next-line complexity -- ROADMAP refactor candidate (88); ceiling tightens as it splits
-  ): CompiledSchemaNode[] => {
-    expandedNodes++;
+  ): boolean => {
     if (
       maxSchemaNodes !== undefined &&
       expandedNodes > maxSchemaNodes &&
@@ -248,183 +299,241 @@ export function createNodeBuilder(deps: NodeBuilderDeps): NodeBuilder {
         statement,
       );
     }
-    if (nodeBudgetExceeded) {
+    return nodeBudgetExceeded;
+  };
+
+  const resolveConfig = (
+    statement: YangStatement,
+    inheritedConfig: boolean,
+  ): boolean => {
+    const configStatement = childOf(statement, "config")?.argument;
+    if (configStatement === "false") {
+      return false;
+    }
+    if (configStatement === "true") {
+      return true;
+    }
+    return inheritedConfig;
+  };
+
+  const recordGatedValues = (
+    node: CompiledSchemaNode,
+    resolvedType:
+      | {
+          name?: string;
+          chain: readonly YangStatement[];
+          chainModules?: readonly string[];
+        }
+      | undefined,
+    typeStatement: YangStatement | undefined,
+    sourceModule: YangModule,
+  ): void => {
+    if (
+      !resolvedType ||
+      (resolvedType.name !== "enumeration" && resolvedType.name !== "bits")
+    ) {
+      return;
+    }
+    const gated = featureDisabledValuesOf(
+      sourceModule,
+      typeStatement,
+      resolvedType,
+    );
+    if (gated.length) {
+      node.featureDisabledValues = gated;
+    }
+  };
+
+  const checkListKeys = (
+    node: CompiledSchemaNode,
+    keys: string[],
+    statement: YangStatement,
+    owner: YangModule,
+    instantiatingModule: YangModule,
+    path: string,
+  ): void => {
+    if (node.kind !== "list") {
+      return;
+    }
+    for (const key of keys) {
+      const resolvedKey = resolveQName(instantiatingModule, key, modules);
+      const keyLeaf =
+        resolvedKey &&
+        node.children.find(
+          (child) =>
+            child.kind === "leaf" &&
+            child.name === resolvedKey.name &&
+            child.module === resolvedKey.module.argument,
+        );
+      if (!keyLeaf) {
+        report(
+          "invalid-key",
+          `List key '${key}' is not a direct leaf of '${path}'`,
+          owner,
+          statement,
+        );
+      } else if (keyLeaf.config !== node.config) {
+        report(
+          "invalid-key",
+          `List key '${key}' must have the same config value as its list`,
+          owner,
+          keyLeaf.source,
+        );
+      }
+    }
+  };
+
+  // RFC 7950 §7.9: data nodes of different cases of the same choice must
+  // have distinct names — the per-node duplicate check above runs per case
+  // and never compares case siblings.
+  const checkChoiceDuplicates = (
+    node: CompiledSchemaNode,
+    owner: YangModule,
+  ): void => {
+    if (node.kind !== "choice") {
+      return;
+    }
+    const memberSeen = new Map<string, YangStatement>();
+    for (const caseNode of node.children) {
+      for (const member of caseNode.kind === "case"
+        ? caseNode.children
+        : [caseNode]) {
+        const memberKey = `${member.module}:${member.name}`;
+        if (memberSeen.has(memberKey)) {
+          report(
+            "duplicate-node",
+            `Node '${member.name}' is declared in more than one case of choice '${node.name}'`,
+            owner,
+            member.source,
+          );
+        } else {
+          memberSeen.set(memberKey, member.source);
+        }
+      }
+    }
+  };
+
+  const expandUses = (
+    statement: YangStatement,
+    owner: YangModule,
+    parentPath: string,
+    inheritedConfig: boolean,
+    groupingStack: readonly ScopeLevel[],
+    inheritedWhen: readonly WhenOrigin[],
+    inheritedFeatures: readonly FeatureRequirement[],
+    instantiatingModule: YangModule,
+    sourceModule: YangModule,
+  ): CompiledSchemaNode[] => {
+    const rawName = statement.argument ?? "";
+    // Grouping references resolve with the RFC 7950 §6.2.1 scope of the
+    // statement itself: unqualified names look through the enclosing
+    // grouping levels first, then the module family's top level; qualified
+    // names address the family (groupings are never imported).
+    const entry = rawName.includes(":")
+      ? (() => {
+          const resolved = resolveQName(sourceModule, rawName, modules);
+          return resolved
+            ? familyIndexOf(resolved.module).groupings.get(resolved.name)
+            : undefined;
+        })()
+      : findSymbol("grouping", groupingStack, sourceModule, rawName);
+    if (!entry) {
+      report(
+        "unresolved-grouping",
+        `Grouping '${rawName}' was not found`,
+        owner,
+        statement,
+      );
       return [];
     }
-    if (statement.keyword === "uses") {
-      const rawName = statement.argument ?? "";
-      // Grouping references resolve with the RFC 7950 §6.2.1 scope of the
-      // statement itself: unqualified names look through the enclosing
-      // grouping levels first, then the module family's top level; qualified
-      // names address the family (groupings are never imported).
-      const entry = rawName.includes(":")
-        ? (() => {
-            const resolved = resolveQName(sourceModule, rawName, modules);
-            return resolved
-              ? familyIndexOf(resolved.module).groupings.get(resolved.name)
-              : undefined;
-          })()
-        : findSymbol("grouping", groupingStack, sourceModule, rawName);
-      if (!entry) {
+    // RFC 8528 §3.1: a YANG 1 module must not reach a mount-point, neither
+    // explicitly nor via uses.
+    const ownerYangVersion = childOf(owner, "yang-version")?.argument;
+    if (ownerYangVersion === undefined || ownerYangVersion === "1") {
+      if (containsMountPoint(entry.statement)) {
         report(
-          "unresolved-grouping",
-          `Grouping '${rawName}' was not found`,
+          "invalid-schema-mount",
+          `Grouping '${rawName}' contains a mount-point, which is not allowed in a YANG version 1 module`,
           owner,
           statement,
         );
         return [];
       }
-      // RFC 8528 §3.1: a YANG 1 module must not reach a mount-point, neither
-      // explicitly nor via uses.
-      const ownerYangVersion = childOf(owner, "yang-version")?.argument;
-      if (ownerYangVersion === undefined || ownerYangVersion === "1") {
-        if (containsMountPoint(entry.statement)) {
-          report(
-            "invalid-schema-mount",
-            `Grouping '${rawName}' contains a mount-point, which is not allowed in a YANG version 1 module`,
-            owner,
-            statement,
-          );
-          return [];
-        }
-      }
-      if (groupingStack.some((level) => level.statement === entry.statement)) {
-        report(
-          "uses-cycle",
-          `Grouping uses cycle: ${[...groupingStack.map((level) => level.statement.argument ?? ""), rawName].join(" -> ")}`,
-          owner,
-          statement,
-        );
-        return [];
-      }
-      const childScope = [
-        ...entry.scope,
-        { statement: entry.statement, document: entry.document },
-      ];
-      const features = [
-        ...inheritedFeatures,
-        ...childrenOf(statement, "if-feature").map((item) => ({
-          module: owner.argument,
-          expression: item.argument ?? "",
-          source: item,
-        })),
-      ];
-      if (enabledFeatures && !featureRequirementsEnabled(features)) {
-        return [];
-      }
-      const when = [
-        ...inheritedWhen,
-        ...childrenOf(statement, "when").map((item) => ({
-          statement: item,
-          holder: parentPath,
-        })),
-      ];
-      const expanded = dataChildren(entry.statement).flatMap((child) =>
-        makeNode(
-          child,
-          entry.document,
-          parentPath,
-          inheritedConfig,
-          childScope,
-          when,
-          features,
-          instantiatingModule,
-          entry.document,
-        ),
+    }
+    if (groupingStack.some((level) => level.statement === entry.statement)) {
+      report(
+        "uses-cycle",
+        `Grouping uses cycle: ${[...groupingStack.map((level) => level.statement.argument ?? ""), rawName].join(" -> ")}`,
+        owner,
+        statement,
       );
-      const refineAllowed: Record<string, ReadonlySet<string>> = {
-        // RFC 7950 §7.13.2: a refine may change a leaf's mandatory statement.
-        leaf: new Set([
-          "default",
-          "description",
-          "reference",
-          "config",
-          "mandatory",
-          "must",
-          "if-feature",
-        ]),
-        "leaf-list": new Set([
-          "default",
-          "description",
-          "reference",
-          "config",
-          "min-elements",
-          "max-elements",
-          "must",
-          "if-feature",
-        ]),
-        list: new Set([
-          "description",
-          "reference",
-          "config",
-          "min-elements",
-          "max-elements",
-          "must",
-          "if-feature",
-        ]),
-        container: new Set([
-          "description",
-          "reference",
-          "config",
-          "presence",
-          "must",
-          "if-feature",
-        ]),
-        choice: new Set([
-          "default",
-          "description",
-          "reference",
-          "config",
-          "mandatory",
-          "if-feature",
-        ]),
-        case: new Set(["description", "reference", "if-feature"]),
-        anydata: new Set([
-          "description",
-          "reference",
-          "config",
-          "mandatory",
-          "must",
-          "if-feature",
-        ]),
-        anyxml: new Set([
-          "description",
-          "reference",
-          "config",
-          "mandatory",
-          "must",
-          "if-feature",
-        ]),
-      };
-      const findRelative = (
-        nodes: CompiledSchemaNode[],
-        names: string[],
-      ): CompiledSchemaNode | undefined => {
-        let siblings = nodes;
-        let found: CompiledSchemaNode | undefined;
-        for (const name of names) {
-          // RFC 7950 sections 7.13.2/7.17: refine and uses-augment targets are
-          // (descendant) schema node identifiers whose prefixes resolve in this
-          // document; the resolved module either instantiates the grouping (its
-          // namespace owns the nodes) or defines it.
-          const resolved = resolveQName(sourceModule, name, modules);
-          const local = resolved ? resolved.name : name;
-          found = siblings.find(
-            (node) =>
-              node.name === local &&
-              (!resolved ||
-                resolved.module.argument === owner.argument ||
-                resolved.module.argument === entry.document.argument ||
-                node.namespace ===
-                  childOf(resolved.module, "namespace")?.argument),
-          );
-          if (!found) {
-            return undefined;
-          }
-          siblings = found.children;
+      return [];
+    }
+    const childScope = [
+      ...entry.scope,
+      { statement: entry.statement, document: entry.document },
+    ];
+    const features = [
+      ...inheritedFeatures,
+      ...childrenOf(statement, "if-feature").map((item) => ({
+        module: owner.argument,
+        expression: item.argument ?? "",
+        source: item,
+      })),
+    ];
+    if (enabledFeatures && !featureRequirementsEnabled(features)) {
+      return [];
+    }
+    const when = [
+      ...inheritedWhen,
+      ...childrenOf(statement, "when").map((item) => ({
+        statement: item,
+        holder: parentPath,
+      })),
+    ];
+    const expanded = dataChildren(entry.statement).flatMap((child) =>
+      makeNode(
+        child,
+        entry.document,
+        parentPath,
+        inheritedConfig,
+        childScope,
+        when,
+        features,
+        instantiatingModule,
+        entry.document,
+      ),
+    );
+    const findRelative = (
+      nodes: CompiledSchemaNode[],
+      names: string[],
+    ): CompiledSchemaNode | undefined => {
+      let siblings = nodes;
+      let found: CompiledSchemaNode | undefined;
+      for (const name of names) {
+        // RFC 7950 sections 7.13.2/7.17: refine and uses-augment targets are
+        // (descendant) schema node identifiers whose prefixes resolve in this
+        // document; the resolved module either instantiates the grouping (its
+        // namespace owns the nodes) or defines it.
+        const resolved = resolveQName(sourceModule, name, modules);
+        const local = resolved ? resolved.name : name;
+        found = siblings.find(
+          (node) =>
+            node.name === local &&
+            (!resolved ||
+              resolved.module.argument === owner.argument ||
+              resolved.module.argument === entry.document.argument ||
+              node.namespace ===
+                childOf(resolved.module, "namespace")?.argument),
+        );
+        if (!found) {
+          return undefined;
         }
-        return found;
-      };
+        siblings = found.children;
+      }
+      return found;
+    };
+    const applyRefines = (expanded: CompiledSchemaNode[]): void => {
       for (const refine of childrenOf(statement, "refine")) {
         const target = findRelative(
           expanded,
@@ -439,7 +548,7 @@ export function createNodeBuilder(deps: NodeBuilderDeps): NodeBuilder {
           );
           continue;
         }
-        const allowed = refineAllowed[target.kind];
+        const allowed = REFINEMENT_ALLOWED[target.kind];
         for (const property of refine.children) {
           if (!allowed?.has(property.keyword)) {
             report(
@@ -490,6 +599,8 @@ export function createNodeBuilder(deps: NodeBuilderDeps): NodeBuilder {
           ...refinedFeatures.map((feature) => feature.expression),
         ];
       }
+    };
+    const applyAugments = (expanded: CompiledSchemaNode[]): void => {
       // RFC 7950 §7.17: an augment inside uses adds nodes to a target inside
       // the expanded grouping (target relative to the grouping instance);
       // the uses' when/if-feature apply to the additions as well.
@@ -578,21 +689,59 @@ export function createNodeBuilder(deps: NodeBuilderDeps): NodeBuilder {
         }
         checkDuplicates(target.children, owner);
       }
-      const keepEnabledFeatures = (
-        nodes: CompiledSchemaNode[],
-      ): CompiledSchemaNode[] =>
-        nodes.flatMap((node) => {
-          const requirements = node.featureRequirements.map((requirement) => ({
-            ...requirement,
-            source: node.source,
-          }));
-          if (enabledFeatures && !featureRequirementsEnabled(requirements)) {
-            return [];
-          }
-          node.children = keepEnabledFeatures(node.children);
-          return [node];
-        });
-      return keepEnabledFeatures(expanded);
+    };
+    const keepEnabledFeatures = (
+      nodes: CompiledSchemaNode[],
+    ): CompiledSchemaNode[] =>
+      nodes.flatMap((node) => {
+        const requirements = node.featureRequirements.map((requirement) => ({
+          ...requirement,
+          source: node.source,
+        }));
+        if (enabledFeatures && !featureRequirementsEnabled(requirements)) {
+          return [];
+        }
+        node.children = keepEnabledFeatures(node.children);
+        return [node];
+      });
+    applyRefines(expanded);
+    applyAugments(expanded);
+    return keepEnabledFeatures(expanded);
+  };
+
+  const makeNode = (
+    statement: YangStatement,
+    owner: YangModule,
+    parentPath: string,
+    inheritedConfig: boolean,
+    groupingStack: readonly ScopeLevel[] = [],
+    inheritedWhen: readonly WhenOrigin[] = [],
+    inheritedFeatures: readonly {
+      module: string;
+      expression: string;
+      source: YangStatement;
+    }[] = [],
+    instantiatingModule: YangModule = owner,
+    // Prefixes of type/uses references resolve in the document that carries the
+    // statement (module or submodule, RFC 7950 §5.6.2), not in the namespace module.
+    sourceModule: YangModule = owner,
+  ): CompiledSchemaNode[] => {
+    expandedNodes++;
+    if (exceedsBudget(statement, owner)) {
+      return [];
+    }
+    if (statement.keyword === "uses") {
+      return expandUses(
+        statement,
+        owner,
+        parentPath,
+        inheritedConfig,
+        groupingStack,
+        inheritedWhen,
+        inheritedFeatures,
+        instantiatingModule,
+        sourceModule,
+      );
     }
     if (!dataKinds.has(statement.keyword as SchemaNodeKind)) {
       return [];
@@ -614,13 +763,7 @@ export function createNodeBuilder(deps: NodeBuilderDeps): NodeBuilder {
       return [];
     }
     const path = `${parentPath}/${name}`;
-    const configStatement = childOf(statement, "config")?.argument;
-    const config =
-      configStatement === "false"
-        ? false
-        : configStatement === "true"
-          ? true
-          : inheritedConfig;
+    const config = resolveConfig(statement, inheritedConfig);
     const keys = (childOf(statement, "key")?.argument ?? "")
       .split(/\s+/)
       .filter(Boolean);
@@ -690,19 +833,7 @@ export function createNodeBuilder(deps: NodeBuilderDeps): NodeBuilder {
     };
     // RFC 7950 §9.6.4/§9.7.4: a value carries no feature requirements for the
     // enabled set — record the gated names so value domains stay honest.
-    if (
-      resolvedType &&
-      (resolvedType.name === "enumeration" || resolvedType.name === "bits")
-    ) {
-      const gated = featureDisabledValuesOf(
-        sourceModule,
-        typeStatement,
-        resolvedType,
-      );
-      if (gated.length) {
-        node.featureDisabledValues = gated;
-      }
-    }
+    recordGatedValues(node, resolvedType, typeStatement, sourceModule);
     // Nested nodes belong to the instantiating module too: only the grouping's
     // defining module resolves their type/prefix references, not their
     // namespace. Inherited when/if-feature keep propagating from the parent.
@@ -739,57 +870,8 @@ export function createNodeBuilder(deps: NodeBuilderDeps): NodeBuilder {
       ),
       node,
     );
-    if (kind === "list") {
-      for (const key of keys) {
-        const resolvedKey = resolveQName(instantiatingModule, key, modules);
-        const keyLeaf =
-          resolvedKey &&
-          node.children.find(
-            (child) =>
-              child.kind === "leaf" &&
-              child.name === resolvedKey.name &&
-              child.module === resolvedKey.module.argument,
-          );
-        if (!keyLeaf) {
-          report(
-            "invalid-key",
-            `List key '${key}' is not a direct leaf of '${path}'`,
-            owner,
-            statement,
-          );
-        } else if (keyLeaf.config !== node.config) {
-          report(
-            "invalid-key",
-            `List key '${key}' must have the same config value as its list`,
-            owner,
-            keyLeaf.source,
-          );
-        }
-      }
-    }
-    // RFC 7950 §7.9: data nodes of different cases of the same choice must
-    // have distinct names — the per-node duplicate check above runs per case
-    // and never compares case siblings.
-    if (node.kind === "choice") {
-      const memberSeen = new Map<string, YangStatement>();
-      for (const caseNode of node.children) {
-        for (const member of caseNode.kind === "case"
-          ? caseNode.children
-          : [caseNode]) {
-          const memberKey = `${member.module}:${member.name}`;
-          if (memberSeen.has(memberKey)) {
-            report(
-              "duplicate-node",
-              `Node '${member.name}' is declared in more than one case of choice '${node.name}'`,
-              owner,
-              member.source,
-            );
-          } else {
-            memberSeen.set(memberKey, member.source);
-          }
-        }
-      }
-    }
+    checkListKeys(node, keys, statement, owner, instantiatingModule, path);
+    checkChoiceDuplicates(node, owner);
     checkDuplicates(node.children, owner);
     return [node];
   };
