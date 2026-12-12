@@ -56,12 +56,10 @@ export default tseslint.config(
     rules: {
       // src has no `any` today; keep it that way.
       "@typescript-eslint/no-explicit-any": "error",
-      // src ceiling kept at 35 by user decision 2026-12-10 (p95 ≈ 15, max ≈ 35):
-      // known mega-functions exceed it and carry an inline, roadmap-tracked
-      // exception (compileYangModules, makeNode, validateType, tokenize,
-      // walkFields, canonicalFormOf, validateFormValue, visit). Tighten only at
-      // the end of the roadmap.
-      complexity: ["error", { max: 35 }],
+      // src ceiling tightened to 10 (user decision 2026-12-12): the complexity
+      // chantier (waves A–E, pushed through a9c2065) brought every src function
+      // to ≤ 10; the probe (.complexity-probe.tmp.mjs) enforces the same bound.
+      complexity: ["error", { max: 10 }],
     },
   },
 );
