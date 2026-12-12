@@ -225,59 +225,84 @@ export function parseRestconfDataPath(
   const segments: YangPathSegment[] = [];
   let level = schema.roots;
   for (let index = 0; index < rawSegments.length; index++) {
-    const rawSegment = rawSegments[index]!;
-    if (!rawSegment) {
-      throw new Error(`Empty segment in data path '${remainder}'`);
-    }
-    const eq = rawSegment.indexOf("=");
-    const resource = eq === -1 ? rawSegment : rawSegment.slice(0, eq);
-    const valuePart = eq === -1 ? undefined : rawSegment.slice(eq + 1);
-    const colon = resource.indexOf(":");
-    const qualifiedModule = colon === -1 ? undefined : resource.slice(0, colon);
-    const name = colon === -1 ? resource : resource.slice(colon + 1);
-    if (!name) {
-      throw new Error(`Empty node name in segment '${rawSegment}'`);
-    }
-    const node = schemaChild(level, name, qualifiedModule);
-    if (!node) {
-      throw new Error(
-        `No schema node '${name}' at segment ${index + 1} of '${remainder}'`,
-      );
-    }
-    const segment: YangPathSegment = { module: node.module, name: node.name };
-    if (node.kind === "list") {
-      if (valuePart === undefined) {
-        throw new Error(`List '${name}' requires key values`);
-      }
-      const rawKeys = valuePart.split(",");
-      if (rawKeys.length !== node.keys.length) {
-        throw new Error(
-          `List '${name}' declares ${node.keys.length} key(s) (${node.keys.join(", ")}) but '${valuePart}' carries ${rawKeys.length}`,
-        );
-      }
-      segment.keys = node.keys.map((keyName, keyIndex) => {
-        const keyNode = node.children.find((child) => child.name === keyName);
-        return {
-          name: keyName,
-          value: decodeKeyValue(rawKeys[keyIndex]!, keyNode?.resolvedType),
-        };
-      });
-    } else if (node.kind === "leaf-list") {
-      if (valuePart === undefined) {
-        throw new Error(`Leaf-list '${name}' requires a value`);
-      }
-      segment.leafListValue = decodeKeyValue(valuePart, node.resolvedType);
-    } else {
-      if (valuePart !== undefined) {
-        throw new Error(
-          `Node '${name}' (${node.kind}) does not carry a value in the path`,
-        );
-      }
-    }
-    segments.push(segment);
-    level = node.children;
+    const parsed = parseDataPathSegment(
+      rawSegments[index]!,
+      index,
+      remainder,
+      level,
+    );
+    segments.push(parsed.segment);
+    level = parsed.children;
   }
   return segments;
+}
+
+function applySegmentValue(
+  segment: YangPathSegment,
+  node: CompiledSchemaNode,
+  valuePart: string | undefined,
+  name: string,
+): void {
+  if (node.kind === "list") {
+    if (valuePart === undefined) {
+      throw new Error(`List '${name}' requires key values`);
+    }
+    const rawKeys = valuePart.split(",");
+    if (rawKeys.length !== node.keys.length) {
+      throw new Error(
+        `List '${name}' declares ${node.keys.length} key(s) (${node.keys.join(", ")}) but '${valuePart}' carries ${rawKeys.length}`,
+      );
+    }
+    segment.keys = node.keys.map((keyName, keyIndex) => {
+      const keyNode = node.children.find((child) => child.name === keyName);
+      return {
+        name: keyName,
+        value: decodeKeyValue(rawKeys[keyIndex]!, keyNode?.resolvedType),
+      };
+    });
+    return;
+  }
+  if (node.kind === "leaf-list") {
+    if (valuePart === undefined) {
+      throw new Error(`Leaf-list '${name}' requires a value`);
+    }
+    segment.leafListValue = decodeKeyValue(valuePart, node.resolvedType);
+    return;
+  }
+  if (valuePart !== undefined) {
+    throw new Error(
+      `Node '${name}' (${node.kind}) does not carry a value in the path`,
+    );
+  }
+}
+
+function parseDataPathSegment(
+  rawSegment: string,
+  index: number,
+  remainder: string,
+  level: CompiledSchemaNode[],
+): { segment: YangPathSegment; children: CompiledSchemaNode[] } {
+  if (!rawSegment) {
+    throw new Error(`Empty segment in data path '${remainder}'`);
+  }
+  const eq = rawSegment.indexOf("=");
+  const resource = eq === -1 ? rawSegment : rawSegment.slice(0, eq);
+  const valuePart = eq === -1 ? undefined : rawSegment.slice(eq + 1);
+  const colon = resource.indexOf(":");
+  const qualifiedModule = colon === -1 ? undefined : resource.slice(0, colon);
+  const name = colon === -1 ? resource : resource.slice(colon + 1);
+  if (!name) {
+    throw new Error(`Empty node name in segment '${rawSegment}'`);
+  }
+  const node = schemaChild(level, name, qualifiedModule);
+  if (!node) {
+    throw new Error(
+      `No schema node '${name}' at segment ${index + 1} of '${remainder}'`,
+    );
+  }
+  const segment: YangPathSegment = { module: node.module, name: node.name };
+  applySegmentValue(segment, node, valuePart, name);
+  return { segment, children: node.children };
 }
 
 /** Parse a POST/PUT `Location` header back into path segments (RFC 8040 §4.4.1). */
@@ -347,33 +372,54 @@ export interface RestconfQueryParameters {
 
 const API_ID = /^[A-Za-z_][A-Za-z0-9_.-]*(:[A-Za-z_][A-Za-z0-9_.-]*)?/;
 
+/** Consume an api-identifier path (`id/id/…`) starting at `pos`; returns the end index or -1. */
+function fieldsExprSegment(expr: string, pos: number): number {
+  const id = API_ID.exec(expr.slice(pos));
+  if (!id) {
+    return -1;
+  }
+  let at = pos + id[0].length;
+  for (;;) {
+    if (expr[at] !== "/") {
+      break;
+    }
+    at += 1;
+    const next = API_ID.exec(expr.slice(at));
+    if (!next) {
+      return -1;
+    }
+    at += next[0].length;
+  }
+  return at;
+}
+
+/** Consume a parenthesised sub-selector starting at `pos` (which points at "("); returns the end index or -1. */
+function fieldsExprSubSelector(
+  expr: string,
+  pos: number,
+  depth: number,
+): number {
+  const innerEnd = fieldsExprEnd(expr, pos + 1, depth + 1);
+  if (innerEnd < 0 || expr[innerEnd] !== ")") {
+    return -1;
+  }
+  return innerEnd + 1;
+}
+
 /** End index of a fields expression at `pos`, or -1 (RFC 8040 §4.8.3 grammar, depth-capped). */
 function fieldsExprEnd(expr: string, pos: number, depth: number): number {
   if (depth > 8) {
     return -1;
   }
-  const id = API_ID.exec(expr.slice(pos));
-  if (!id) {
+  pos = fieldsExprSegment(expr, pos);
+  if (pos < 0) {
     return -1;
   }
-  pos += id[0].length;
-  for (;;) {
-    if (expr[pos] !== "/") {
-      break;
-    }
-    pos += 1;
-    const next = API_ID.exec(expr.slice(pos));
-    if (!next) {
-      return -1;
-    }
-    pos += next[0].length;
-  }
   if (expr[pos] === "(") {
-    const innerEnd = fieldsExprEnd(expr, pos + 1, depth + 1);
-    if (innerEnd < 0 || expr[innerEnd] !== ")") {
+    pos = fieldsExprSubSelector(expr, pos, depth);
+    if (pos < 0) {
       return -1;
     }
-    pos = innerEnd + 1;
   }
   if (expr[pos] === ";") {
     const tail = fieldsExprEnd(expr, pos + 1, depth);
@@ -419,88 +465,95 @@ const INSERT_VALUES = new Set(["first", "last", "before", "after"]);
 const DATE_TIME =
   /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}:\d{2}(Z|[+-]\d{2}:?\d{2})?)?$/;
 
+function dateTimeValidator(name: string) {
+  return (value: string | number | boolean): void => {
+    if (typeof value !== "string" || !DATE_TIME.test(value)) {
+      throw new Error(
+        `${name} must be a date-and-time (RFC 6991), e.g. 2026-12-06T10:00:00Z (got '${String(value)}')`,
+      );
+    }
+  };
+}
+
+const QUERY_VALIDATORS: Record<
+  string,
+  (value: string | number | boolean) => void
+> = {
+  content: (value) => {
+    if (typeof value !== "string" || !CONTENT_VALUES.has(value)) {
+      throw new Error(
+        `content must be one of config, nonconfig, all (got '${String(value)}')`,
+      );
+    }
+  },
+  depth: (value) => {
+    if (value === "unbounded") {
+      return;
+    }
+    if (
+      typeof value !== "number" ||
+      !Number.isInteger(value) ||
+      value < 1 ||
+      value > 65535
+    ) {
+      throw new Error(
+        `depth must be an integer 1..65535 or 'unbounded' (got '${String(value)}')`,
+      );
+    }
+  },
+  fields: (value) => {
+    if (typeof value !== "string" || !isValidFieldsExpr(value)) {
+      throw new Error(
+        `fields must be a valid fields expression (got '${String(value)}')`,
+      );
+    }
+  },
+  filter: (value) => {
+    if (typeof value !== "string" || !value || /[\x00-\x1f]/.test(value)) {
+      throw new Error(
+        "filter must be a non-empty XPath expression without control characters",
+      );
+    }
+  },
+  insert: (value) => {
+    if (typeof value !== "string" || !INSERT_VALUES.has(value)) {
+      throw new Error(
+        `insert must be one of first, last, before, after (got '${String(value)}')`,
+      );
+    }
+  },
+  point: (value) => {
+    if (typeof value !== "string" || !value || /[\x00-\x1f]/.test(value)) {
+      throw new Error(
+        "point must be a non-empty path without control characters",
+      );
+    }
+  },
+  "start-time": dateTimeValidator("start-time"),
+  "stop-time": dateTimeValidator("stop-time"),
+  "with-defaults": (value) => {
+    if (typeof value !== "string" || !WITH_DEFAULTS_VALUES.has(value)) {
+      throw new Error(
+        `with-defaults must be one of report-all, report-all-tagged, trim, explicit (got '${String(value)}')`,
+      );
+    }
+  },
+  "with-origin": (value) => {
+    if (typeof value !== "boolean") {
+      throw new Error(
+        "with-origin is a presence-only query parameter; pass true or false",
+      );
+    }
+  },
+};
+
 function validateQueryValue(
   name: string,
   value: string | number | boolean,
 ): void {
-  switch (name) {
-    case "content":
-      if (typeof value !== "string" || !CONTENT_VALUES.has(value)) {
-        throw new Error(
-          `content must be one of config, nonconfig, all (got '${String(value)}')`,
-        );
-      }
-      break;
-    case "depth":
-      if (value === "unbounded") {
-        break;
-      }
-      if (
-        typeof value !== "number" ||
-        !Number.isInteger(value) ||
-        value < 1 ||
-        value > 65535
-      ) {
-        throw new Error(
-          `depth must be an integer 1..65535 or 'unbounded' (got '${String(value)}')`,
-        );
-      }
-      break;
-    case "fields":
-      if (typeof value !== "string" || !isValidFieldsExpr(value)) {
-        throw new Error(
-          `fields must be a valid fields expression (got '${String(value)}')`,
-        );
-      }
-      break;
-    case "filter":
-      if (typeof value !== "string" || !value || /[\x00-\x1f]/.test(value)) {
-        throw new Error(
-          "filter must be a non-empty XPath expression without control characters",
-        );
-      }
-      break;
-    case "insert":
-      if (typeof value !== "string" || !INSERT_VALUES.has(value)) {
-        throw new Error(
-          `insert must be one of first, last, before, after (got '${String(value)}')`,
-        );
-      }
-      break;
-    case "point":
-      if (typeof value !== "string" || !value || /[\x00-\x1f]/.test(value)) {
-        throw new Error(
-          "point must be a non-empty path without control characters",
-        );
-      }
-      break;
-    case "start-time":
-    case "stop-time":
-      if (typeof value !== "string" || !DATE_TIME.test(value)) {
-        throw new Error(
-          `${name} must be a date-and-time (RFC 6991), e.g. 2026-12-06T10:00:00Z (got '${String(value)}')`,
-        );
-      }
-      break;
-    case "with-defaults":
-      if (typeof value !== "string" || !WITH_DEFAULTS_VALUES.has(value)) {
-        throw new Error(
-          `with-defaults must be one of report-all, report-all-tagged, trim, explicit (got '${String(value)}')`,
-        );
-      }
-      break;
-    case "with-origin":
-      if (typeof value !== "boolean") {
-        throw new Error(
-          "with-origin is a presence-only query parameter; pass true or false",
-        );
-      }
-      break;
-    default:
-      break; // vendor parameters are server-defined
-  }
+  // Vendor parameters are server-defined and pass through unchecked.
+  QUERY_VALIDATORS[name]?.(value);
 }
-
 type QuerySurface = {
   method: "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE";
   kind: "data" | "rpc";
@@ -518,52 +571,47 @@ const DATA_GET_HEAD = new Set([
 ]);
 const DATA_POST_PUT = new Set(["insert", "point"]);
 
-function withQuery(
-  path: string,
-  query: RestconfQueryParameters | undefined,
+function allowedQueryParameters(surface: QuerySurface): Set<string> {
+  if (surface.kind === "rpc") {
+    return new Set<string>();
+  }
+  if (surface.method === "GET" || surface.method === "HEAD") {
+    return DATA_GET_HEAD;
+  }
+  if (surface.method === "POST" || surface.method === "PUT") {
+    return DATA_POST_PUT;
+  }
+  return new Set<string>();
+}
+
+function validateInsertPoint(
   surface: QuerySurface,
-): string {
-  if (!query) {
-    return path;
+  query: RestconfQueryParameters,
+): void {
+  if (surface.kind !== "data") {
+    return;
   }
-  const allowed =
-    surface.kind === "rpc"
-      ? new Set<string>()
-      : surface.method === "GET" || surface.method === "HEAD"
-        ? DATA_GET_HEAD
-        : surface.method === "POST" || surface.method === "PUT"
-          ? DATA_POST_PUT
-          : new Set<string>();
-  const entries = Object.entries(query);
-  for (const [name, value] of entries) {
-    if (name.startsWith("x-")) {
-      continue;
-    } // vendor parameters are server-defined
-    if (!allowed.has(name)) {
-      throw new Error(
-        `The '${name}' query parameter is not valid on ${surface.method} requests`,
-      );
-    }
-    validateQueryValue(name, value as string | number | boolean);
+  if (surface.method !== "POST" && surface.method !== "PUT") {
+    return;
   }
-  if (
-    surface.kind === "data" &&
-    (surface.method === "POST" || surface.method === "PUT")
-  ) {
-    const insert = query.insert;
-    const point = query.point;
-    if ((insert === "before" || insert === "after") && !point) {
-      throw new Error(
-        `The insert parameter '${insert}' requires a point (RFC 8040 §4.8.6)`,
-      );
-    }
-    if (point && insert !== "before" && insert !== "after") {
-      throw new Error(
-        "The point parameter requires insert 'before' or 'after' (RFC 8040 §4.8.6)",
-      );
-    }
+  const insert = query.insert;
+  const point = query.point;
+  if ((insert === "before" || insert === "after") && !point) {
+    throw new Error(
+      `The insert parameter '${insert}' requires a point (RFC 8040 §4.8.6)`,
+    );
   }
-  const parameters: string[] = [];
+  if (point && insert !== "before" && insert !== "after") {
+    throw new Error(
+      "The point parameter requires insert 'before' or 'after' (RFC 8040 §4.8.6)",
+    );
+  }
+}
+
+function encodeQueryEntries(
+  entries: [string, unknown][],
+  parameters: string[],
+): void {
   for (const [name, value] of entries) {
     if (name === "with-origin") {
       if (value === true) {
@@ -575,9 +623,34 @@ function withQuery(
       `${encodeURIComponent(name)}=${encodeURIComponent(String(value))}`,
     );
   }
-  return parameters.length ? `${path}?${parameters.join("&")}` : path;
 }
 
+function withQuery(
+  path: string,
+  query: RestconfQueryParameters | undefined,
+  surface: QuerySurface,
+): string {
+  if (!query) {
+    return path;
+  }
+  const allowed = allowedQueryParameters(surface);
+  const entries = Object.entries(query);
+  for (const [name, value] of entries) {
+    if (name.startsWith("x-")) {
+      continue; // vendor parameters are server-defined
+    }
+    if (!allowed.has(name)) {
+      throw new Error(
+        `The '${name}' query parameter is not valid on ${surface.method} requests`,
+      );
+    }
+    validateQueryValue(name, value as string | number | boolean);
+  }
+  validateInsertPoint(surface, query);
+  const parameters: string[] = [];
+  encodeQueryEntries(entries, parameters);
+  return parameters.length ? `${path}?${parameters.join("&")}` : path;
+}
 export interface RestconfDataRequest {
   method: "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE";
   path: string;
@@ -600,33 +673,7 @@ export function createRestconfDatastoreRequest(
   restconfRoot = "/restconf",
 ): RestconfDataRequest {
   const target = nodeToRestconfDatastorePath(datastore, path, restconfRoot);
-  const hasBodyMethod =
-    method === "POST" || method === "PUT" || method === "PATCH";
-  if (hasBodyMethod && !resource) {
-    throw new Error(`${method} requires a data resource body`);
-  }
-  if (!hasBodyMethod && resource) {
-    throw new Error(`${method} does not accept a data resource body`);
-  }
-  if (
-    (method === "PUT" || method === "PATCH" || method === "DELETE") &&
-    path.length === 0
-  ) {
-    throw new Error(`${method} requires a target data resource`);
-  }
-  if (query?.["with-origin"] === true && method !== "GET") {
-    throw new Error(
-      "The with-origin query parameter is only valid on GET requests",
-    );
-  }
-  if (
-    query?.["with-origin"] === true &&
-    datastore !== "ietf-datastores:operational"
-  ) {
-    throw new Error(
-      "The with-origin query parameter requires the operational datastore",
-    );
-  }
+  validateDatastoreRequest(method, path.length, resource, query, datastore);
   const body = resource
     ? dataEnvelope(resource.module, resource.name, resource.data)
     : undefined;
@@ -635,6 +682,57 @@ export function createRestconfDatastoreRequest(
     withQuery(target, query, { method, kind: "data" }),
     body,
   );
+}
+
+function hasBodyMethod(method: RestconfDataRequest["method"]): boolean {
+  return method === "POST" || method === "PUT" || method === "PATCH";
+}
+
+function requiresTargetResource(
+  method: RestconfDataRequest["method"],
+): boolean {
+  return method === "PUT" || method === "PATCH" || method === "DELETE";
+}
+
+function validateWithOrigin(
+  method: RestconfDataRequest["method"],
+  query: RestconfQueryParameters | undefined,
+  datastore: RestconfDatastore,
+): void {
+  if (query?.["with-origin"] !== true) {
+    return;
+  }
+  if (method !== "GET") {
+    throw new Error(
+      "The with-origin query parameter is only valid on GET requests",
+    );
+  }
+  if (datastore !== "ietf-datastores:operational") {
+    throw new Error(
+      "The with-origin query parameter requires the operational datastore",
+    );
+  }
+}
+
+function validateDatastoreRequest(
+  method: RestconfDataRequest["method"],
+  pathLength: number,
+  resource:
+    { module: string; name: string; data: Record<string, unknown> } | undefined,
+  query: RestconfQueryParameters | undefined,
+  datastore: RestconfDatastore,
+): void {
+  const bodyMethod = hasBodyMethod(method);
+  if (bodyMethod && !resource) {
+    throw new Error(`${method} requires a data resource body`);
+  }
+  if (!bodyMethod && resource) {
+    throw new Error(`${method} does not accept a data resource body`);
+  }
+  if (requiresTargetResource(method) && pathLength === 0) {
+    throw new Error(`${method} requires a target data resource`);
+  }
+  validateWithOrigin(method, query, datastore);
 }
 
 /** Probe whether a server exposes the mandatory NMDA operational datastore (RFC 8527 §2). */
@@ -750,17 +848,11 @@ function schemaNodeAt(
  * in. Identifiers are module-qualified where §3.5.3.1 requires it (a list
  * defined in a module other than its parent, or under the datastore).
  */
-export function createRestconfListingRequest(
+function resolveListNode(
+  schema: CompiledYangSchema,
   parentPath: readonly YangPathSegment[],
   list: string,
-  schema: CompiledYangSchema,
-  options: RestconfListingRequestOptions = {},
-): RestconfDataRequest {
-  if (options.query?.fields !== undefined) {
-    throw new Error(
-      "The listing request owns the fields parameter — pass depth and content via query/options instead",
-    );
-  }
+): { parent: CompiledSchemaNode | undefined; listNode: CompiledSchemaNode } {
   const parent = schemaNodeAt(schema, parentPath);
   const level = parent ? parent.children : schema.roots;
   const listNode = level.find((candidate) => candidate.name === list);
@@ -777,16 +869,35 @@ export function createRestconfListingRequest(
       `List '${list}' declares no keys — a keyless (config false) list has no addressable entry and cannot be listed`,
     );
   }
-  const qualified = !parent || listNode.module !== parent.module;
-  const listRef = qualified
-    ? `${listNode.module}:${listNode.name}`
-    : listNode.name;
-  const keyRefs = listNode.keys.map((keyName) => {
+  return { parent, listNode };
+}
+
+function qualifiedKeyRefs(listNode: CompiledSchemaNode): string[] {
+  return listNode.keys.map((keyName) => {
     const keyNode = listNode.children.find((child) => child.name === keyName);
     return keyNode && keyNode.module !== listNode.module
       ? `${keyNode.module}:${keyNode.name}`
       : keyName;
   });
+}
+
+export function createRestconfListingRequest(
+  parentPath: readonly YangPathSegment[],
+  list: string,
+  schema: CompiledYangSchema,
+  options: RestconfListingRequestOptions = {},
+): RestconfDataRequest {
+  if (options.query?.fields !== undefined) {
+    throw new Error(
+      "The listing request owns the fields parameter — pass depth and content via query/options instead",
+    );
+  }
+  const { parent, listNode } = resolveListNode(schema, parentPath, list);
+  const qualified = !parent || listNode.module !== parent.module;
+  const listRef = qualified
+    ? `${listNode.module}:${listNode.name}`
+    : listNode.name;
+  const keyRefs = qualifiedKeyRefs(listNode);
   const fields = buildRestconfFields([`${listRef}(${keyRefs.join(";")})`]);
   const query: RestconfQueryParameters = {
     ...(options.content ? { content: options.content } : {}),
@@ -1021,18 +1132,10 @@ export function readRestconfData(
  * The parent path must structurally match the action's schema ancestors; list
  * keys are caller-supplied per instance.
  */
-export function createRestconfActionRequest(
+function validateActionParentPath(
   operation: FormRpcOperation,
   parentPath: readonly YangPathSegment[],
-  input?: Record<string, unknown>,
-  restconfRoot = "/restconf",
-  query?: RestconfQueryParameters,
-): RestconfRpcRequest {
-  if (operation.kind !== "action") {
-    throw new Error(
-      `Action builder received '${operation.kind}' operation '${operation.module}:${operation.name}'; use createRestconfRpcRequest for RPCs`,
-    );
-  }
+): void {
   if (parentPath.length !== operation.parentPath.length) {
     throw new Error(
       `Action '${operation.module}:${operation.name}' lives under ${operation.parentPath.map((part) => part.name).join("/") || "<module root>"}; parent path has ${parentPath.length} segment(s), expected ${operation.parentPath.length}`,
@@ -1047,6 +1150,21 @@ export function createRestconfActionRequest(
       );
     }
   }
+}
+
+export function createRestconfActionRequest(
+  operation: FormRpcOperation,
+  parentPath: readonly YangPathSegment[],
+  input?: Record<string, unknown>,
+  restconfRoot = "/restconf",
+  query?: RestconfQueryParameters,
+): RestconfRpcRequest {
+  if (operation.kind !== "action") {
+    throw new Error(
+      `Action builder received '${operation.kind}' operation '${operation.module}:${operation.name}'; use createRestconfRpcRequest for RPCs`,
+    );
+  }
+  validateActionParentPath(operation, parentPath);
   if (!operation.hasInput && input !== undefined) {
     throw new Error(`Action '${operation.name}' has no input statement`);
   }
