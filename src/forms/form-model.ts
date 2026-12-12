@@ -307,7 +307,108 @@ const valueValidator = createValueValidator({ validateCrossReference });
  * intentionally have no canonical form under RFC 7950 §§9.10.4/9.13.3).
  */
 
-// eslint-disable-next-line complexity -- ROADMAP refactor candidate (40); ceiling tightens as it splits
+function canonicalBoolean(value: unknown): string | undefined {
+  if (value === true || value === "true") {
+    return "true";
+  }
+  if (value === false || value === "false") {
+    return "false";
+  }
+  return undefined;
+}
+
+function canonicalEnumeration(
+  field: FormField,
+  value: unknown,
+): string | undefined {
+  return field.options.some((option) => option.value === value)
+    ? String(value)
+    : undefined;
+}
+
+function canonicalBits(field: FormField, value: unknown): string | undefined {
+  const selected = Array.isArray(value)
+    ? value.map(String)
+    : typeof value === "string"
+      ? value.trim().split(/\s+/).filter(Boolean)
+      : [];
+  const allowed = new Set(field.options.map((option) => option.value));
+  if (
+    !selected.length ||
+    selected.some((bit) => !allowed.has(bit)) ||
+    new Set(selected).size !== selected.length
+  ) {
+    return undefined;
+  }
+  return sortByBitPosition(field, selected).join(" ");
+}
+
+function canonicalBinary(value: unknown): string | undefined {
+  if (typeof value !== "string") {
+    return undefined;
+  }
+  const compact = value.replace(/\s+/g, "");
+  return base64OctetLength(compact) !== undefined ? compact : undefined;
+}
+
+function canonicalDecimal64(
+  field: FormField,
+  value: unknown,
+): string | undefined {
+  if (typeof value !== "string" && typeof value !== "number") {
+    return undefined;
+  }
+  const digits = Number(inheritedFractionDigits(field));
+  if (!Number.isInteger(digits) || digits < 1 || digits > 18) {
+    return undefined;
+  }
+  const scaled = decimalScaled(
+    typeof value === "number" ? String(value) : value,
+    digits,
+  );
+  if (scaled === undefined) {
+    return undefined;
+  }
+  const negative = scaled < 0n;
+  const magnitude = negative ? -scaled : scaled;
+  const digitsText = magnitude.toString().padStart(digits + 1, "0");
+  const whole = digitsText.slice(0, -digits);
+  const fraction = digitsText.slice(-digits);
+  return `${negative ? "-" : ""}${whole}.${fraction}`;
+}
+
+function canonicalIntegerLike(
+  field: FormField,
+  value: unknown,
+): string | undefined {
+  // RFC 7950 gives identityref and instance-identifier no canonical form.
+  // A leafref's form is its target leaf's canonical form, which requires
+  // instance-tree context this field-only helper does not carry.
+  if (
+    ["leafref", "identityref", "instance-identifier"].includes(field.yangType)
+  ) {
+    return undefined;
+  }
+  const bounds = intBounds(field.yangType);
+  if (!bounds) {
+    return typeof value === "string" || typeof value === "number"
+      ? String(value)
+      : undefined;
+  }
+  if (typeof value === "number" && !Number.isSafeInteger(value)) {
+    return undefined;
+  }
+  const text = typeof value === "bigint" ? value.toString() : String(value);
+  if (!/^[+-]?\d+$/.test(text)) {
+    return undefined;
+  }
+  const integer = BigInt(text);
+  if (integer < bounds[0] || integer > bounds[1]) {
+    return undefined;
+  }
+  return integer.toString();
+}
+
 export function canonicalFormOf(
   field: FormField,
   value: unknown,
@@ -317,92 +418,17 @@ export function canonicalFormOf(
   }
   switch (field.yangType) {
     case "boolean":
-      if (value === true || value === "true") {
-        return "true";
-      }
-      if (value === false || value === "false") {
-        return "false";
-      }
-      return undefined;
+      return canonicalBoolean(value);
     case "enumeration":
-      return field.options.some((option) => option.value === value)
-        ? String(value)
-        : undefined;
-    case "bits": {
-      const selected = Array.isArray(value)
-        ? value.map(String)
-        : typeof value === "string"
-          ? value.trim().split(/\s+/).filter(Boolean)
-          : [];
-      const allowed = new Set(field.options.map((option) => option.value));
-      if (
-        !selected.length ||
-        selected.some((bit) => !allowed.has(bit)) ||
-        new Set(selected).size !== selected.length
-      ) {
-        return undefined;
-      }
-      return sortByBitPosition(field, selected).join(" ");
-    }
-    case "binary": {
-      if (typeof value !== "string") {
-        return undefined;
-      }
-      const compact = value.replace(/\s+/g, "");
-      return base64OctetLength(compact) !== undefined ? compact : undefined;
-    }
-    case "decimal64": {
-      if (typeof value !== "string" && typeof value !== "number") {
-        return undefined;
-      }
-      const digits = Number(inheritedFractionDigits(field));
-      if (!Number.isInteger(digits) || digits < 1 || digits > 18) {
-        return undefined;
-      }
-      const scaled = decimalScaled(
-        typeof value === "number" ? String(value) : value,
-        digits,
-      );
-      if (scaled === undefined) {
-        return undefined;
-      }
-      const negative = scaled < 0n;
-      const magnitude = negative ? -scaled : scaled;
-      const digitsText = magnitude.toString().padStart(digits + 1, "0");
-      const whole = digitsText.slice(0, -digits);
-      const fraction = digitsText.slice(-digits);
-      return `${negative ? "-" : ""}${whole}.${fraction}`;
-    }
-    default: {
-      // RFC 7950 gives identityref and instance-identifier no canonical form.
-      // A leafref's form is its target leaf's canonical form, which requires
-      // instance-tree context this field-only helper does not carry.
-      if (
-        ["leafref", "identityref", "instance-identifier"].includes(
-          field.yangType,
-        )
-      ) {
-        return undefined;
-      }
-      const bounds = intBounds(field.yangType);
-      if (!bounds) {
-        return typeof value === "string" || typeof value === "number"
-          ? String(value)
-          : undefined;
-      }
-      if (typeof value === "number" && !Number.isSafeInteger(value)) {
-        return undefined;
-      }
-      const text = typeof value === "bigint" ? value.toString() : String(value);
-      if (!/^[+-]?\d+$/.test(text)) {
-        return undefined;
-      }
-      const integer = BigInt(text);
-      if (integer < bounds[0] || integer > bounds[1]) {
-        return undefined;
-      }
-      return integer.toString();
-    }
+      return canonicalEnumeration(field, value);
+    case "bits":
+      return canonicalBits(field, value);
+    case "binary":
+      return canonicalBinary(value);
+    case "decimal64":
+      return canonicalDecimal64(field, value);
+    default:
+      return canonicalIntegerLike(field, value);
   }
 }
 
