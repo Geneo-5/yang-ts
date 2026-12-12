@@ -332,124 +332,215 @@ export function createRestconfClient(
       const idempotent = request.method === "GET" || request.method === "HEAD";
       const maxAttempts = idempotent ? retryAttempts : 1;
       const finishSignal = extras.signal ?? closure;
-      const extra =
-        typeof headerSource === "function"
-          ? await headerSource({ method: request.method, path: request.path })
-          : headerSource;
-      const headers = {
-        ...request.headers,
-        ...(extra ?? {}),
-        ...extras.headers,
-      };
+      const headers = await mergeSendHeaders(request, headerSource, extras);
       const url = `${base}${request.path}`;
 
       let attempt = 1;
       for (;;) {
-        let timedOut = false;
-        let timeoutController: AbortController | undefined;
-        let forwardCallerAbort: (() => void) | undefined;
-        let timer: ReturnType<typeof setTimeout> | undefined;
+        const timeout = setupRequestTimeout(extras, finishSignal);
         try {
-          let signal = finishSignal;
-          if (extras.timeoutMs !== undefined) {
-            timeoutController = new AbortController();
-            if (finishSignal) {
-              forwardCallerAbort = () =>
-                timeoutController!.abort(finishSignal.reason);
-              finishSignal.addEventListener("abort", forwardCallerAbort, {
-                once: true,
-              });
-            }
-            signal = timeoutController.signal;
-            timer = setTimeout(() => {
-              timedOut = true;
-              timeoutController!.abort(
-                new DOMException(
-                  "The RESTCONF request timed out.",
-                  "TimeoutError",
-                ),
-              );
-            }, extras.timeoutMs);
-          }
-          const response = await fetchImpl(url, {
-            method: request.method,
+          const response = await fetchRequest(
+            fetchImpl,
+            url,
+            request,
             headers,
-            ...(request.body === undefined
-              ? {}
-              : { body: JSON.stringify(request.body) }),
-            ...(options.credentials
-              ? { credentials: options.credentials }
-              : {}),
-            ...(signal ? { signal } : {}),
-          });
+            options.credentials,
+            timeout.signal,
+          );
           // §203: idempotent 5xx calls retry while attempts remain.
-          if (idempotent && response.status >= 500 && attempt < maxAttempts) {
-            await wait(retryBackoff * 2 ** (attempt - 1));
+          const handled = await respondToResponse(
+            response,
+            request,
+            idempotent,
+            attempt,
+            maxAttempts,
+            retryBackoff,
+            wait,
+          );
+          if (handled === null) {
             attempt++;
             continue;
           }
-          if (response.status === 204) {
-            return {
-              status: 204,
-              headers: response.headers,
-              json: async () => undefined,
-            };
-          }
-          if (response.ok) {
-            return {
-              status: response.status,
-              headers: response.headers,
-              json: () => response.json(),
-            };
-          }
-          let body: unknown;
-          try {
-            body = await response.json();
-          } catch {
-            body = undefined;
-          }
-          const error = await typedError(response, body);
-          const upgraded = listingUnsupportedError(
-            request,
-            response.status,
-            error,
-          );
-          if (upgraded) {
-            throw upgraded;
-          }
-          throw error;
+          return handled;
         } catch (error) {
-          if (error instanceof RestconfRequestError) {
-            throw error;
-          } // final: a server answer, never retried
-          // Cancellation wins over every other classification, including CORS.
-          if (finishSignal?.aborted) {
-            throw finishSignal.reason ?? error;
+          const verdict = await classifySendFailure(error, {
+            finishSignal,
+            timedOut: timeout.timedOut.value,
+            idempotent,
+            attempt,
+            maxAttempts,
+            retryBackoff,
+            wait,
+          });
+          if (verdict === "retry") {
+            attempt++;
+            continue;
           }
-          if (timedOut || error instanceof TypeError) {
-            // Transport-class failure (timeout or no HTTP response): a timed-out
-            // or idempotent request may retry while attempts remain; a POST/PUT
-            // never does. Attempts spent, TypeError turns into the §205 hint.
-            if (idempotent && attempt < maxAttempts) {
-              await wait(retryBackoff * 2 ** (attempt - 1));
-              attempt++;
-              continue;
-            }
-            if (error instanceof TypeError) {
-              throw new RestconfNetworkError(error);
-            }
-            throw error;
-          }
-          throw error;
         } finally {
-          if (timer !== undefined) {
-            clearTimeout(timer);
-          }
-          if (forwardCallerAbort && finishSignal) {
-            finishSignal.removeEventListener("abort", forwardCallerAbort);
-          }
+          timeout.cleanup();
         }
       }
     },
   };
+}
+
+async function fetchRequest(
+  fetchImpl: NonNullable<RestconfClientOptions["fetchImpl"]>,
+  url: string,
+  request: RestconfExecutableRequest,
+  headers: Record<string, string>,
+  credentials: RestconfClientOptions["credentials"],
+  signal: AbortSignal | undefined,
+): Promise<Response> {
+  return fetchImpl(url, {
+    method: request.method,
+    headers,
+    ...(request.body === undefined
+      ? {}
+      : { body: JSON.stringify(request.body) }),
+    ...(credentials ? { credentials } : {}),
+    ...(signal ? { signal } : {}),
+  });
+}
+
+async function mergeSendHeaders(
+  request: RestconfExecutableRequest,
+  headerSource: RestconfClientOptions["headers"],
+  extras: RestconfSendOptions,
+): Promise<Record<string, string>> {
+  const extra =
+    typeof headerSource === "function"
+      ? await headerSource({ method: request.method, path: request.path })
+      : headerSource;
+  return {
+    ...request.headers,
+    ...(extra ?? {}),
+    ...extras.headers,
+  };
+}
+
+interface RequestTimeout {
+  signal: AbortSignal | undefined;
+  timedOut: { value: boolean };
+  cleanup: () => void;
+}
+
+function setupRequestTimeout(
+  extras: RestconfSendOptions,
+  finishSignal: AbortSignal | undefined,
+): RequestTimeout {
+  if (extras.timeoutMs === undefined) {
+    return {
+      signal: finishSignal,
+      timedOut: { value: false },
+      cleanup: () => undefined,
+    };
+  }
+  const controller = new AbortController();
+  let forwardCallerAbort: (() => void) | undefined;
+  if (finishSignal) {
+    forwardCallerAbort = () => controller.abort(finishSignal.reason);
+    finishSignal.addEventListener("abort", forwardCallerAbort, { once: true });
+  }
+  const timedOut = { value: false };
+  const timer = setTimeout(() => {
+    timedOut.value = true;
+    controller.abort(
+      new DOMException("The RESTCONF request timed out.", "TimeoutError"),
+    );
+  }, extras.timeoutMs);
+  return {
+    signal: controller.signal,
+    timedOut,
+    cleanup: () => {
+      clearTimeout(timer);
+      if (forwardCallerAbort && finishSignal) {
+        finishSignal.removeEventListener("abort", forwardCallerAbort);
+      }
+    },
+  };
+}
+
+async function respondToResponse(
+  response: {
+    status: number;
+    statusText: string;
+    ok: boolean;
+    headers: Headers;
+    json: () => Promise<unknown>;
+  },
+  request: RestconfExecutableRequest,
+  idempotent: boolean,
+  attempt: number,
+  maxAttempts: number,
+  retryBackoff: number,
+  wait: (ms: number) => Promise<void>,
+): Promise<RestconfClientResponse | null> {
+  if (idempotent && response.status >= 500 && attempt < maxAttempts) {
+    await wait(retryBackoff * 2 ** (attempt - 1));
+    return null;
+  }
+  if (response.status === 204) {
+    return {
+      status: 204,
+      headers: response.headers,
+      json: async () => undefined,
+    };
+  }
+  if (response.ok) {
+    return {
+      status: response.status,
+      headers: response.headers,
+      json: () => response.json(),
+    };
+  }
+  let body: unknown;
+  try {
+    body = await response.json();
+  } catch {
+    body = undefined;
+  }
+  const error = await typedError(response, body);
+  const upgraded = listingUnsupportedError(request, response.status, error);
+  if (upgraded) {
+    throw upgraded;
+  }
+  throw error;
+}
+
+interface SendFailureContext {
+  finishSignal: AbortSignal | undefined;
+  timedOut: boolean;
+  idempotent: boolean;
+  attempt: number;
+  maxAttempts: number;
+  retryBackoff: number;
+  wait: (ms: number) => Promise<void>;
+}
+
+async function classifySendFailure(
+  error: unknown,
+  context: SendFailureContext,
+): Promise<"retry" | never> {
+  if (error instanceof RestconfRequestError) {
+    throw error; // final: a server answer, never retried
+  }
+  // Cancellation wins over every other classification, including CORS.
+  if (context.finishSignal?.aborted) {
+    throw context.finishSignal.reason ?? error;
+  }
+  if (context.timedOut || error instanceof TypeError) {
+    // Transport-class failure (timeout or no HTTP response): a timed-out
+    // or idempotent request may retry while attempts remain; a POST/PUT
+    // never does. Attempts spent, TypeError turns into the §205 hint.
+    if (context.idempotent && context.attempt < context.maxAttempts) {
+      await context.wait(context.retryBackoff * 2 ** (context.attempt - 1));
+      return "retry";
+    }
+    if (error instanceof TypeError) {
+      throw new RestconfNetworkError(error);
+    }
+    throw error;
+  }
+  throw error;
 }
