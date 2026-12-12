@@ -38,6 +38,35 @@ export interface WithYangEngineOptions {
   trailingSlash?: boolean | undefined;
 }
 
+/** Images must be unoptimized: an exported site has no optimizer server to call. */
+function imagesBlock(config: YangNextConfig): void {
+  const images: { [key: string]: unknown; unoptimized?: boolean | undefined } =
+    { ...config.images };
+  if (images.unoptimized === false) {
+    throw new Error(
+      "withYangEngine requires images.unoptimized: true — an exported site has no image optimizer server to call.",
+    );
+  }
+  images.unoptimized = true;
+  config.images = images;
+}
+
+/** One source feeds basePath, assetPrefix and the inlined constant the browser reads (yangAssetUrl). */
+function applyBasePath(config: YangNextConfig, basePath: string): void {
+  if (config.basePath === undefined) {
+    config.basePath = basePath;
+  }
+  if (config.assetPrefix === undefined) {
+    config.assetPrefix = basePath;
+  }
+  // An explicit caller entry is never overridden.
+  const env: { [key: string]: unknown } = { ...config.env };
+  if (env.NEXT_PUBLIC_BASE_PATH === undefined) {
+    env.NEXT_PUBLIC_BASE_PATH = basePath;
+  }
+  config.env = env;
+}
+
 export function withYangEngine(
   nextConfig: YangNextConfig | undefined = undefined,
   options: WithYangEngineOptions = {},
@@ -49,30 +78,10 @@ export function withYangEngine(
         "The engine needs no server runtime, so drop the override or drop the helper.",
     );
   }
-  const images: { [key: string]: unknown; unoptimized?: boolean | undefined } =
-    { ...config.images };
-  if (images.unoptimized === false) {
-    throw new Error(
-      "withYangEngine requires images.unoptimized: true — an exported site has no image optimizer server to call.",
-    );
-  }
-  images.unoptimized = true;
-  config.images = images;
+  imagesBlock(config);
   config.output = "export";
   if (options.basePath !== undefined) {
-    if (config.basePath === undefined) {
-      config.basePath = options.basePath;
-    }
-    if (config.assetPrefix === undefined) {
-      config.assetPrefix = options.basePath;
-    }
-    // One source feeds basePath, assetPrefix and the inlined constant the
-    // browser reads (yangAssetUrl) — an explicit caller entry is never overridden.
-    const env: { [key: string]: unknown } = { ...config.env };
-    if (env.NEXT_PUBLIC_BASE_PATH === undefined) {
-      env.NEXT_PUBLIC_BASE_PATH = options.basePath;
-    }
-    config.env = env;
+    applyBasePath(config, options.basePath);
   }
   if (
     options.trailingSlash !== undefined &&

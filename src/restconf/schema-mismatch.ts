@@ -1,7 +1,10 @@
 import type { CompiledYangSchema } from "../yang/compiler.js";
 import type { YangModule } from "../yang/ast.js";
 import { childOf } from "../yang/parser.js";
-import type { YangLibraryInventory } from "./library-loader.js";
+import type {
+  YangLibraryInventory,
+  YangLibraryModuleEntry,
+} from "./library-loader.js";
 
 export interface SchemaRevisionMismatch {
   name: string;
@@ -10,6 +13,56 @@ export interface SchemaRevisionMismatch {
   schemaRevision?: string | undefined;
   /** Revision the device's YANG Library reports, if any. */
   libraryRevision?: string | undefined;
+}
+
+/** One module/submodule row: which side is missing, or which revision moved. */
+function compareOne(
+  mismatches: SchemaRevisionMismatch[],
+  name: string,
+  schemaRevision: string | undefined,
+  libraryRevision: string | undefined,
+): void {
+  if (schemaRevision === undefined && libraryRevision === undefined) {
+    return;
+  }
+  if (schemaRevision !== undefined && libraryRevision === undefined) {
+    mismatches.push({ name, kind: "only-in-schema", schemaRevision });
+    return;
+  }
+  if (schemaRevision === undefined && libraryRevision !== undefined) {
+    mismatches.push({ name, kind: "only-in-library", libraryRevision });
+    return;
+  }
+  if (schemaRevision !== libraryRevision) {
+    mismatches.push({
+      name,
+      kind: "different-revision",
+      schemaRevision,
+      libraryRevision,
+    });
+  }
+}
+
+/** Device rows the bundle never carried — only `implement` ones are actionable. */
+function pushOnlyInLibrary(
+  mismatches: SchemaRevisionMismatch[],
+  entries: YangLibraryModuleEntry[],
+  compiledNames: Set<string>,
+): void {
+  for (const entry of entries) {
+    if (compiledNames.has(entry.name)) {
+      continue;
+    }
+    // An import-only device module never needs forms of its own.
+    if (entry.conformance === "import") {
+      continue;
+    }
+    mismatches.push({
+      name: entry.name,
+      kind: "only-in-library",
+      libraryRevision: entry.revision,
+    });
+  }
 }
 
 const revisionOf = (module: YangModule): string | undefined =>
@@ -39,40 +92,17 @@ export function findSchemaLibraryMismatches(
     inventory.submodules.map((entry) => [entry.name, entry]),
   );
   const mismatches: SchemaRevisionMismatch[] = [];
-  const compare = (
-    name: string,
-    schemaRevision: string | undefined,
-    libraryRevision: string | undefined,
-  ): void => {
-    if (schemaRevision === undefined && libraryRevision === undefined) {
-      return;
-    }
-    if (schemaRevision !== undefined && libraryRevision === undefined) {
-      mismatches.push({ name, kind: "only-in-schema", schemaRevision });
-      return;
-    }
-    if (schemaRevision === undefined && libraryRevision !== undefined) {
-      mismatches.push({ name, kind: "only-in-library", libraryRevision });
-      return;
-    }
-    if (schemaRevision !== libraryRevision) {
-      mismatches.push({
-        name,
-        kind: "different-revision",
-        schemaRevision,
-        libraryRevision,
-      });
-    }
-  };
   for (const module of schema.modules) {
-    compare(
+    compareOne(
+      mismatches,
       module.argument,
       revisionOf(module),
       libraryByModule.get(module.argument)?.revision,
     );
   }
   for (const submodule of schema.submodules) {
-    compare(
+    compareOne(
+      mismatches,
       submodule.argument,
       revisionOf(submodule),
       libraryBySubmodule.get(submodule.argument)?.revision,
@@ -82,33 +112,7 @@ export function findSchemaLibraryMismatches(
     ...schema.modules.map((module) => module.argument),
     ...schema.submodules.map((submodule) => submodule.argument),
   ]);
-  for (const entry of inventory.modules) {
-    if (compiledNames.has(entry.name)) {
-      continue;
-    }
-    // Only `implement` modules are actionable: an import-only device module
-    // never needs forms of its own.
-    if (entry.conformance === "import") {
-      continue;
-    }
-    mismatches.push({
-      name: entry.name,
-      kind: "only-in-library",
-      libraryRevision: entry.revision,
-    });
-  }
-  for (const entry of inventory.submodules) {
-    if (compiledNames.has(entry.name)) {
-      continue;
-    }
-    if (entry.conformance === "import") {
-      continue;
-    }
-    mismatches.push({
-      name: entry.name,
-      kind: "only-in-library",
-      libraryRevision: entry.revision,
-    });
-  }
+  pushOnlyInLibrary(mismatches, inventory.modules, compiledNames);
+  pushOnlyInLibrary(mismatches, inventory.submodules, compiledNames);
   return mismatches.sort((a, b) => a.name.localeCompare(b.name));
 }

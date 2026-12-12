@@ -136,29 +136,35 @@ export interface ResolvedYangRuntimeConfig {
  * the wrong origin. The file is revalidated on each load (`cache: "no-cache"`)
  * so a redeployed `yang-config.json` takes effect without a rebuild.
  */
-export async function loadYangRuntimeConfig(
-  url?: string,
-  options?: YangRuntimeConfigOptions,
-): Promise<ResolvedYangRuntimeConfig> {
-  const fetchImpl = options?.fetchImpl ?? fetch;
-  const target =
-    url ?? yangAssetUrl("yang-config.json", { basePath: options?.basePath });
-  let response: Response;
+async function fetchConfig(
+  target: string,
+  fetchImpl: typeof fetch,
+): Promise<Response> {
   try {
-    response = await fetchImpl(target, { cache: "no-cache" });
+    return await fetchImpl(target, { cache: "no-cache" });
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
     throw new YangRuntimeConfigError(`runtime config fetch failed: ${detail}`);
   }
-  if (response.status === 404) {
-    const origin = options?.origin ?? browserOrigin();
-    if (origin === undefined) {
-      throw new YangRuntimeConfigError(
-        "no runtime config and no explicit origin: pass origin or run in a browser",
-      );
-    }
-    return { restconfOrigin: origin, restconfRoot: "/restconf" };
+}
+
+/** A 404 means "no runtime config" — yield the defaults, requiring an origin. */
+function defaultsFor404(
+  options: YangRuntimeConfigOptions | undefined,
+): ResolvedYangRuntimeConfig {
+  const origin = options?.origin ?? browserOrigin();
+  if (origin === undefined) {
+    throw new YangRuntimeConfigError(
+      "no runtime config and no explicit origin: pass origin or run in a browser",
+    );
   }
+  return { restconfOrigin: origin, restconfRoot: "/restconf" };
+}
+
+async function parseAndResolve(
+  response: Response,
+  options: YangRuntimeConfigOptions | undefined,
+): Promise<ResolvedYangRuntimeConfig> {
   if (!response.ok) {
     throw new YangRuntimeConfigError(
       `runtime config fetch failed: HTTP ${response.status}`,
@@ -185,6 +191,20 @@ export async function loadYangRuntimeConfig(
     resolved.schemaUrl = file.schemaUrl;
   }
   return resolved;
+}
+
+export async function loadYangRuntimeConfig(
+  url?: string,
+  options?: YangRuntimeConfigOptions,
+): Promise<ResolvedYangRuntimeConfig> {
+  const fetchImpl = options?.fetchImpl ?? fetch;
+  const target =
+    url ?? yangAssetUrl("yang-config.json", { basePath: options?.basePath });
+  const response = await fetchConfig(target, fetchImpl);
+  if (response.status === 404) {
+    return defaultsFor404(options);
+  }
+  return parseAndResolve(response, options);
 }
 
 function browserOrigin(): string | undefined {
