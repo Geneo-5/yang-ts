@@ -729,6 +729,107 @@ function oversizedQuantifierBound(pattern: string): boolean {
   return false;
 }
 
+const ATOM_QUANTIFIERS = new Set(["+", "*", "?"]);
+
+interface GroupState {
+  sawAtom: boolean;
+  firstAtomCurrent: boolean;
+  firstUnbounded: boolean;
+  lastUnbounded: boolean;
+}
+
+function freshGroup(): GroupState {
+  return {
+    sawAtom: false,
+    firstAtomCurrent: false,
+    firstUnbounded: false,
+    lastUnbounded: false,
+  };
+}
+
+function startAtom(stack: GroupState[]): void {
+  const state = stack[stack.length - 1]!;
+  state.firstAtomCurrent = !state.sawAtom;
+  state.sawAtom = true;
+  state.lastUnbounded = false; // the new atom is not yet known to be unbounded
+}
+
+function finalizeAtom(stack: GroupState[], unbounded: boolean): void {
+  const state = stack[stack.length - 1]!;
+  if (state.firstAtomCurrent) {
+    state.firstUnbounded = unbounded;
+  }
+  state.lastUnbounded = unbounded;
+}
+
+/** Skip a backslash escape; a `\\p{…}`/`\\P{…}` is skipped whole so its braces are not read as quantifiers. Returns the index to resume at. */
+function skipEscape(pattern: string, index: number): number {
+  if (pattern[index + 1] === "p" || pattern[index + 1] === "P") {
+    const closing = pattern.indexOf("}", index);
+    if (closing >= 0) {
+      return closing + 1;
+    }
+  }
+  return index + 2;
+}
+
+/** Skip a `[…]` class starting at `index` (which points at `[`); returns the index just past its closing `]`. */
+function skipClass(pattern: string, index: number): number {
+  index++; // past '['
+  if (pattern[index] === "^") {
+    index++;
+  }
+  if (pattern[index] === "]") {
+    index++;
+  }
+  while (index < pattern.length && pattern[index] !== "]") {
+    if (pattern[index] === "\\") {
+      index++;
+    }
+    index++;
+  }
+  return index + 1;
+}
+
+/** Read the quantifier applied to a just-closed group; returns whether it is unbounded and the index to resume at. */
+function groupQuantifier(
+  pattern: string,
+  index: number,
+): { unbounded: boolean; nextIndex: number } {
+  // index points at ')'
+  const quantifier = pattern[index + 1];
+  if (quantifier === "+" || quantifier === "*") {
+    return { unbounded: true, nextIndex: index + 2 };
+  }
+  if (quantifier === "{") {
+    const open = index + 1;
+    const closing = pattern.indexOf("}", open);
+    return {
+      unbounded: unboundedBrace(pattern, open, closing),
+      nextIndex: closing < 0 ? pattern.length : closing + 1,
+    };
+  }
+  return { unbounded: false, nextIndex: index + 1 };
+}
+
+/** True when a just-closed group is unboundedly quantified with both its first and last atoms unbounded. */
+function nestedUnboundedGroup(state: GroupState, unbounded: boolean): boolean {
+  return (
+    unbounded && state.sawAtom && state.firstUnbounded && state.lastUnbounded
+  );
+}
+
+/** Apply a `{…}` quantifier to the current atom of the innermost group; returns the index to resume at. */
+function applyBraceQuantifier(
+  stack: GroupState[],
+  pattern: string,
+  index: number,
+): number {
+  const closing = pattern.indexOf("}", index);
+  finalizeAtom(stack, unboundedBrace(pattern, index, closing));
+  return closing < 0 ? pattern.length : closing + 1;
+}
+
 /**
  * Bounded scan for exponential-backtracking shapes: an unbounded quantifier
  * (`+`, `*`, `{n,}`) applied to a group whose FIRST and LAST atoms are both
@@ -740,119 +841,44 @@ function oversizedQuantifierBound(pattern: string): boolean {
  * engine below divergence checking.
  */
 function hasUnboundedNestedQuantifier(pattern: string): boolean {
-  interface GroupState {
-    sawAtom: boolean;
-    firstAtomCurrent: boolean;
-    firstUnbounded: boolean;
-    lastUnbounded: boolean;
-  }
-  const stack: GroupState[] = [
-    {
-      sawAtom: false,
-      firstAtomCurrent: false,
-      firstUnbounded: false,
-      lastUnbounded: false,
-    },
-  ];
-  const startAtom = (): void => {
-    const state = stack[stack.length - 1]!;
-    state.firstAtomCurrent = !state.sawAtom;
-    state.sawAtom = true;
-    state.lastUnbounded = false; // the new atom is not yet known to be unbounded
-  };
-  const finalize = (unbounded: boolean): void => {
-    const state = stack[stack.length - 1]!;
-    if (state.firstAtomCurrent) {
-      state.firstUnbounded = unbounded;
-    }
-    state.lastUnbounded = unbounded;
-  };
+  const stack: GroupState[] = [freshGroup()];
   let index = 0;
   while (index < pattern.length) {
     const char = pattern[index]!;
     if (char === "\\") {
-      // Skip a \p{...} escape whole: the braces inside are not quantifiers.
-      if (pattern[index + 1] === "p" || pattern[index + 1] === "P") {
-        const closing = pattern.indexOf("}", index);
-        if (closing >= 0) {
-          index = closing + 1;
-          continue;
-        }
-      }
-      index += 2;
+      index = skipEscape(pattern, index);
       continue;
     }
     if (char === "[") {
       // A class is one atom of its group.
-      startAtom();
-      index++;
-      if (pattern[index] === "^") {
-        index++;
-      }
-      if (pattern[index] === "]") {
-        index++;
-      }
-      while (index < pattern.length && pattern[index] !== "]") {
-        if (pattern[index] === "\\") {
-          index++;
-        }
-        index++;
-      }
-      index++;
+      startAtom(stack);
+      index = skipClass(pattern, index);
       continue;
     }
     if (char === "(") {
-      startAtom();
-      stack.push({
-        sawAtom: false,
-        firstAtomCurrent: false,
-        firstUnbounded: false,
-        lastUnbounded: false,
-      });
+      startAtom(stack);
+      stack.push(freshGroup());
       index++;
       continue;
     }
     if (char === ")") {
-      index++;
+      const { unbounded, nextIndex } = groupQuantifier(pattern, index);
       const state = stack.pop()!;
-      const quantifier = pattern[index];
-      let unbounded: boolean;
-      if (quantifier === "+" || quantifier === "*") {
-        unbounded = true;
-        index++;
-      } else if (quantifier === "{") {
-        const closing = pattern.indexOf("}", index);
-        unbounded = unboundedBrace(pattern, index, closing);
-        index = closing < 0 ? pattern.length : closing + 1;
-      } else {
-        unbounded = false;
-      }
-      if (
-        unbounded &&
-        state.sawAtom &&
-        state.firstUnbounded &&
-        state.lastUnbounded
-      ) {
+      if (nestedUnboundedGroup(state, unbounded)) {
         return true;
       }
       // The group is an atom of its parent group; its quantifier applies there.
-      finalize(unbounded);
+      finalizeAtom(stack, unbounded);
+      index = nextIndex;
       continue;
     }
-    if (char === "+" || char === "*") {
-      finalize(true);
-      index++;
-      continue;
-    }
-    if (char === "?") {
-      finalize(false);
+    if (ATOM_QUANTIFIERS.has(char)) {
+      finalizeAtom(stack, char !== "?");
       index++;
       continue;
     }
     if (char === "{") {
-      const closing = pattern.indexOf("}", index);
-      finalize(unboundedBrace(pattern, index, closing));
-      index = closing < 0 ? pattern.length : closing + 1;
+      index = applyBraceQuantifier(stack, pattern, index);
       continue;
     }
     if (char === "|") {
@@ -861,7 +887,7 @@ function hasUnboundedNestedQuantifier(pattern: string): boolean {
       index++;
       continue;
     }
-    startAtom();
+    startAtom(stack);
     index++;
   }
   return false;
