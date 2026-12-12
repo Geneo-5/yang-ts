@@ -331,8 +331,10 @@ export function validateStatementShape(
     }
   };
   const validateCardinality = (root: YangModule): void => {
-    // eslint-disable-next-line complexity -- ROADMAP refactor candidate (38); ceiling tightens as it splits
-    const visit = (statement: YangStatement, owner: YangModule): void => {
+    const checkSingletonAndRequired = (
+      statement: YangStatement,
+      root: YangModule,
+    ): void => {
       for (const keyword of singletonChildren[statement.keyword] ?? []) {
         const occurrences = childrenOf(statement, keyword);
         if (occurrences.length > 1) {
@@ -356,85 +358,98 @@ export function validateStatementShape(
           );
         }
       }
-      if (statement.keyword === "type") {
-        const typeName = statement.argument ?? "";
-        const required =
-          typeName === "decimal64"
-            ? "fraction-digits"
-            : typeName === "leafref"
-              ? "path"
-              : typeName === "enumeration"
-                ? "enum"
-                : typeName === "bits"
-                  ? "bit"
-                  : typeName === "union"
-                    ? "type"
-                    : typeName === "identityref"
-                      ? "base"
-                      : undefined;
-        if (required && childrenOf(statement, required).length === 0) {
-          report(
-            "invalid-statement-cardinality",
-            `Statement '${required}' is required for type '${typeName}'`,
-            root,
-            statement,
-          );
+    };
+
+    const checkTypeStatement = (
+      statement: YangStatement,
+      owner: YangModule,
+      root: YangModule,
+    ): void => {
+      if (statement.keyword !== "type") {
+        return;
+      }
+      const typeName = statement.argument ?? "";
+      const required =
+        typeName === "decimal64"
+          ? "fraction-digits"
+          : typeName === "leafref"
+            ? "path"
+            : typeName === "enumeration"
+              ? "enum"
+              : typeName === "bits"
+                ? "bit"
+                : typeName === "union"
+                  ? "type"
+                  : typeName === "identityref"
+                    ? "base"
+                    : undefined;
+      if (required && childrenOf(statement, required).length === 0) {
+        report(
+          "invalid-statement-cardinality",
+          `Statement '${required}' is required for type '${typeName}'`,
+          root,
+          statement,
+        );
+      }
+      // RFC 7950 section 9.2.1: a restriction is only legal for the built-in
+      // type it derives from, resolved through the full typedef chain.
+      const builtinType = resolveBuiltinQuietly(owner, statement);
+      for (const child of statement.children) {
+        const allowed = RESTRICTION_BUILTINS[child.keyword];
+        if (!allowed || !builtinType) {
+          continue;
         }
-        // RFC 7950 section 9.2.1: a restriction is only legal for the built-in
-        // type it derives from, resolved through the full typedef chain.
-        const builtinType = resolveBuiltinQuietly(owner, statement);
-        for (const child of statement.children) {
-          const allowed = RESTRICTION_BUILTINS[child.keyword];
-          if (!allowed || !builtinType) {
-            continue;
-          }
-          if (!allowed.has(builtinType)) {
+        if (!allowed.has(builtinType)) {
+          report(
+            "invalid-type-restriction",
+            `Restriction '${child.keyword}' is not valid for type '${typeName}' of kind '${builtinType}'`,
+            root,
+            child,
+          );
+        } else if (child.keyword === "pattern") {
+          // RFC 7950 §9.4.6: a pattern that cannot be proven equivalent to
+          // the XML Schema grammar stays pending — report it so the author
+          // learns why validation is pending.
+          if (!compileXsdPattern(child.argument ?? "")) {
             report(
-              "invalid-type-restriction",
-              `Restriction '${child.keyword}' is not valid for type '${typeName}' of kind '${builtinType}'`,
+              "pending-pattern",
+              `Pattern '${child.argument ?? ""}' uses a construct that cannot be proven equivalent to XML Schema and stays pending`,
               root,
               child,
             );
-          } else if (child.keyword === "pattern") {
-            // RFC 7950 §9.4.6: a pattern that cannot be proven equivalent to
-            // the XML Schema grammar stays pending — report it so the author
-            // learns why validation is pending.
-            if (!compileXsdPattern(child.argument ?? "")) {
-              report(
-                "pending-pattern",
-                `Pattern '${child.argument ?? ""}' uses a construct that cannot be proven equivalent to XML Schema and stays pending`,
-                root,
-                child,
-              );
-            }
-          } else if (child.keyword === "range" || child.keyword === "length") {
-            // RFC 7950 §9.2.4/§9.3.4/§9.4.4: every interval endpoint must be a
-            // lexical bound of the restricted built-in (or min/max); an
-            // unparsable endpoint is a restriction error, not an unbounded
-            // range.
-            for (const interval of (child.argument ?? "").split("|")) {
-              const [lowText = "", highText] = interval.trim().split("..");
-              const high = (highText ?? lowText).trim();
-              for (const endpoint of [lowText.trim(), high]) {
-                if (
-                  !intervalEndpointValid(
-                    endpoint,
-                    builtinType,
-                    childOf(statement, "fraction-digits")?.argument,
-                  )
-                ) {
-                  report(
-                    "invalid-type-restriction",
-                    `Endpoint '${endpoint ?? ""}' of '${child.keyword} ${statement.argument ?? ""}' is not a valid bound for '${builtinType}'`,
-                    root,
-                    child,
-                  );
-                }
+          }
+        } else if (child.keyword === "range" || child.keyword === "length") {
+          // RFC 7950 §9.2.4/§9.3.4/§9.4.4: every interval endpoint must be a
+          // lexical bound of the restricted built-in (or min/max); an
+          // unparsable endpoint is a restriction error, not an unbounded
+          // range.
+          for (const interval of (child.argument ?? "").split("|")) {
+            const [lowText = "", highText] = interval.trim().split("..");
+            const high = (highText ?? lowText).trim();
+            for (const endpoint of [lowText.trim(), high]) {
+              if (
+                !intervalEndpointValid(
+                  endpoint,
+                  builtinType,
+                  childOf(statement, "fraction-digits")?.argument,
+                )
+              ) {
+                report(
+                  "invalid-type-restriction",
+                  `Endpoint '${endpoint ?? ""}' of '${child.keyword} ${statement.argument ?? ""}' is not a valid bound for '${builtinType}'`,
+                  root,
+                  child,
+                );
               }
             }
           }
         }
       }
+    };
+
+    const visit = (statement: YangStatement, owner: YangModule): void => {
+      checkSingletonAndRequired(statement, root);
+      checkTypeStatement(statement, owner, root);
       if (statement.keyword === "metadata") {
         validateMetadata(statement, root);
       }
