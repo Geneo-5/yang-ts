@@ -39,61 +39,43 @@ function linksOf(doc: Document): Element[] {
   return found;
 }
 
-export async function discoverRestconfRoot(
-  options: DiscoverRestconfRootOptions,
-): Promise<string> {
-  const base = new URL(options.baseUrl);
-  const url = new URL("/.well-known/host-meta", base);
-  const fetchImpl = options.fetchImpl ?? globalThis.fetch;
-  if (!fetchImpl) {
-    return FALLBACK_ROOT;
-  }
-
-  let text: string;
+async function fetchHostMeta(
+  url: URL,
+  fetchImpl: typeof fetch,
+): Promise<string | undefined> {
   try {
     const response = await fetchImpl(url, {
       headers: { Accept: "application/xrd+xml" },
     });
     if (!response.ok) {
-      return FALLBACK_ROOT;
+      return undefined;
     }
-    text = await response.text();
+    return await response.text();
   } catch {
-    return FALLBACK_ROOT;
+    return undefined;
   }
+}
 
-  let doc: Document;
+function parseHostMeta(
+  text: string,
+  parseXml?: (text: string) => Document,
+): Document | undefined {
   try {
-    if (options.parseXml) {
-      doc = options.parseXml(text);
-    } else {
-      const Parser = (globalThis as { DOMParser?: typeof DOMParser }).DOMParser;
-      if (!Parser) {
-        return FALLBACK_ROOT;
-      }
-      doc = new Parser().parseFromString(text, "application/xml");
+    if (parseXml) {
+      return parseXml(text);
     }
+    const Parser = (globalThis as { DOMParser?: typeof DOMParser }).DOMParser;
+    if (!Parser) {
+      return undefined;
+    }
+    return new Parser().parseFromString(text, "application/xml");
   } catch {
-    return FALLBACK_ROOT;
+    return undefined;
   }
-  if (!doc || !doc.documentElement) {
-    return FALLBACK_ROOT;
-  }
-  if (doc.getElementsByTagName("parsererror").length > 0) {
-    return FALLBACK_ROOT;
-  }
+}
 
-  const links = linksOf(doc);
-  if (links.length === 0) {
-    return FALLBACK_ROOT;
-  }
-  if (links.length > 1) {
-    throw new Error(
-      `host-meta returned ${links.length} restconf links; exactly one is required (RFC 8040 §3.1)`,
-    );
-  }
-
-  const href = links[0]!.getAttribute("href");
+function resolveHref(link: Element, base: URL): string {
+  const href = link.getAttribute("href");
   if (!href) {
     return FALLBACK_ROOT;
   }
@@ -115,4 +97,40 @@ export async function discoverRestconfRoot(
     );
   }
   return path;
+}
+
+export async function discoverRestconfRoot(
+  options: DiscoverRestconfRootOptions,
+): Promise<string> {
+  const base = new URL(options.baseUrl);
+  const url = new URL("/.well-known/host-meta", base);
+  const fetchImpl = options.fetchImpl ?? globalThis.fetch;
+  if (!fetchImpl) {
+    return FALLBACK_ROOT;
+  }
+
+  const text = await fetchHostMeta(url, fetchImpl);
+  if (text === undefined) {
+    return FALLBACK_ROOT;
+  }
+
+  const doc = parseHostMeta(text, options.parseXml);
+  if (!doc || !doc.documentElement) {
+    return FALLBACK_ROOT;
+  }
+  if (doc.getElementsByTagName("parsererror").length > 0) {
+    return FALLBACK_ROOT;
+  }
+
+  const links = linksOf(doc);
+  if (links.length === 0) {
+    return FALLBACK_ROOT;
+  }
+  if (links.length > 1) {
+    throw new Error(
+      `host-meta returned ${links.length} restconf links; exactly one is required (RFC 8040 §3.1)`,
+    );
+  }
+
+  return resolveHref(links[0]!, base);
 }

@@ -213,27 +213,14 @@ async function fetchRoot(
  * resolution problems — those answer `unavailable` with the reason; transport
  * failures of the root fetch propagate (the preparation step maps them).
  */
-export async function compileMountedSchema(
+/** Deviation modules the bundle must pull in as roots; missing ones answer unavailable. */
+function deviationRoots(
   inventory: YangLibraryInventory,
-  options: CompileMountedSchemaOptions,
-): Promise<MountedSchemaCompilation> {
-  const fetchImpl = options.fetchImpl ?? globalThis.fetch?.bind(globalThis);
-  if (!fetchImpl) {
-    throw new Error(
-      "No fetch implementation available: pass fetchImpl in CompileMountedSchemaOptions",
-    );
-  }
-
-  const key = cacheKey(options);
-  const cached = key ? options.cache?.get(key) : undefined;
-  if (cached) {
-    return { status: "compiled", schema: cached };
-  }
-
-  const inputs = compileInputsFromInventory(inventory);
-  const roots: YangLibraryModuleEntry[] = implementRoots(inventory);
-  const rootNames = new Set(roots.map((entry) => entry.name));
-  for (const deviationName of inputs.deviationModules) {
+  deviationModules: readonly string[],
+  rootNames: Set<string>,
+): YangLibraryModuleEntry[] | { status: "unavailable"; reason: string } {
+  const added: YangLibraryModuleEntry[] = [];
+  for (const deviationName of deviationModules) {
     if (rootNames.has(deviationName)) {
       continue;
     }
@@ -246,9 +233,16 @@ export async function compileMountedSchema(
         reason: `Deviation module '${deviationName}' is missing from the inventory`,
       };
     }
-    roots.push(entry);
+    added.push(entry);
   }
+  return added;
+}
 
+async function parsedRootsFor(
+  roots: YangLibraryModuleEntry[],
+  fetchImpl: typeof fetch,
+  signal: AbortSignal | undefined,
+): Promise<YangModule[] | { status: "unavailable"; reason: string }> {
   const parsedRoots: YangModule[] = [];
   for (const entry of roots) {
     const url = firstLocation(entry);
@@ -258,32 +252,98 @@ export async function compileMountedSchema(
         reason: `Module '${entry.name}' carries no location`,
       };
     }
-    const result = await fetchRoot(entry, url, fetchImpl, options.signal);
+    const result = await fetchRoot(entry, url, fetchImpl, signal);
     if ("status" in result) {
       return result;
     }
     parsedRoots.push(result);
   }
+  return parsedRoots;
+}
 
-  const set = await resolveModuleSet(
-    parsedRoots,
-    locationLoader(inventory, fetchImpl, options.signal),
-  );
-  if (set.diagnostics.length > 0) {
-    const summary = set.diagnostics
-      .map((diagnostic) => `${diagnostic.code}: ${diagnostic.message}`)
-      .join("; ");
-    return {
-      status: "unavailable",
-      reason: `Module resolution failed: ${summary}`,
-    };
+function resolutionVerdict(set: {
+  diagnostics: readonly { code: string; message: string }[];
+}): { status: "unavailable"; reason: string } | undefined {
+  if (set.diagnostics.length === 0) {
+    return undefined;
   }
+  const summary = set.diagnostics
+    .map((diagnostic) => `${diagnostic.code}: ${diagnostic.message}`)
+    .join("; ");
+  return {
+    status: "unavailable",
+    reason: `Module resolution failed: ${summary}`,
+  };
+}
 
+function cachedSchema(
+  key: string | undefined,
+  options: CompileMountedSchemaOptions,
+): CompiledYangSchema | undefined {
+  return key ? options.cache?.get(key) : undefined;
+}
+
+function compileAndCache(
+  set: Awaited<ReturnType<typeof resolveModuleSet>>,
+  inputs: ReturnType<typeof compileInputsFromInventory>,
+  key: string | undefined,
+  options: CompileMountedSchemaOptions,
+): CompiledYangSchema {
   const schema = compileYangModules(set, {
     enabledFeatures: inputs.enabledFeatures,
   });
   if (key) {
     options.cache?.set(key, schema);
   }
-  return { status: "compiled", schema };
+  return schema;
+}
+
+export async function compileMountedSchema(
+  inventory: YangLibraryInventory,
+  options: CompileMountedSchemaOptions,
+): Promise<MountedSchemaCompilation> {
+  const fetchImpl = options.fetchImpl ?? globalThis.fetch?.bind(globalThis);
+  if (!fetchImpl) {
+    throw new Error(
+      "No fetch implementation available: pass fetchImpl in CompileMountedSchemaOptions",
+    );
+  }
+
+  const key = cacheKey(options);
+  const cached = cachedSchema(key, options);
+  if (cached) {
+    return { status: "compiled", schema: cached };
+  }
+
+  const inputs = compileInputsFromInventory(inventory);
+  const roots: YangLibraryModuleEntry[] = implementRoots(inventory);
+  const rootNames = new Set(roots.map((entry) => entry.name));
+  const deviations = deviationRoots(
+    inventory,
+    inputs.deviationModules,
+    rootNames,
+  );
+  if ("status" in deviations) {
+    return deviations;
+  }
+  roots.push(...deviations);
+
+  const parsedRoots = await parsedRootsFor(roots, fetchImpl, options.signal);
+  if ("status" in parsedRoots) {
+    return parsedRoots;
+  }
+
+  const set = await resolveModuleSet(
+    parsedRoots,
+    locationLoader(inventory, fetchImpl, options.signal),
+  );
+  const resolution = resolutionVerdict(set);
+  if (resolution) {
+    return resolution;
+  }
+
+  return {
+    status: "compiled",
+    schema: compileAndCache(set, inputs, key, options),
+  };
 }

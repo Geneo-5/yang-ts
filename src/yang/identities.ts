@@ -32,83 +32,79 @@ export interface IdentityDeps {
   ) => void;
 }
 
-export function createIdentityCompiler(deps: IdentityDeps): CompiledIdentity[] {
-  const {
-    modules,
-    submodulesFor,
-    enabledFeatures,
-    featureRequirementsEnabled,
-    resolveQName,
-    canonicalModule,
-    report,
-  } = deps;
-  const identities: CompiledIdentity[] = [];
-  for (const module of modules) {
-    for (const source of [module, ...submodulesFor(module)]) {
-      for (const statement of childrenOf(source, "identity")) {
-        const requirements = childrenOf(statement, "if-feature").map(
-          (feature) => ({
-            module: module.argument,
-            expression: feature.argument ?? "",
-            source: feature,
-          }),
-        );
-        if (enabledFeatures && !featureRequirementsEnabled(requirements)) {
-          continue;
-        }
-        const bases: string[] = [];
-        for (const base of childrenOf(statement, "base")) {
-          const resolved = resolveQName(source, base.argument ?? "", modules);
-          if (!resolved) {
-            report(
-              "unresolved-identity",
-              `Identity base '${base.argument ?? ""}' could not be resolved`,
-              module,
-              base,
-            );
-            continue;
-          }
-          bases.push(
-            `${canonicalModule(resolved.module).argument}:${resolved.name}`,
-          );
-        }
-        identities.push({
-          name: statement.argument ?? "",
-          module: module.argument,
-          namespace: childOf(module, "namespace")?.argument ?? "",
-          bases,
-          source: statement,
-        });
-      }
+function requirementsFor(
+  statement: YangStatement,
+  moduleArgument: string,
+): FeatureRequirement[] {
+  return childrenOf(statement, "if-feature").map((feature) => ({
+    module: moduleArgument,
+    expression: feature.argument ?? "",
+    source: feature,
+  }));
+}
+
+function basesFor(
+  statement: YangStatement,
+  source: YangModule,
+  modules: readonly YangModule[],
+  resolveQName: IdentityDeps["resolveQName"],
+  canonicalModule: IdentityDeps["canonicalModule"],
+  report: IdentityDeps["report"],
+  module: YangModule,
+): string[] {
+  const bases: string[] = [];
+  for (const base of childrenOf(statement, "base")) {
+    const resolved = resolveQName(source, base.argument ?? "", modules);
+    if (!resolved) {
+      report(
+        "unresolved-identity",
+        `Identity base '${base.argument ?? ""}' could not be resolved`,
+        module,
+        base,
+      );
+      continue;
     }
+    bases.push(`${canonicalModule(resolved.module).argument}:${resolved.name}`);
   }
-  const identityById = new Map(
-    identities.map((identity) => [
-      `${identity.module}:${identity.name}`,
-      identity,
-    ]),
-  );
+  return bases;
+}
+
+function reportUnresolvedBases(
+  identities: readonly CompiledIdentity[],
+  identityById: Map<string, CompiledIdentity>,
+  modules: readonly YangModule[],
+  report: IdentityDeps["report"],
+): void {
   for (const identity of identities) {
     for (const base of identity.bases) {
-      if (!identityById.has(base)) {
-        const owner = modules.find(
-          (module) => module.argument === identity.module,
-        )!;
-        report(
-          "unresolved-identity",
-          `Identity base '${base}' is not defined in the module set`,
-          owner,
-          identity.source,
-        );
+      if (identityById.has(base)) {
+        continue;
       }
+      const owner = modules.find(
+        (module) => module.argument === identity.module,
+      )!;
+      report(
+        "unresolved-identity",
+        `Identity base '${base}' is not defined in the module set`,
+        owner,
+        identity.source,
+      );
     }
   }
+}
+
+function reportIdentityCycles(
+  identities: readonly CompiledIdentity[],
+  identityById: Map<string, CompiledIdentity>,
+  modules: readonly YangModule[],
+  report: IdentityDeps["report"],
+): void {
   const visiting = new Set<string>();
   const visited = new Set<string>();
   const checkIdentityCycle = (
     identity: CompiledIdentity,
     chain: readonly string[] = [],
-  ) => {
+  ): void => {
     const id = `${identity.module}:${identity.name}`;
     if (visiting.has(id)) {
       report(
@@ -135,5 +131,52 @@ export function createIdentityCompiler(deps: IdentityDeps): CompiledIdentity[] {
   for (const identity of identities) {
     checkIdentityCycle(identity);
   }
+}
+
+export function createIdentityCompiler(deps: IdentityDeps): CompiledIdentity[] {
+  const {
+    modules,
+    submodulesFor,
+    enabledFeatures,
+    featureRequirementsEnabled,
+    resolveQName,
+    canonicalModule,
+    report,
+  } = deps;
+  const identities: CompiledIdentity[] = [];
+  for (const module of modules) {
+    for (const source of [module, ...submodulesFor(module)]) {
+      for (const statement of childrenOf(source, "identity")) {
+        const requirements = requirementsFor(statement, module.argument);
+        if (enabledFeatures && !featureRequirementsEnabled(requirements)) {
+          continue;
+        }
+        const bases = basesFor(
+          statement,
+          source,
+          modules,
+          resolveQName,
+          canonicalModule,
+          report,
+          module,
+        );
+        identities.push({
+          name: statement.argument ?? "",
+          module: module.argument,
+          namespace: childOf(module, "namespace")?.argument ?? "",
+          bases,
+          source: statement,
+        });
+      }
+    }
+  }
+  const identityById = new Map(
+    identities.map((identity) => [
+      `${identity.module}:${identity.name}`,
+      identity,
+    ]),
+  );
+  reportUnresolvedBases(identities, identityById, modules, report);
+  reportIdentityCycles(identities, identityById, modules, report);
   return identities;
 }
