@@ -102,10 +102,69 @@ function renderEdit(edit: YangPatchEdit): Record<string, unknown> {
   return rendered;
 }
 
-export function createRestconfYangPatchRequest(
+function validateEditIdentity(edit: YangPatchEdit, seen: Set<string>): void {
+  if (typeof edit?.editId !== "string" || edit.editId.trim() === "") {
+    throw new Error("YANG Patch edit requires a non-empty edit-id");
+  }
+  if (seen.has(edit.editId)) {
+    throw new Error(`YANG Patch edit-id '${edit.editId}' is duplicated`);
+  }
+  seen.add(edit.editId);
+  if (!OPERATIONS.includes(edit.operation)) {
+    throw new Error(
+      `YANG Patch operation '${edit.operation}' is not one of: ${OPERATIONS.join(", ")}`,
+    );
+  }
+}
+
+function validateEditPoint(edit: YangPatchEdit, configuration: boolean): void {
+  requireTarget(edit.target, configuration);
+  if (
+    edit.point !== undefined &&
+    (typeof edit.point !== "string" || !edit.point.startsWith("/"))
+  ) {
+    throw new Error(
+      `YANG Patch point '${edit.point}' must be an absolute path expression starting with '/'`,
+    );
+  }
+  const needsPoint =
+    POINT_OPS.includes(edit.operation) &&
+    (edit.where === "before" || edit.where === "after");
+  if (needsPoint && edit.point === undefined) {
+    throw new Error(
+      `YANG Patch ${edit.operation} with where '${edit.where}' requires a point`,
+    );
+  }
+  if (!needsPoint && edit.point !== undefined) {
+    throw new Error(
+      `YANG Patch point is only valid for insert|move with where before|after`,
+    );
+  }
+}
+
+function validateEditWhereAndValue(edit: YangPatchEdit): void {
+  if (edit.where !== undefined) {
+    if (!WHERES.includes(edit.where)) {
+      throw new Error(
+        `YANG Patch where '${edit.where}' is not one of: ${WHERES.join(", ")}`,
+      );
+    }
+    if (!POINT_OPS.includes(edit.operation)) {
+      throw new Error(`YANG Patch where is only valid for insert|move`);
+    }
+  }
+  if (VALUE_OPS.includes(edit.operation) && edit.value === undefined) {
+    throw new Error(`YANG Patch ${edit.operation} requires a value`);
+  }
+  if (!VALUE_OPS.includes(edit.operation) && edit.value !== undefined) {
+    throw new Error(`YANG Patch ${edit.operation} does not accept a value`);
+  }
+}
+
+function validatePatchOptions(
   edits: readonly YangPatchEdit[],
   options: YangPatchOptions,
-): YangPatchRequest {
+): void {
   if (!Array.isArray(edits) || edits.length === 0) {
     throw new Error("YANG Patch requires at least one edit");
   }
@@ -115,60 +174,20 @@ export function createRestconfYangPatchRequest(
   if (options.comment !== undefined && typeof options.comment !== "string") {
     throw new Error("YANG Patch comment must be a string");
   }
+}
+
+export function createRestconfYangPatchRequest(
+  edits: readonly YangPatchEdit[],
+  options: YangPatchOptions,
+): YangPatchRequest {
+  validatePatchOptions(edits, options);
 
   const configuration = (options.targetPath?.length ?? 0) > 0;
   const seen = new Set<string>();
   for (const edit of edits) {
-    if (typeof edit?.editId !== "string" || edit.editId.trim() === "") {
-      throw new Error("YANG Patch edit requires a non-empty edit-id");
-    }
-    if (seen.has(edit.editId)) {
-      throw new Error(`YANG Patch edit-id '${edit.editId}' is duplicated`);
-    }
-    seen.add(edit.editId);
-    if (!OPERATIONS.includes(edit.operation)) {
-      throw new Error(
-        `YANG Patch operation '${edit.operation}' is not one of: ${OPERATIONS.join(", ")}`,
-      );
-    }
-    requireTarget(edit.target, configuration);
-    if (
-      edit.point !== undefined &&
-      (typeof edit.point !== "string" || !edit.point.startsWith("/"))
-    ) {
-      throw new Error(
-        `YANG Patch point '${edit.point}' must be an absolute path expression starting with '/'`,
-      );
-    }
-    const needsPoint =
-      POINT_OPS.includes(edit.operation) &&
-      (edit.where === "before" || edit.where === "after");
-    if (needsPoint && edit.point === undefined) {
-      throw new Error(
-        `YANG Patch ${edit.operation} with where '${edit.where}' requires a point`,
-      );
-    }
-    if (!needsPoint && edit.point !== undefined) {
-      throw new Error(
-        `YANG Patch point is only valid for insert|move with where before|after`,
-      );
-    }
-    if (edit.where !== undefined) {
-      if (!WHERES.includes(edit.where)) {
-        throw new Error(
-          `YANG Patch where '${edit.where}' is not one of: ${WHERES.join(", ")}`,
-        );
-      }
-      if (!POINT_OPS.includes(edit.operation)) {
-        throw new Error(`YANG Patch where is only valid for insert|move`);
-      }
-    }
-    if (VALUE_OPS.includes(edit.operation) && edit.value === undefined) {
-      throw new Error(`YANG Patch ${edit.operation} requires a value`);
-    }
-    if (!VALUE_OPS.includes(edit.operation) && edit.value !== undefined) {
-      throw new Error(`YANG Patch ${edit.operation} does not accept a value`);
-    }
+    validateEditIdentity(edit, seen);
+    validateEditPoint(edit, configuration);
+    validateEditWhereAndValue(edit);
   }
 
   // Key order follows the RFC examples: patch-id, comment, edit.
@@ -191,7 +210,6 @@ export function createRestconfYangPatchRequest(
     body: { "ietf-yang-patch:yang-patch": wrapper },
   };
 }
-
 function textOf(value: unknown): string | undefined {
   if (value === undefined || value === null) {
     return undefined;
@@ -277,9 +295,65 @@ export interface YangPatchStatus {
 }
 
 /** Read a yang-patch-status reply; undefined when the wrapper is absent. */
-export function readYangPatchStatus(
-  body: unknown,
-): YangPatchStatus | undefined {
+/** Parse one edit-status entry; malformed entries and entries without an edit-id are skipped. */
+function editStatusEntry(entry: unknown): YangPatchStatusEdit | undefined {
+  if (
+    entry === undefined ||
+    entry === null ||
+    typeof entry !== "object" ||
+    Array.isArray(entry)
+  ) {
+    return undefined;
+  }
+  const item = entry as Record<string, unknown>;
+  const editId = textOf(item["edit-id"]);
+  if (editId === undefined) {
+    return undefined;
+  }
+  return {
+    editId,
+    ok: item.ok !== undefined,
+    errors: errorsOf(item.errors),
+  };
+}
+
+/** Extract the edit-status list into typed edit entries; malformed entries are skipped. */
+function editStatusesOf(
+  record: Record<string, unknown>,
+): YangPatchStatusEdit[] {
+  const editStatus = record["edit-status"];
+  if (
+    editStatus === undefined ||
+    editStatus === null ||
+    typeof editStatus !== "object" ||
+    Array.isArray(editStatus)
+  ) {
+    return [];
+  }
+  const list = (editStatus as Record<string, unknown>).edit;
+  if (!Array.isArray(list)) {
+    return [];
+  }
+  const edits: YangPatchStatusEdit[] = [];
+  for (const entry of list) {
+    const parsed = editStatusEntry(entry);
+    if (parsed !== undefined) {
+      edits.push(parsed);
+    }
+  }
+  return edits;
+}
+
+/** Prefer the server's global-errors; fall back to the legacy errors key. */
+function globalErrorsOf(
+  record: Record<string, unknown>,
+): readonly YangPatchStatusError[] {
+  const global = errorsOf(record["global-errors"]);
+  return global.length > 0 ? global : errorsOf(record.errors);
+}
+
+/** Unwrap the yang-patch-status envelope; undefined when either shape is absent. */
+function statusWrapper(body: unknown): Record<string, unknown> | undefined {
   if (
     body === undefined ||
     body === null ||
@@ -299,45 +373,20 @@ export function readYangPatchStatus(
   ) {
     return undefined;
   }
-  const record = wrapper as Record<string, unknown>;
+  return wrapper as Record<string, unknown>;
+}
 
-  const globalErrors =
-    errorsOf(record["global-errors"]).length > 0
-      ? errorsOf(record["global-errors"])
-      : errorsOf(record.errors);
-
-  const editStatus = record["edit-status"];
-  const edits: YangPatchStatusEdit[] = [];
-  if (
-    editStatus !== undefined &&
-    editStatus !== null &&
-    typeof editStatus === "object" &&
-    !Array.isArray(editStatus)
-  ) {
-    const list = (editStatus as Record<string, unknown>).edit;
-    if (Array.isArray(list)) {
-      for (const entry of list) {
-        if (
-          entry === undefined ||
-          entry === null ||
-          typeof entry !== "object" ||
-          Array.isArray(entry)
-        ) {
-          continue;
-        }
-        const item = entry as Record<string, unknown>;
-        const editId = textOf(item["edit-id"]);
-        if (editId === undefined) {
-          continue;
-        }
-        edits.push({
-          editId,
-          ok: item.ok !== undefined,
-          errors: errorsOf(item.errors),
-        });
-      }
-    }
+/** Read a yang-patch-status reply; undefined when the wrapper is absent. */
+export function readYangPatchStatus(
+  body: unknown,
+): YangPatchStatus | undefined {
+  const record = statusWrapper(body);
+  if (record === undefined) {
+    return undefined;
   }
+
+  const globalErrors = globalErrorsOf(record);
+  const edits = editStatusesOf(record);
 
   const wrapperOk = record.ok !== undefined;
   return {
