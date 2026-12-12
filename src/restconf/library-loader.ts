@@ -38,44 +38,28 @@ function firstRecord(
   return undefined;
 }
 
-function normalizeEntry(row: unknown): YangLibraryModuleEntry | undefined {
-  const object = asRecord(row);
-  if (!object) {
-    return undefined;
-  }
-  const name = typeof object["name"] === "string" ? object["name"] : undefined;
-  if (!name) {
-    return undefined;
-  }
-  const revision =
-    typeof object["revision"] === "string" && object["revision"]
-      ? object["revision"]
-      : undefined;
-  const namespace =
-    typeof object["namespace"] === "string" ? object["namespace"] : undefined;
-  const conformance =
-    object["conformance-type"] === "import"
-      ? ("import" as const)
-      : object["conformance-type"] === "implement"
-        ? ("implement" as const)
-        : undefined;
-  const rawLocation = object["location"];
-  const location =
-    rawLocation === undefined
-      ? undefined
-      : typeof rawLocation === "string"
-        ? rawLocation
-        : Array.isArray(rawLocation)
-          ? rawLocation.filter(
-              (item): item is string => typeof item === "string",
-            )
-          : undefined;
-  const schema =
-    typeof object["schema"] === "string" && object["schema"]
-      ? object["schema"]
-      : undefined;
-  const features = readStringList(object["feature"]);
-  const deviations = readDeviationRefs(object["deviation"]);
+function revisionFor(object: Record<string, unknown>): string | undefined {
+  return typeof object["revision"] === "string" && object["revision"]
+    ? object["revision"]
+    : undefined;
+}
+
+function namespaceFor(object: Record<string, unknown>): string | undefined {
+  return typeof object["namespace"] === "string"
+    ? object["namespace"]
+    : undefined;
+}
+
+function entryFor(
+  name: string,
+  revision: string | undefined,
+  namespace: string | undefined,
+  conformance: "import" | "implement" | undefined,
+  location: string | readonly string[] | undefined,
+  schema: string | undefined,
+  features: string[] | undefined,
+  deviations: string[] | undefined,
+): YangLibraryModuleEntry {
   return {
     name,
     ...(revision ? { revision } : {}),
@@ -86,6 +70,62 @@ function normalizeEntry(row: unknown): YangLibraryModuleEntry | undefined {
     ...(features ? { features } : {}),
     ...(deviations ? { deviations } : {}),
   };
+}
+
+function conformanceFor(
+  object: Record<string, unknown>,
+): "import" | "implement" | undefined {
+  return object["conformance-type"] === "import"
+    ? ("import" as const)
+    : object["conformance-type"] === "implement"
+      ? ("implement" as const)
+      : undefined;
+}
+
+function locationFor(
+  rawLocation: unknown,
+): string | readonly string[] | undefined {
+  if (rawLocation === undefined) {
+    return undefined;
+  }
+  if (typeof rawLocation === "string") {
+    return rawLocation;
+  }
+  if (Array.isArray(rawLocation)) {
+    return rawLocation.filter(
+      (item): item is string => typeof item === "string",
+    );
+  }
+  return undefined;
+}
+
+function schemaFor(object: Record<string, unknown>): string | undefined {
+  return typeof object["schema"] === "string" && object["schema"]
+    ? object["schema"]
+    : undefined;
+}
+
+function normalizeEntry(row: unknown): YangLibraryModuleEntry | undefined {
+  const object = asRecord(row);
+  if (!object) {
+    return undefined;
+  }
+  const name = typeof object["name"] === "string" ? object["name"] : undefined;
+  if (!name) {
+    return undefined;
+  }
+  const features = readStringList(object["feature"]);
+  const deviations = readDeviationRefs(object["deviation"]);
+  return entryFor(
+    name,
+    revisionFor(object),
+    namespaceFor(object),
+    conformanceFor(object),
+    locationFor(object["location"]),
+    schemaFor(object),
+    features,
+    deviations,
+  );
 }
 
 function readStringList(raw: unknown): string[] | undefined {
@@ -519,14 +559,7 @@ export function createRestconfModuleLoader(
     );
   };
 
-  const callGetSchema = async (
-    module: YangLibraryModuleEntry,
-  ): Promise<YangDocument> => {
-    const path = `${root === "/" ? "" : root}/operations/ietf-netconf-monitoring:get-schema`;
-    const url = joinUrl(
-      deprecated ? options.baseUrl.replace(/\/+$/, "") : origin,
-      path,
-    );
+  const inputFor = (module: YangLibraryModuleEntry): Record<string, string> => {
     const input: Record<string, string> = {
       identifier: module.name,
       format: "yang",
@@ -534,9 +567,15 @@ export function createRestconfModuleLoader(
     if (module.revision) {
       input.version = module.revision;
     }
-    let response: Response;
+    return input;
+  };
+  const postGetSchemaRequest = async (
+    url: string,
+    input: Record<string, string>,
+    module: YangLibraryModuleEntry,
+  ): Promise<Response> => {
     try {
-      response = await fetchImpl(url, {
+      return await fetchImpl(url, {
         method: "POST",
         headers: {
           "Content-Type": "application/yang-data+json",
@@ -550,6 +589,33 @@ export function createRestconfModuleLoader(
         `get-schema unavailable for '${module.name}': ${error instanceof Error ? error.message : String(error)}`,
       );
     }
+  };
+  const readGetSchemaOutput = async (
+    payload: unknown,
+    module: YangLibraryModuleEntry,
+    url: string,
+  ): Promise<YangDocument> => {
+    const output = asRecord(
+      asRecord(payload)?.["ietf-netconf-monitoring:output"],
+    );
+    const data = output?.["data"];
+    if (typeof data !== "string" || !data) {
+      throw new Error(
+        `get-schema unavailable for '${module.name}': output carries no schema text for ${url}`,
+      );
+    }
+    return data;
+  };
+  const callGetSchema = async (
+    module: YangLibraryModuleEntry,
+  ): Promise<YangDocument> => {
+    const path = `${root === "/" ? "" : root}/operations/ietf-netconf-monitoring:get-schema`;
+    const url = joinUrl(
+      deprecated ? options.baseUrl.replace(/\/+$/, "") : origin,
+      path,
+    );
+    const input = inputFor(module);
+    const response = await postGetSchemaRequest(url, input, module);
     if (!response.ok) {
       throw new Error(
         `get-schema unavailable for '${module.name}': ${response.status} for ${url}`,
@@ -563,16 +629,7 @@ export function createRestconfModuleLoader(
         `get-schema unavailable for '${module.name}': unreadable response for ${url}`,
       );
     }
-    const output = asRecord(
-      asRecord(payload)?.["ietf-netconf-monitoring:output"],
-    );
-    const data = output?.["data"];
-    if (typeof data !== "string" || !data) {
-      throw new Error(
-        `get-schema unavailable for '${module.name}': output carries no schema text for ${url}`,
-      );
-    }
-    return data;
+    return readGetSchemaOutput(payload, module, url);
   };
 
   const fetchSource = async (url: string): Promise<YangDocument> => {
@@ -586,44 +643,65 @@ export function createRestconfModuleLoader(
     return response.text();
   };
 
-  const sourceText = async (
+  const locationsFor = (module: YangLibraryModuleEntry): readonly string[] => {
+    const loc = module.location;
+    if (loc === undefined) {
+      return [];
+    }
+    if (typeof loc === "string") {
+      return [loc];
+    }
+    return [...loc];
+  };
+  const callbackSource = async (
     module: YangLibraryModuleEntry,
   ): Promise<YangDocument | undefined> => {
-    const locations =
-      module.location === undefined
-        ? []
-        : Array.isArray(module.location)
-          ? module.location
-          : [module.location];
-    const advertised = locations[0] ?? module.schema;
-    if (advertised) {
-      return fetchSource(advertised);
-    }
-    const callbackText = await options.schemaSource?.({
+    return options.schemaSource?.({
       name: module.name,
       ...(module.revision ? { revision: module.revision } : {}),
       ...(module.namespace ? { namespace: module.namespace } : {}),
     });
-    if (callbackText !== undefined) {
-      return callbackText;
-    }
+  };
+  const templateSource = async (
+    module: YangLibraryModuleEntry,
+  ): Promise<YangDocument | undefined> => {
     const template = options.schemaUrlTemplate?.({
       name: module.name,
       ...(module.revision ? { revision: module.revision } : {}),
       ...(module.namespace ? { namespace: module.namespace } : {}),
     });
-    if (template) {
-      return fetchSource(template);
-    }
-    if (await getSchemaEnabled()) {
-      return callGetSchema(module);
-    }
+    return template ? fetchSource(template) : undefined;
+  };
+  const yangFallbackSource = (
+    module: YangLibraryModuleEntry,
+  ): Promise<YangDocument> => {
     return fetchSource(
       joinUrl(
         deprecated ? options.baseUrl.replace(/\/+$/, "") : origin,
         `yang?module=${encodeURIComponent(module.name)}${module.revision ? `&revision=${encodeURIComponent(module.revision)}` : ""}`,
       ),
     );
+  };
+  const sourceText = async (
+    module: YangLibraryModuleEntry,
+  ): Promise<YangDocument | undefined> => {
+    const locations = locationsFor(module);
+    const advertised = locations[0] ?? module.schema;
+    if (advertised) {
+      return fetchSource(advertised);
+    }
+    const callbackText = await callbackSource(module);
+    if (callbackText !== undefined) {
+      return callbackText;
+    }
+    const templateText = await templateSource(module);
+    if (templateText !== undefined) {
+      return templateText;
+    }
+    if (await getSchemaEnabled()) {
+      return callGetSchema(module);
+    }
+    return yangFallbackSource(module);
   };
 
   const find = async (

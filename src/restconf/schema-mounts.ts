@@ -80,6 +80,21 @@ function unwrap(payload: unknown): Record<string, unknown> {
   );
 }
 
+function prefixUriFor(
+  record: Record<string, unknown>,
+): { prefix: string; uri: string } | undefined {
+  const prefix =
+    typeof record["prefix"] === "string" && record["prefix"]
+      ? record["prefix"]
+      : undefined;
+  const uri =
+    typeof record["uri"] === "string" && record["uri"]
+      ? record["uri"]
+      : undefined;
+  // A prefix without a URI carries nothing the evaluator can use; skip it.
+  return prefix && uri ? { prefix, uri } : undefined;
+}
+
 function parseNamespaces(value: unknown): Record<string, string> {
   const list = Array.isArray(value)
     ? value
@@ -92,47 +107,44 @@ function parseNamespaces(value: unknown): Record<string, string> {
     if (!record) {
       continue;
     }
-    const prefix =
-      typeof record["prefix"] === "string" && record["prefix"]
-        ? record["prefix"]
-        : undefined;
-    const uri =
-      typeof record["uri"] === "string" && record["uri"]
-        ? record["uri"]
-        : undefined;
-    // A prefix without a URI carries nothing the evaluator can use; skip it.
-    if (prefix && uri) {
-      namespaces[prefix] = uri;
+    const pair = prefixUriFor(record);
+    if (pair) {
+      namespaces[pair.prefix] = pair.uri;
     }
   }
   return namespaces;
 }
 
-function parseMountPoint(row: unknown, index: number): SchemaMountEntry {
-  const record = asRecord(row);
-  if (!record) {
-    throw new Error(
-      `/schema-mounts mount-point entry #${index + 1} is not an object`,
-    );
+function stringLeafFor(
+  record: Record<string, unknown>,
+  key: string,
+): string | undefined {
+  return typeof record[key] === "string" && record[key]
+    ? (record[key] as string)
+    : undefined;
+}
+
+function configFor(
+  record: Record<string, unknown>,
+  module: string,
+  label: string,
+): boolean | undefined {
+  if (record["config"] === undefined) {
+    return undefined;
   }
-  const module =
-    typeof record["module"] === "string" && record["module"]
-      ? record["module"]
-      : undefined;
-  const label =
-    typeof record["label"] === "string" && record["label"]
-      ? record["label"]
-      : undefined;
-  if (!module || !label) {
-    throw new Error(
-      `/schema-mounts mount-point entry #${index + 1} is missing module or label`,
-    );
-  }
-  if (record["config"] !== undefined && typeof record["config"] !== "boolean") {
+  if (typeof record["config"] !== "boolean") {
     throw new Error(
       `/schema-mounts mount-point '${module}:${label}' has a non-boolean config leaf`,
     );
   }
+  return record["config"] as boolean;
+}
+
+function kindFor(
+  record: Record<string, unknown>,
+  module: string,
+  label: string,
+): "inline" | "shared-schema" {
   const hasInline = "inline" in record;
   const hasShared = "shared-schema" in record;
   if (hasInline && hasShared) {
@@ -145,31 +157,55 @@ function parseMountPoint(row: unknown, index: number): SchemaMountEntry {
       `/schema-mounts mount-point '${module}:${label}' carries neither inline nor shared-schema`,
     );
   }
-  const entry: SchemaMountEntry = {
-    module,
-    label,
-    kind: hasInline ? "inline" : "shared-schema",
-  };
-  if (record["config"] !== undefined) {
-    entry.config = record["config"] as boolean;
+  return hasInline ? "inline" : "shared-schema";
+}
+
+function parentReferencesFor(
+  record: Record<string, unknown>,
+  module: string,
+  label: string,
+): string[] | undefined {
+  const shared = asRecord(record["shared-schema"]);
+  const references = shared ? shared["parent-reference"] : undefined;
+  const list = Array.isArray(references)
+    ? references
+    : references !== undefined
+      ? [references]
+      : [];
+  const parentReferences = list.map((item, itemIndex) => {
+    if (typeof item !== "string" || !item) {
+      throw new Error(
+        `/schema-mounts mount-point '${module}:${label}' has a non-string parent-reference #${itemIndex + 1}`,
+      );
+    }
+    return item;
+  });
+  return parentReferences.length > 0 ? parentReferences : undefined;
+}
+
+function parseMountPoint(row: unknown, index: number): SchemaMountEntry {
+  const record = asRecord(row);
+  if (!record) {
+    throw new Error(
+      `/schema-mounts mount-point entry #${index + 1} is not an object`,
+    );
   }
-  if (hasShared) {
-    const shared = asRecord(record["shared-schema"]);
-    const references = shared ? shared["parent-reference"] : undefined;
-    const list = Array.isArray(references)
-      ? references
-      : references !== undefined
-        ? [references]
-        : [];
-    const parentReferences = list.map((item, itemIndex) => {
-      if (typeof item !== "string" || !item) {
-        throw new Error(
-          `/schema-mounts mount-point '${module}:${label}' has a non-string parent-reference #${itemIndex + 1}`,
-        );
-      }
-      return item;
-    });
-    if (parentReferences.length > 0) {
+  const module = stringLeafFor(record, "module");
+  const label = stringLeafFor(record, "label");
+  if (!module || !label) {
+    throw new Error(
+      `/schema-mounts mount-point entry #${index + 1} is missing module or label`,
+    );
+  }
+  const config = configFor(record, module, label);
+  const kind = kindFor(record, module, label);
+  const entry: SchemaMountEntry = { module, label, kind };
+  if (config !== undefined) {
+    entry.config = config;
+  }
+  if (kind === "shared-schema") {
+    const parentReferences = parentReferencesFor(record, module, label);
+    if (parentReferences) {
       entry.parentReferences = parentReferences;
     }
   }
