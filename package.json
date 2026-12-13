@@ -37,6 +37,7 @@
     "typecheck": "tsc --noEmit && tsc -p tsconfig.tests.json --noEmit",
     "format:check": "prettier --check .",
     "lint": "eslint .",
+    "docs:api": "typedoc",
     "test": "vitest run",
     "test:coverage": "npm test -- --coverage",
     "next-static:build": "npm run build && next build examples/next-static",
@@ -64,6 +65,8 @@
     "prettier": "^3.10.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "typedoc": "^0.28.20",
+    "typedoc-plugin-markdown": "^4.14.1",
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.74.0",
     "vitest": "^4.1.12"
