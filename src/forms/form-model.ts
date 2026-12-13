@@ -1,10 +1,6 @@
 import { YangModule, YangStatement } from "../yang/ast.js";
-import { childOf, childrenOf } from "../yang/parser.js";
-import {
-  compileYangModules,
-  CompiledOperation,
-  CompiledYangSchema,
-} from "../yang/compiler.js";
+import { compileYangModules, CompiledYangSchema } from "../yang/compiler.js";
+import { buildOperationFields } from "./operation-fields.js";
 import type { YangModuleSet } from "../yang/module-set.js";
 import {
   base64OctetLength,
@@ -187,62 +183,9 @@ export function createFormModel(
   for (const root of roots) {
     topModules[root.name] = root.module;
   }
-  const operations: FormRpcOperation[] = schema.operations
-    .filter(
-      (
-        operation,
-      ): operation is CompiledOperation & { kind: "rpc" | "action" } =>
-        operation.kind !== "notification",
-    )
-    .map((operation) => {
-      const scopeInput =
-        operation.kind === "rpc" ? "rpc-input" : "action-input";
-      const scopeOutput =
-        operation.kind === "rpc" ? "rpc-output" : "action-output";
-      const inputRoot = {
-        scope: scopeInput,
-        parentPath: `${operation.path}/input`,
-        keyNames: new Set<string>(),
-      } as const;
-      const outputRoot = {
-        scope: scopeOutput,
-        parentPath: `${operation.path}/output`,
-        keyNames: new Set<string>(),
-      } as const;
-      const inputFields: FormField[] = [];
-      const outputFields: FormField[] = [];
-      walkFields(
-        schema,
-        operation.input,
-        inputRoot,
-        { constraints: [], readOnly: false },
-        inputFields,
-        choices,
-      );
-      walkFields(
-        schema,
-        operation.output,
-        outputRoot,
-        { constraints: [], readOnly: false },
-        outputFields,
-        choices,
-      );
-      fields.push(...inputFields, ...outputFields);
-      const description = childOf(operation.source, "description")?.argument;
-      return {
-        kind: operation.kind,
-        name: operation.name,
-        module: operation.module,
-        parentPath: operation.parentSchemaPath,
-        label: operation.name,
-        ...(description ? { help: description } : {}),
-        hasInput: childrenOf(operation.source, "input").length > 0,
-        hasOutput: childrenOf(operation.source, "output").length > 0,
-        inputFields,
-        outputFields,
-        source: operation.source,
-      };
-    });
+  // Operations — extracted to ./operation-fields.ts; shares `fields` and
+  // `choices` with the data-field walk by reference.
+  const operations = buildOperationFields({ schema, fields, choices });
   return {
     module: options.module ?? roots[0]?.module ?? "",
     fields,
