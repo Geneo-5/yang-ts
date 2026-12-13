@@ -32,6 +32,7 @@ export interface YangWorkerTransport {
   terminate(): void;
 }
 
+/** Options for {@link createYangRunner}. */
 export interface YangRunnerOptions {
   /** Worker to delegate to; absent → tasks run on the main thread (fallback). */
   worker?: YangWorkerTransport | undefined;
@@ -78,6 +79,7 @@ interface PendingTask {
   cancelRequested: boolean;
 }
 
+/** Create a long-lived task runner (worker or main-thread fallback). */
 export function createYangRunner(options: YangRunnerOptions): YangRunner {
   const pending = new Map<number, PendingTask>();
   let nextId = 1;

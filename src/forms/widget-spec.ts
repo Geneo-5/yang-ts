@@ -20,6 +20,7 @@ import type {
 } from "./form-model.js";
 import { compileXsdPattern } from "../types/xsd-pattern.js";
 
+/** The native widget a YANG field maps to — switch, presence, radio-group, select, checkbox-group, number, text, or unsupported. */
 export type YangWidget =
   | "switch"
   | "presence"
@@ -30,11 +31,13 @@ export type YangWidget =
   | "text"
   | "unsupported";
 
+/** Options for {@link yangFieldSpec} — currently just the radio-vs-select threshold. */
 export interface YangFieldSpecOptions {
   /** Enum/case count at or below which a radio-group wins over a select (default 4). */
   radioThreshold?: number;
 }
 
+/** The rendering spec for one addressed path — widget, label, help, constraints and verdict — consumed by the React layer. */
 export interface YangFieldSpec {
   /** The addressed path — a FormField.path or a FormModel.choices[].path. */
   path: string;

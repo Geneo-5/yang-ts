@@ -49,10 +49,12 @@ export function createMountedSchemaCache(): MountedSchemaCache {
   };
 }
 
+/** Outcome of compiling a mounted library: either the compiled schema, or an honest unavailable verdict with its reason. */
 export type MountedSchemaCompilation =
   | { status: "compiled"; schema: CompiledYangSchema }
   | { status: "unavailable"; reason: string };
 
+/** Options for {@link compileMountedSchema} — base URL, mount kind, honest cache id and fetch injection. */
 export interface CompileMountedSchemaOptions {
   /** RESTCONF root the inventory was read from; part of the cache key. */
   baseUrl: string;
@@ -298,6 +300,7 @@ function compileAndCache(
   return schema;
 }
 
+/** Fetch and compile a mounted YANG library — inline or shared-schema — with an honest cache keyed by rule (c). */
 export async function compileMountedSchema(
   inventory: YangLibraryInventory,
   options: CompileMountedSchemaOptions,

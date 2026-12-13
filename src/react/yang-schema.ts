@@ -33,6 +33,7 @@ import {
 } from "../yang/compiler.js";
 import type { YangModule } from "../yang/ast.js";
 
+/** Options for {@link useYangRestconfSchema}. */
 export interface UseYangRestconfSchemaOptions {
   /** Server origin, e.g. `https://host`. */
   baseUrl: string;
@@ -70,6 +71,7 @@ export interface UseYangRestconfSchemaOptions {
   signal?: AbortSignal | undefined;
 }
 
+/** Lifecycle of the discovered + compiled schema. */
 export type YangRestconfSchemaState =
   | { status: "loading" }
   | {
@@ -212,6 +214,7 @@ function errorState(
   };
 }
 
+/** Discover the server, load its YANG Library and compile the root module. */
 export function useYangRestconfSchema(
   options: UseYangRestconfSchemaOptions,
 ): YangRestconfSchemaState {

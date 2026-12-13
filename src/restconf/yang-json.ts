@@ -34,6 +34,7 @@ export class YangJsonError extends Error {
   }
 }
 
+/** Options for {@link yangJsonToDocument}. */
 export interface YangJsonToDocumentOptions {
   /** An almost-empty Document whose documentElement the adapter replaces. */
   document: Document;

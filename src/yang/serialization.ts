@@ -19,12 +19,14 @@ export const COMPILED_SCHEMA_FORMAT = "yang-browser-engine/compiled-schema";
 /** Bump when the CompiledYangSchema shape changes incompatibly. */
 export const COMPILED_SCHEMA_VERSION = 1;
 
+/** Versioned JSON envelope wrapping a compiled schema — the build-time artifact the browser loads. */
 export interface CompiledSchemaJson {
   format: string;
   version: number;
   schema: CompiledYangSchema;
 }
 
+/** Thrown when a serialized payload is not a well-formed compiled-schema envelope (bad format, version, structure or value). */
 export class CompiledSchemaFormatError extends Error {
   constructor(
     readonly code: "format" | "version" | "structure" | "unsupported-value",
@@ -513,6 +515,7 @@ function revMountPoints(raw: unknown): Record<string, CompiledSchemaNode[]> {
   }
   return mountPoints;
 }
+/** Reverse of {@link serializeCompiledSchema}: validates the envelope strictly and returns the compiled schema. Throws {@link CompiledSchemaFormatError} on any malformed input. */
 export function deserializeCompiledSchema(
   payload: unknown,
 ): CompiledYangSchema {

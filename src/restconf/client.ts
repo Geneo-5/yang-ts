@@ -57,6 +57,7 @@ export interface RestconfClientOptions {
   retry?: RestconfRetryOptions;
 }
 
+/** Retry policy for sends: total tries and a doubling base wait. */
 export interface RestconfRetryOptions {
   /** Total tries; default 1 (no retry). */
   attempts?: number;
@@ -115,6 +116,7 @@ export interface RestconfSendOptions {
   timeoutMs?: number;
 }
 
+/** The RESTCONF client: execute builder-produced requests through an injected fetch. */
 export interface RestconfClient {
   /** Execute one builder-produced request through the injected fetch. */
   send(

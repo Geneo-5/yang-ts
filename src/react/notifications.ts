@@ -15,6 +15,7 @@ import {
   type RestconfStreamState,
 } from "../restconf/notifications.js";
 
+/** Options for {@link useRestconfNotifications}. */
 export interface UseRestconfNotificationsOptions extends Omit<
   RestconfNotificationStreamOptions,
   "onNotification" | "onStateChange" | "signal"
@@ -25,6 +26,7 @@ export interface UseRestconfNotificationsOptions extends Omit<
   signal?: AbortSignal | undefined;
 }
 
+/** Stream state plus the buffered notifications. */
 export interface RestconfNotificationsState {
   /** The four stream states: connecting → open, reconnecting between retries, closed once. */
   state: RestconfStreamState;
@@ -83,6 +85,7 @@ function notificationStreamOptions(
   };
 }
 
+/** Subscribe to a RESTCONF notification stream with bounded buffering. */
 export function useRestconfNotifications(
   options: UseRestconfNotificationsOptions,
 ): RestconfNotificationsState & { close: () => void } {

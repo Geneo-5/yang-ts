@@ -250,6 +250,7 @@ export interface EngineCapabilities {
   validation: "partial";
   browserOnlyRuntime: true;
 }
+/** Feature-gated behavior of the shipped engine, kept honest with the docs. */
 export const capabilities: EngineCapabilities = {
   parser: "implemented",
   moduleResolution: "implemented",

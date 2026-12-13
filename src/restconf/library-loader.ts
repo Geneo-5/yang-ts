@@ -262,6 +262,7 @@ function inventoryOfModuleRows(rows: unknown): YangLibraryInventory {
   return { modules: rowsToEntries(rows), submodules: submodulesOfRows(rows) };
 }
 
+/** Compiler inputs derived from a YANG Library inventory. */
 export interface InventoryCompileInputs {
   /** Flat `module:feature` set for `compileYangModules` — implement entries only (import-only carries none). */
   enabledFeatures: ReadonlySet<string>;
@@ -311,6 +312,7 @@ export function yangLibraryEntries(payload: unknown): YangLibraryModuleEntry[] {
   return yangLibraryInventory(payload).modules;
 }
 
+/** Options for {@link createRestconfModuleLoader}. */
 export interface RestconfLoaderOptions {
   /**
    * Server origin, e.g. `https://host`. A value that already ends with the

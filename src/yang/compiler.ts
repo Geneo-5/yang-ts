@@ -157,6 +157,7 @@ export function moduleNamespacePrefixes(
 ): Record<string, string> {
   return documentNamespacePrefixes(schema, moduleName);
 }
+/** The eight data-node kinds the compiler recognizes (containers, lists, leaves, choices and their leaves). */
 export type SchemaNodeKind =
   | "container"
   | "list"
@@ -166,6 +167,7 @@ export type SchemaNodeKind =
   | "case"
   | "anydata"
   | "anyxml";
+/** A fully-resolved data node: type chain, constraints, deviations, metadata and children, all source-linked. */
 export interface CompiledSchemaNode {
   kind: SchemaNodeKind;
   name: string;
@@ -198,6 +200,7 @@ export interface CompiledSchemaNode {
   source: YangStatement;
   children: CompiledSchemaNode[];
 }
+/** A compiled RPC, action or notification, with its input/output data nodes and schema path. */
 export interface CompiledOperation {
   kind: "rpc" | "action" | "notification";
   name: string;
@@ -214,6 +217,7 @@ export interface CompiledOperation {
   input: CompiledSchemaNode[];
   output: CompiledSchemaNode[];
 }
+/** A compiled identity: its bases, namespace and declaring statement. */
 export interface CompiledIdentity {
   name: string;
   module: string;
@@ -221,6 +225,7 @@ export interface CompiledIdentity {
   bases: readonly string[];
   source: YangStatement;
 }
+/** A non-fatal compiler finding: machine-readable code, human message, declaring module and source statement. */
 export interface CompilerDiagnostic {
   code:
     | "duplicate-node"
@@ -252,6 +257,7 @@ export interface CompilerDiagnostic {
   module: string;
   source: YangStatement;
 }
+/** The compiler output: roots, operations, identities, diagnostics, modules and the RFC 8528 mount-point index. */
 export interface CompiledYangSchema {
   roots: CompiledSchemaNode[];
   operations: CompiledOperation[];
@@ -726,6 +732,7 @@ function applyOperationAugments(
   }
 }
 
+/** Compile a resolved module set into a {@link CompiledYangSchema} — the single entry point of the YANG pipeline. */
 export function compileYangModules(
   moduleSet: YangModuleSet,
   options: YangCompilerOptions = {},

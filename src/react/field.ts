@@ -26,6 +26,7 @@ import type { FormModel } from "../forms/form-model.js";
 export type YangFieldValue =
   boolean | string | readonly string[] | number | readonly [null] | undefined;
 
+/** Props for {@link YangField}: model + addressed path + value contract. */
 export interface YangFieldProps {
   model: FormModel | undefined;
   path: string | undefined;

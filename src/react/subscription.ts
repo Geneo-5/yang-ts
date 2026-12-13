@@ -22,6 +22,7 @@ import type {
   RestconfHeaderSource,
 } from "../restconf/client.js";
 
+/** Options for {@link useRestconfSubscription}. */
 export interface UseRestconfSubscriptionOptions {
   /** Client used for establish-subscription and delete-subscription (identity — keep stable). */
   client: RestconfClient;
@@ -51,6 +52,7 @@ export interface UseRestconfSubscriptionOptions {
   signal?: AbortSignal | undefined;
 }
 
+/** Lifecycle state plus buffered notifications and state changes. */
 export interface RestconfSubscriptionHookState {
   /** The four lifecycle states: connecting → open, reconnecting between lost sessions, closed once. */
   state: RestconfSubscriptionState;
@@ -125,6 +127,7 @@ function subscriptionOptions(
   };
 }
 
+/** Establish a RESTCONF subscription and buffer its notifications. */
 export function useRestconfSubscription(
   options: UseRestconfSubscriptionOptions,
 ): RestconfSubscriptionHookState & { close: () => void } {

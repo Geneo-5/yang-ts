@@ -11,9 +11,12 @@ import {
   flattenDataChildren,
 } from "../xpath/accessible-tree.js";
 
+/** Verdict of one candidate value: allowed, blocked, or indeterminate (unevaluable). */
 export type CandidateStatus = "allowed" | "blocked" | "indeterminate";
+/** The finite domain a candidate list comes from: enum, bits, boolean, or none (free-form). */
 export type CandidateDomain = "enum" | "bits" | "boolean" | "none";
 
+/** One machine-readable reason a candidate is not cleanly allowed (must/when unmet, or constraint unevaluable). */
 export interface CandidateReason {
   code: "must-unmet" | "when-unmet" | "constraint-indeterminate";
   message: string;
@@ -21,6 +24,7 @@ export interface CandidateReason {
   source: YangStatement;
 }
 
+/** The verdict for a single candidate value, with every reason attached. */
 export interface CandidateEvaluation {
   value: string;
   status: CandidateStatus;
@@ -493,6 +497,7 @@ function evaluateOneCandidate(
   return { value, status, reasons };
 }
 
+/** Evaluate every candidate value of a node against must/when constraints — allowed, blocked or indeterminate, never silently passed. */
 export function evaluateCandidates(
   schema: CompiledYangSchema,
   instance: Document,

@@ -54,6 +54,7 @@ export interface OptimisticProblem {
   pending: boolean;
 }
 
+/** Local pass verdict: valid / invalid / indeterminate plus its problems. */
 export interface OptimisticLocalVerdict {
   status: "valid" | "invalid" | "indeterminate";
   problems: readonly OptimisticProblem[];
@@ -146,6 +147,7 @@ function visitScope(
   }
 }
 
+/** Validate submitted values against the model's fields (local pass). */
 export function validateOptimisticValues(
   fields: readonly FormField[],
   values: FormValues,
@@ -181,6 +183,7 @@ export type OptimisticEditOutcome =
       server: OptimisticServerFailure;
     };
 
+/** Server-side failure projected to plain data. */
 export interface OptimisticServerFailure {
   message: string;
   name: string;
@@ -193,6 +196,7 @@ export interface OptimisticServerFailure {
   fieldErrors?: RestconfErrorFieldTarget | undefined;
 }
 
+/** Options for {@link useOptimisticEdit}. */
 export interface OptimisticEditOptions {
   client: RestconfClient | undefined;
   /** The form model converts values to the RFC 7951 body (§195 contract). */
@@ -230,6 +234,7 @@ export interface OptimisticSubmitOptions {
   signal?: AbortSignal;
 }
 
+/** Lifecycle of the last optimistic submit. */
 export type OptimisticEditState = {
   status: "idle" | "blocked" | "sending" | "done" | "failed";
   outcome: OptimisticEditOutcome | undefined;
@@ -485,6 +490,7 @@ function errorOutcome(
   };
 }
 
+/** Submit form values optimistically with local validation and reconciliation. */
 export function useOptimisticEdit(options: OptimisticEditOptions) {
   const [state, setState] = useState<OptimisticEditState>({
     status: "idle",

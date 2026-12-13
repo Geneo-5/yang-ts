@@ -8,6 +8,7 @@
  */
 import { yangAssetUrl } from "./asset-url.js";
 
+/** Typed error naming the offending runtime-config key. */
 export class YangRuntimeConfigError extends Error {
   constructor(message: string) {
     super(message);
@@ -15,6 +16,7 @@ export class YangRuntimeConfigError extends Error {
   }
 }
 
+/** Validated runtime configuration (origin / root / schema URL). */
 export interface YangRuntimeConfig {
   /** Canonical origin (scheme://host[:port]); absent = the page's own origin. */
   restconfOrigin?: string | undefined;
@@ -26,6 +28,7 @@ export interface YangRuntimeConfig {
 
 const KNOWN_KEYS = ["restconfOrigin", "restconfRoot", "schemaUrl"] as const;
 
+/** Validate and normalize a raw runtime-config object. */
 export function parseYangRuntimeConfig(value: unknown): YangRuntimeConfig {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     throw new YangRuntimeConfigError(
@@ -112,6 +115,7 @@ function parseSchemaUrl(value: unknown): string {
   return yangAssetUrl(value);
 }
 
+/** Options for {@link loadYangRuntimeConfig}. */
 export interface YangRuntimeConfigOptions {
   /** Injected fetch (tests, custom transports); defaults to the ambient one. */
   fetchImpl?: typeof fetch;
@@ -121,6 +125,7 @@ export interface YangRuntimeConfigOptions {
   origin?: string;
 }
 
+/** Runtime configuration resolved against the defaults. */
 export interface ResolvedYangRuntimeConfig {
   restconfOrigin: string;
   restconfRoot: string;
@@ -193,6 +198,7 @@ async function parseAndResolve(
   return resolved;
 }
 
+/** Fetch and resolve the runtime config file against the defaults. */
 export async function loadYangRuntimeConfig(
   url?: string,
   options?: YangRuntimeConfigOptions,

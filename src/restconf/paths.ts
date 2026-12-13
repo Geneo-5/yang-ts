@@ -6,11 +6,14 @@ import type {
   CompiledYangSchema,
 } from "../yang/compiler.js";
 
+/** A scalar value usable in a YANG path key — string, number, bigint or boolean. */
 export type RestconfScalar = string | number | bigint | boolean;
+/** One list key: its YANG identifier and scalar value. */
 export interface YangPathKey {
   name: string;
   value: RestconfScalar;
 }
+/** One segment of a YANG path: node name, declaring module, list keys and (for leaf-lists) the instance value. */
 export interface YangPathSegment {
   /** YANG identifier. */
   name: string;
@@ -341,6 +344,7 @@ export function restconfRpcPath(
   return `${pathRoot(restconfRoot)}/operations/${operation.module}:${operation.name}`;
 }
 
+/** A built RFC 8040 JSON RPC request — POST, yang-data content type, optional body. */
 export interface RestconfRpcRequest {
   method: "POST";
   path: string;
@@ -651,6 +655,7 @@ function withQuery(
   encodeQueryEntries(entries, parameters);
   return parameters.length ? `${path}?${parameters.join("&")}` : path;
 }
+/** A built data CRUD/HEAD request — method, path, headers, optional body and listing marker. */
 export interface RestconfDataRequest {
   method: "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE";
   path: string;
@@ -807,6 +812,7 @@ export function createRestconfGetRequest(
   );
 }
 
+/** Options for {@link createRestconfListingRequest} — root, content and host query parameters. */
 export interface RestconfListingRequestOptions {
   restconfRoot?: string;
   content?: "config" | "nonconfig" | "all";
@@ -881,6 +887,7 @@ function qualifiedKeyRefs(listNode: CompiledSchemaNode): string[] {
   });
 }
 
+/** Build an RFC 8040 listing-read request — fields expression owned by the read, depth rides the host query. */
 export function createRestconfListingRequest(
   parentPath: readonly YangPathSegment[],
   list: string,
@@ -922,6 +929,7 @@ export function createRestconfListingRequest(
  * the decoder never invents keys. An entry missing a key leaf is returned as
  * `incomplete` with `undefined` in its place, never repaired.
  */
+/** One entry of a listing read: its key values (aligned with the key order) and a complete/incomplete verdict — never repaired. */
 export interface RestconfListEntry {
   /** Key values aligned with the list's key-statement order; `undefined` for a key leaf the entry omits. */
   keys: readonly unknown[];
@@ -998,6 +1006,7 @@ function locateListMember(
   return matches[0];
 }
 
+/** Read and decode a listing-read response into key-aligned entries — incomplete entries kept, never repaired. */
 export function readRestconfListEntries(
   body: unknown,
   list: string,
@@ -1152,6 +1161,7 @@ function validateActionParentPath(
   }
 }
 
+/** Build an RFC 8040 action request — POST to the action resource, with the parent path folded in. */
 export function createRestconfActionRequest(
   operation: FormRpcOperation,
   parentPath: readonly YangPathSegment[],

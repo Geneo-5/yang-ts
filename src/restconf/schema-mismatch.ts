@@ -6,6 +6,7 @@ import type {
   YangLibraryModuleEntry,
 } from "./library-loader.js";
 
+/** One module whose revision differs between the precompiled bundle and the device YANG Library. */
 export interface SchemaRevisionMismatch {
   name: string;
   kind: "different-revision" | "only-in-schema" | "only-in-library";

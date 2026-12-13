@@ -10,13 +10,13 @@ import { ReactNode } from 'react';
 // @public
 export function compileSources(request: YangCompileRequest): Promise<YangCompileResult>;
 
-// @public (undocumented)
+// @public
 export function createYangRunner(options: YangRunnerOptions): YangRunner;
 
 // @public
 export function handleYangTask(request: YangWorkerRequest, env: YangTaskEnvironment): Promise<unknown>;
 
-// @public (undocumented)
+// @public
 export interface OptimisticEditOptions {
     // Warning: (ae-forgotten-export) The symbol "RestconfClient" needs to be exported by the entry point index.d.ts
     //
@@ -58,13 +58,13 @@ export type OptimisticEditOutcome = {
     server: OptimisticServerFailure;
 };
 
-// @public (undocumented)
+// @public
 export type OptimisticEditState = {
     status: "idle" | "blocked" | "sending" | "done" | "failed";
     outcome: OptimisticEditOutcome | undefined;
 };
 
-// @public (undocumented)
+// @public
 export interface OptimisticLocalVerdict {
     // (undocumented)
     problems: readonly OptimisticProblem[];
@@ -89,7 +89,7 @@ export interface OptimisticReadContext {
     path: readonly YangPathSegment[];
 }
 
-// @public (undocumented)
+// @public
 export interface OptimisticServerFailure {
     // (undocumented)
     errorMessages: readonly string[];
@@ -119,7 +119,7 @@ export interface OptimisticSubmitOptions {
     signal?: AbortSignal;
 }
 
-// @public (undocumented)
+// @public
 export interface RestconfNotificationsState {
     error: string | undefined;
     notifications: readonly {
@@ -129,7 +129,7 @@ export interface RestconfNotificationsState {
     state: RestconfStreamState;
 }
 
-// @public (undocumented)
+// @public
 export interface RestconfOperationOptions {
     headers?: Readonly<Record<string, string>> | undefined;
     path?: readonly YangPathSegment[] | undefined;
@@ -139,7 +139,7 @@ export interface RestconfOperationOptions {
     timeoutMs?: number | undefined;
 }
 
-// @public (undocumented)
+// @public
 export type RestconfOperationOutcome = {
     kind: "done";
     status: number;
@@ -156,7 +156,7 @@ export type RestconfOperationOutcome = {
     errorMessages: readonly string[];
 };
 
-// @public (undocumented)
+// @public
 export interface RestconfOperationState {
     // (undocumented)
     outcome: RestconfOperationOutcome | undefined;
@@ -165,7 +165,7 @@ export interface RestconfOperationState {
     status: "idle" | "sending" | "done" | "error";
 }
 
-// @public (undocumented)
+// @public
 export interface RestconfResourceOptions {
     // Warning: (ae-forgotten-export) The symbol "RestconfQueryParameters" needs to be exported by the entry point index.d.ts
     query?: RestconfQueryParameters | undefined;
@@ -191,7 +191,7 @@ export interface RestconfResourceState {
     status: "loading" | "ready" | "error";
 }
 
-// @public (undocumented)
+// @public
 export interface RestconfSubscriptionHookState {
     error: string | undefined;
     notifications: readonly {
@@ -205,7 +205,7 @@ export interface RestconfSubscriptionHookState {
     uri: string | undefined;
 }
 
-// @public (undocumented)
+// @public
 export interface RestconfTreeEntry {
     expansion: RestconfTreeExpansion;
     id: string | undefined;
@@ -213,7 +213,7 @@ export interface RestconfTreeEntry {
     status: "complete" | "incomplete";
 }
 
-// @public (undocumented)
+// @public
 export interface RestconfTreeExpansion {
     data?: unknown;
     error?: unknown;
@@ -223,7 +223,7 @@ export interface RestconfTreeExpansion {
     status: "collapsed" | "loading" | "expanded" | "error" | "gone";
 }
 
-// @public (undocumented)
+// @public
 export function spawnYangWorker(options?: {
     name?: string;
 }): Worker;
@@ -252,21 +252,21 @@ export function useFieldValidation(field: FormField | undefined, value: unknown,
 // @public
 export function useFormModel(options?: FormModelOptions): FormModel | undefined;
 
-// @public (undocumented)
+// @public
 export function useOptimisticEdit(options: OptimisticEditOptions): {
     submit: (values: FormValues, submitOptions?: OptimisticSubmitOptions) => Promise<OptimisticEditOutcome>;
     status: "idle" | "blocked" | "sending" | "done" | "failed";
     outcome: OptimisticEditOutcome | undefined;
 };
 
-// @public (undocumented)
+// @public
 export function useRestconfNotifications(options: UseRestconfNotificationsOptions): RestconfNotificationsState & {
     close: () => void;
 };
 
 // Warning: (ae-forgotten-export) The symbol "RestconfNotificationStreamOptions" needs to be exported by the entry point index.d.ts
 //
-// @public (undocumented)
+// @public
 export interface UseRestconfNotificationsOptions extends Omit<RestconfNotificationStreamOptions, "onNotification" | "onStateChange" | "signal"> {
     bufferSize?: number | undefined;
     signal?: AbortSignal | undefined;
@@ -274,23 +274,23 @@ export interface UseRestconfNotificationsOptions extends Omit<RestconfNotificati
 
 // Warning: (ae-forgotten-export) The symbol "FormRpcOperation" needs to be exported by the entry point index.d.ts
 //
-// @public (undocumented)
+// @public
 export function useRestconfOperation(client: RestconfClient | undefined, operation: FormRpcOperation | undefined, options?: RestconfOperationOptions): RestconfOperationState & {
     invoke: (input?: Record<string, unknown>) => Promise<RestconfOperationOutcome>;
     cancel: () => void;
 };
 
-// @public (undocumented)
+// @public
 export function useRestconfResource(client: RestconfClient | undefined, path: readonly YangPathSegment[], options?: RestconfResourceOptions): RestconfResourceState & {
     refetch: () => void;
 };
 
-// @public (undocumented)
+// @public
 export function useRestconfSubscription(options: UseRestconfSubscriptionOptions): RestconfSubscriptionHookState & {
     close: () => void;
 };
 
-// @public (undocumented)
+// @public
 export interface UseRestconfSubscriptionOptions {
     bufferSize?: number | undefined;
     client: RestconfClient;
@@ -312,10 +312,10 @@ export interface UseRestconfSubscriptionOptions {
     stream: string;
 }
 
-// @public (undocumented)
+// @public
 export function useRestconfTree(options: UseRestconfTreeOptions): UseRestconfTreeResult;
 
-// @public (undocumented)
+// @public
 export interface UseRestconfTreeOptions {
     // (undocumented)
     client: RestconfClient;
@@ -331,7 +331,7 @@ export interface UseRestconfTreeOptions {
     signal?: AbortSignal;
 }
 
-// @public (undocumented)
+// @public
 export interface UseRestconfTreeResult {
     collapse: (id: string) => void;
     // (undocumented)
@@ -346,12 +346,12 @@ export interface UseRestconfTreeResult {
     status: "idle" | "loading" | "ready" | "error";
 }
 
-// @public (undocumented)
+// @public
 export function useValidatedGetBody(options: UseValidatedGetBodyOptions): ValidatedGetBodyState & {
     cancel: () => void;
 };
 
-// @public (undocumented)
+// @public
 export interface UseValidatedGetBodyOptions {
     body?: unknown | undefined;
     deadlineMs?: number | undefined;
@@ -368,19 +368,19 @@ export interface UseValidatedGetBodyOptions {
 // @public
 export function useYangField(model: FormModel | undefined, path: string | undefined, options?: YangFieldSpecOptions): YangFieldSpec | undefined;
 
-// @public (undocumented)
+// @public
 export function useYangLocation(options?: UseYangLocationOptions): YangLocation;
 
-// @public (undocumented)
+// @public
 export interface UseYangLocationOptions {
     // (undocumented)
     mode?: YangLocationMode | undefined;
 }
 
-// @public (undocumented)
+// @public
 export function useYangRestconfSchema(options: UseYangRestconfSchemaOptions): YangRestconfSchemaState;
 
-// @public (undocumented)
+// @public
 export interface UseYangRestconfSchemaOptions {
     baseUrl: string;
     // Warning: (ae-forgotten-export) The symbol "ModuleSetBudget" needs to be exported by the entry point index.d.ts
@@ -407,14 +407,14 @@ export interface UseYangRestconfSchemaOptions {
 // @public
 export function useYangSchema(): YangSchemaState;
 
-// @public (undocumented)
+// @public
 export interface ValidatedGetBodyState {
     error: string | undefined;
     result: InstanceValidationResult | undefined;
     status: "idle" | "running" | "done" | "error" | "cancelled";
 }
 
-// @public (undocumented)
+// @public
 export function validateOptimisticValues(fields: readonly FormField[], values: FormValues): OptimisticLocalVerdict;
 
 // @public
@@ -445,7 +445,7 @@ export interface YangCompileResult {
 // @public
 export function YangField(props: YangFieldProps): ReactElement | null;
 
-// @public (undocumented)
+// @public
 export interface YangFieldProps {
     className?: string;
     // (undocumented)
@@ -464,19 +464,19 @@ export interface YangFieldProps {
 // @public
 export type YangFieldValue = boolean | string | readonly string[] | number | readonly [null] | undefined;
 
-// @public (undocumented)
+// @public
 export interface YangLocation {
     path: string | null;
     setPath: (path: string | null) => void;
 }
 
-// @public (undocumented)
+// @public
 export type YangLocationMode = "hash" | "search";
 
 // @public
 export function YangProvider(props: YangProviderProps): ReactElement;
 
-// @public (undocumented)
+// @public
 export interface YangProviderProps {
     // (undocumented)
     children?: ReactNode | undefined;
@@ -484,7 +484,7 @@ export interface YangProviderProps {
     schema?: CompiledYangSchema | undefined;
 }
 
-// @public (undocumented)
+// @public
 export type YangRestconfSchemaState = {
     status: "loading";
 } | {
@@ -521,7 +521,7 @@ export interface YangRunner {
     }): YangRunnerTask<InstanceValidationResult>;
 }
 
-// @public (undocumented)
+// @public
 export interface YangRunnerOptions {
     parseXml(text: string): Document;
     worker?: YangWorkerTransport | undefined;
@@ -560,18 +560,18 @@ export interface YangTaskEnvironment {
 // Warning: (ae-forgotten-export) The symbol "YangWorkerErrorReply" needs to be exported by the entry point index.d.ts
 // Warning: (ae-forgotten-export) The symbol "YangWorkerCancelledReply" needs to be exported by the entry point index.d.ts
 //
-// @public (undocumented)
+// @public
 export type YangWorkerReply = YangWorkerResultReply | YangWorkerErrorReply | YangWorkerCancelledReply;
 
 // Warning: (ae-forgotten-export) The symbol "YangValidateJsonRequest" needs to be exported by the entry point index.d.ts
 //
-// @public (undocumented)
+// @public
 export type YangWorkerRequest = YangCompileRequest | YangWorkerSchemaPayload | YangValidateJsonRequest | {
     kind: "cancel";
     id: number;
 };
 
-// @public (undocumented)
+// @public
 export interface YangWorkerSchemaPayload {
     // (undocumented)
     deadlineMs?: number;
@@ -599,10 +599,10 @@ export interface YangWorkerTransport {
 
 // Warnings were encountered during analysis:
 //
-// src/react/optimistic.ts:488:65 - (ae-forgotten-export) The symbol "FormValues" needs to be exported by the entry point index.d.ts
-// src/react/yang-schema.ts:78:7 - (ae-forgotten-export) The symbol "YangLibraryInventory" needs to be exported by the entry point index.d.ts
-// src/react/yang-schema.ts:79:7 - (ae-forgotten-export) The symbol "SchemaRevisionMismatch" needs to be exported by the entry point index.d.ts
-// src/react/yang-schema.ts:81:7 - (ae-forgotten-export) The symbol "ModuleSetDiagnostic" needs to be exported by the entry point index.d.ts
+// src/react/optimistic.ts:494:65 - (ae-forgotten-export) The symbol "FormValues" needs to be exported by the entry point index.d.ts
+// src/react/yang-schema.ts:80:7 - (ae-forgotten-export) The symbol "YangLibraryInventory" needs to be exported by the entry point index.d.ts
+// src/react/yang-schema.ts:81:7 - (ae-forgotten-export) The symbol "SchemaRevisionMismatch" needs to be exported by the entry point index.d.ts
+// src/react/yang-schema.ts:83:7 - (ae-forgotten-export) The symbol "ModuleSetDiagnostic" needs to be exported by the entry point index.d.ts
 
 // (No @packageDocumentation comment for this package)
 

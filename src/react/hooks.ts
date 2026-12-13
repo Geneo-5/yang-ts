@@ -121,6 +121,7 @@ export interface RestconfResourceState {
   lastModified: string | undefined;
 }
 
+/** Options for {@link useRestconfResource}. */
 export interface RestconfResourceOptions {
   /** Extract the module-qualified node from the GET body (readRestconfData). */
   resource?: { module: string; name: string } | undefined;
@@ -146,6 +147,7 @@ interface RawRead {
   lastModified: string | undefined;
 }
 
+/** GET a RESTCONF data resource with loading/error state and an explicit `refetch`. */
 export function useRestconfResource(
   client: RestconfClient | undefined,
   path: readonly YangPathSegment[],

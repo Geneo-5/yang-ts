@@ -15,13 +15,16 @@ import {
   type RestconfNotificationStream,
 } from "./notifications.js";
 
+/** Which resource answered: the RFC 8525 `content-id` (yang-library) or the RFC 7895 `module-set-id` (modules-state). */
 export type LibraryFlavour = "yang-library" | "modules-state";
 
+/** A device's YANG Library identity: the id leaf plus the flavour that produced it. */
 export interface YangLibraryId {
   id: string;
   flavour: LibraryFlavour;
 }
 
+/** Options for {@link readYangLibraryId}. */
 export interface ReadYangLibraryIdOptions {
   /** `'auto'` (default) detects the flavour first; an explicit flavour skips detection. */
   libraryResource?: string;
@@ -147,6 +150,7 @@ async function leafFor(
   return { id, flavour };
 }
 
+/** Read the device's YANG Library id through the RESTCONF client. */
 export async function readYangLibraryId(
   client: RestconfClient,
   options: ReadYangLibraryIdOptions = {},
@@ -160,6 +164,7 @@ export async function readYangLibraryId(
   return leafFor(client, root, flavour);
 }
 
+/** Options for {@link watchYangLibrary}. */
 export interface WatchYangLibraryOptions {
   /** Poll interval; default 60 000, clamped to at least 1 000. */
   intervalMs?: number;

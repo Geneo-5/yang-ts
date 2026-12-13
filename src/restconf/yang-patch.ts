@@ -17,10 +17,13 @@
  */
 import { nodeToRestconfDataPath, type YangPathSegment } from "./paths.js";
 
+/** RFC 8072 §3 patch operations. */
 export type YangPatchOperation =
   "create" | "delete" | "insert" | "merge" | "move" | "replace" | "remove";
+/** Anchor point for insert|move edits (RFC 8072 §3). */
 export type YangPatchWhere = "before" | "after" | "first" | "last";
 
+/** One RFC 8072 §3 edit. */
 export interface YangPatchEdit {
   /** Unique within the patch (RFC 8072 §3). */
   editId: string;
@@ -35,6 +38,7 @@ export interface YangPatchEdit {
   value?: Record<string, unknown>;
 }
 
+/** Options for {@link createRestconfYangPatchRequest}. */
 export interface YangPatchOptions {
   /** Audit identifier echoed back in the status (RFC 8072 §3); required. */
   patchId: string;
@@ -44,6 +48,7 @@ export interface YangPatchOptions {
   restconfRoot?: string;
 }
 
+/** A fully-formed yang-patch request ready to hand to the RESTCONF client. */
 export interface YangPatchRequest {
   method: "PATCH";
   path: string;
@@ -176,6 +181,7 @@ function validatePatchOptions(
   }
 }
 
+/** Build an RFC 8072 yang-patch request from validated edits. */
 export function createRestconfYangPatchRequest(
   edits: readonly YangPatchEdit[],
   options: YangPatchOptions,
@@ -274,6 +280,7 @@ function errorsOf(raw: unknown): readonly YangPatchStatusError[] {
     .filter((error): error is YangPatchStatusError => error !== undefined);
 }
 
+/** One error reported by a yang-patch-status reply. */
 export interface YangPatchStatusError {
   errorType?: string;
   errorTag?: string;
@@ -281,12 +288,14 @@ export interface YangPatchStatusError {
   errorMessage?: string;
 }
 
+/** Per-edit outcome from a yang-patch-status reply. */
 export interface YangPatchStatusEdit {
   editId: string;
   ok: boolean;
   errors: readonly YangPatchStatusError[];
 }
 
+/** Parsed RFC 8072 yang-patch-status reply. */
 export interface YangPatchStatus {
   patchId: string | undefined;
   ok: boolean;

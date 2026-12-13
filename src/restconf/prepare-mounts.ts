@@ -59,8 +59,10 @@ import type {
   MountedSchemaResult,
 } from "../validation/validate-instance.js";
 
+/** What the jail did with one discovered mount-point instance: compiled, void (nothing to serve), or unavailable (honest reason). */
 export type PreparedInstanceStatus = "compiled" | "void" | "unavailable";
 
+/** One discovered mount-point instance and what the jail will do with it. */
 export interface PreparedMountInstance {
   /** `module:label` — the /schema-mounts entry key. */
   key: string;
@@ -72,6 +74,7 @@ export interface PreparedMountInstance {
   reason?: string;
 }
 
+/** The synchronous provider plus the per-instance report — the result of {@link prepareSchemaMounts}. */
 export interface PreparedSchemaMounts {
   /** Synchronous provider for `validateDataTree`'s `mounts` option. */
   provider: MountedSchemaProvider;
@@ -79,6 +82,7 @@ export interface PreparedSchemaMounts {
   report: readonly PreparedMountInstance[];
 }
 
+/** Options for {@link prepareSchemaMounts} — client, parent schema, operational document, optional NMDA datastore and signal. */
 export interface PrepareSchemaMountsOptions {
   /** RESTCONF client driving /schema-mounts and the per-instance libraries. */
   client: RestconfClient;
@@ -382,6 +386,7 @@ function buildReport(
   });
 }
 
+/** Discover mount-point instances, compile their libraries and build a synchronous provider for `validateDataTree` — honest verdicts, never silent passes. */
 export async function prepareSchemaMounts(
   options: PrepareSchemaMountsOptions,
 ): Promise<PreparedSchemaMounts> {

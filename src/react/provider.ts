@@ -21,6 +21,7 @@ export type YangSchemaState =
   | { status: "ready"; schema: CompiledYangSchema }
   | { status: "error"; error: string };
 
+/** Props for {@link YangProvider}: an already-compiled schema or a compile factory. */
 export interface YangProviderProps {
   /**
    * An already-compiled schema: the provider exposes it from the first render

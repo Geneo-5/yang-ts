@@ -6,12 +6,14 @@
 import type { FormModel } from "./form-model.js";
 import type { YangPathKey } from "../restconf/paths.js";
 
+/** One list descended while mapping a server error onto a form field. */
 export interface RestconfErrorListEntry {
   module: string;
   name: string;
   keys: readonly YangPathKey[];
 }
 
+/** Server error mapped onto a bare form-model field path. */
 export interface RestconfErrorFieldTarget {
   /** Bare form-model path of the targeted field (e.g. "/catalog/artist[*]/bio"). */
   fieldPath: string;

@@ -17,12 +17,15 @@
  */
 import { useCallback, useEffect, useState } from "react";
 
+/** URL channel carrying the selected data-resource path. */
 export type YangLocationMode = "hash" | "search";
 
+/** Options for {@link useYangLocation}. */
 export interface UseYangLocationOptions {
   mode?: YangLocationMode | undefined;
 }
 
+/** Selected path plus the writer for it. */
 export interface YangLocation {
   /** The data-resource path; null when none is selected. */
   path: string | null;
@@ -67,6 +70,7 @@ function writeState(mode: YangLocationMode, next: string | null): void {
   window.history.pushState(null, "", target);
 }
 
+/** Read and write the selected data-resource path through the URL. */
 export function useYangLocation(
   options?: UseYangLocationOptions,
 ): YangLocation {

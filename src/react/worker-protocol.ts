@@ -25,6 +25,7 @@ export interface YangValidateJsonRequest {
   deadlineMs?: number;
 }
 
+/** Schema-carrying request payload (validate / candidates / form-model). */
 export interface YangWorkerSchemaPayload {
   id: number;
   kind: "validate" | "candidates" | "form-model";
@@ -39,6 +40,7 @@ export interface YangWorkerSchemaPayload {
   deadlineMs?: number;
 }
 
+/** Every message the engine worker understands. */
 export type YangWorkerRequest =
   | YangCompileRequest
   | YangWorkerSchemaPayload
@@ -63,6 +65,7 @@ export interface YangWorkerCancelledReply {
   id: number;
   type: "cancelled";
 }
+/** Reply to a {@link YangWorkerRequest}: result, error or cancelled. */
 export type YangWorkerReply =
   YangWorkerResultReply | YangWorkerErrorReply | YangWorkerCancelledReply;
 

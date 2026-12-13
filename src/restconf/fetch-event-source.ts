@@ -13,6 +13,7 @@ import type { RestconfReconnectOptions } from "./notifications.js";
 import { createSseLifecycle } from "./sse-lifecycle.js";
 import { createSseFrameParser } from "./sse-frames.js";
 
+/** One decoded SSE frame: the accumulated `data` and the persistent stream `id`. */
 export interface FetchEventSourceMessage {
   /** The accumulated `data` of one frame (lines joined with a newline). */
   data: string;
@@ -20,6 +21,7 @@ export interface FetchEventSourceMessage {
   id?: string;
 }
 
+/** Options for {@link createFetchEventSource} — URL, headers, credentials, signal, fetch injection and reconnect pacing. */
 export interface FetchEventSourceOptions {
   /** Stream URL (absolute). */
   url: string;
@@ -35,6 +37,7 @@ export interface FetchEventSourceOptions {
   reconnect?: RestconfReconnectOptions;
 }
 
+/** A fetch-based EventSource stand-in: `onopen`/`onmessage`/`onerror` handlers, `lastEventId` and an idempotent `close()`. */
 export interface FetchEventSource {
   onopen: (() => void) | null;
   onmessage: ((message: FetchEventSourceMessage) => void) | null;
@@ -45,6 +48,7 @@ export interface FetchEventSource {
   close(): void;
 }
 
+/** Create a fetch-based EventSource — works where the native `EventSource` cannot (custom headers, credentials, abort). */
 export function createFetchEventSource(
   options: FetchEventSourceOptions,
 ): FetchEventSource {

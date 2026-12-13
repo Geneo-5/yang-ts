@@ -93,6 +93,7 @@ function buildStreamQuery(query: RestconfStreamQuery | undefined): string {
   return parts.join("&");
 }
 
+/** Machine-readable identities of notification-parse failures — invalid JSON, missing/ambiguous wrapper, bad event time or body, unknown notification. */
 export type RestconfNotificationErrorCode =
   | "invalid-json"
   | "missing-wrapper"
@@ -106,6 +107,7 @@ export type RestconfNotificationErrorCode =
   | "unknown-notification"
   | "invalid-body";
 
+/** Thrown by {@link parseRestconfNotification} when the payload cannot be decoded into a notification — carries the machine-readable code and, for schema failures, the validation issues. */
 export class RestconfNotificationError extends Error {
   constructor(
     message: string,
@@ -117,6 +119,7 @@ export class RestconfNotificationError extends Error {
   }
 }
 
+/** A decoded notification: its event time, module-qualified name and payload. */
 export interface RestconfNotification {
   /** The event time carried by the wrapper (RFC 8040 §6.4). */
   eventTime: string;
@@ -126,6 +129,7 @@ export interface RestconfNotification {
   data: Record<string, unknown>;
 }
 
+/** Options for {@link parseRestconfNotification} — an optional compiled schema to validate the body against. */
 export interface ParseRestconfNotificationOptions {
   /** Compiled schema; when given, the body is validated against the matching notification. */
   schema?: CompiledYangSchema;
@@ -334,6 +338,7 @@ function validateBody(
   }
 }
 
+/** Decode a raw notification payload into its event time, qualified name and payload — validating against the schema when one is supplied. Throws {@link RestconfNotificationError}. */
 export function parseRestconfNotification(
   data: string | Record<string, unknown>,
   options: ParseRestconfNotificationOptions = {},
@@ -497,6 +502,7 @@ function defaultMakeSource(
 const joinUrl = (base: string, path: string): string =>
   `${base.replace(/\/+$/, "")}/${path.replace(/^\/+/, "")}`;
 
+/** Open an SSE notification stream against a RESTCONF server — discovery, connection and teardown, with reconnect and query support. */
 export function createRestconfNotificationStream(
   options: RestconfNotificationStreamOptions,
 ): RestconfNotificationStream {

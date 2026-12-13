@@ -9,6 +9,7 @@ import { applyGraft } from "./graft.js";
 import { createMountWalk } from "./mount-walk.js";
 import { createFinalResult } from "./final-result.js";
 
+/** Machine-readable reason for a validation issue. */
 export type ValidationIssueCode =
   | "too-few-elements"
   | "too-many-elements"
@@ -28,6 +29,7 @@ export type ValidationIssueCode =
   | "pending.schema-mount-boundary"
   | "cancelled";
 
+/** One validation finding. */
 export interface ValidationIssue {
   code: ValidationIssueCode;
   /** Schema path of the offending node. */
@@ -35,6 +37,7 @@ export interface ValidationIssue {
   message: string;
 }
 
+/** Outcome of validating an instance tree against a compiled schema. */
 export interface InstanceValidationResult {
   status: "valid" | "invalid" | "indeterminate";
   issues: ValidationIssue[];
@@ -74,6 +77,7 @@ export interface MountedSchemaResult {
   parentReferenceNamespaces?: Readonly<Record<string, string>>;
 }
 
+/** Host-injected provider that resolves the mounted schema for a mount point (RFC 8528 §3.3). */
 export interface MountedSchemaProvider {
   /**
    * Resolve the mounted schema for a mount point. The `mountPoint` is the

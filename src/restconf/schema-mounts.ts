@@ -22,6 +22,7 @@ export interface SchemaMountEntry {
   parentReferences?: readonly string[];
 }
 
+/** Parsed /schema-mounts payload: prefix map plus per-entry records. */
 export interface SchemaMountsResult {
   /** Prefix → URI from the /schema-mounts "namespace" list (complete pairs only). */
   namespaces: Readonly<Record<string, string>>;
@@ -29,6 +30,7 @@ export interface SchemaMountsResult {
   entries: Readonly<Record<string, SchemaMountEntry>>;
 }
 
+/** Options for {@link readSchemaMounts}. */
 export interface ReadSchemaMountsOptions {
   /**
    * Resource path of the container; defaults to the RFC 8040 data subtree.

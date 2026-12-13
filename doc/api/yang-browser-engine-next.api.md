@@ -4,13 +4,13 @@
 
 ```ts
 
-// @public (undocumented)
+// @public
 export function loadYangRuntimeConfig(url?: string, options?: YangRuntimeConfigOptions): Promise<ResolvedYangRuntimeConfig>;
 
-// @public (undocumented)
+// @public
 export function parseYangRuntimeConfig(value: unknown): YangRuntimeConfig;
 
-// @public (undocumented)
+// @public
 export interface ResolvedYangRuntimeConfig {
     // (undocumented)
     restconfOrigin: string;
@@ -20,10 +20,10 @@ export interface ResolvedYangRuntimeConfig {
     schemaUrl?: string | undefined;
 }
 
-// @public (undocumented)
+// @public
 export function withYangEngine(nextConfig?: YangNextConfig | undefined, options?: WithYangEngineOptions): YangNextConfig;
 
-// @public (undocumented)
+// @public
 export interface WithYangEngineOptions {
     basePath?: string | undefined;
     trailingSlash?: boolean | undefined;
@@ -54,19 +54,19 @@ export interface YangNextConfig {
     output?: string | undefined;
 }
 
-// @public (undocumented)
+// @public
 export interface YangRuntimeConfig {
     restconfOrigin?: string | undefined;
     restconfRoot?: string | undefined;
     schemaUrl?: string | undefined;
 }
 
-// @public (undocumented)
+// @public
 export class YangRuntimeConfigError extends Error {
     constructor(message: string);
 }
 
-// @public (undocumented)
+// @public
 export interface YangRuntimeConfigOptions {
     basePath?: string;
     fetchImpl?: typeof fetch;

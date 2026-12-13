@@ -21,8 +21,10 @@ import {
   type YangPathSegment,
 } from "./paths.js";
 
+/** Which resource answered: the RFC 8525 `content-id` (yang-library) or the RFC 7895 `module-set-id` (modules-state). */
 export type MountedLibraryFlavour = "yang-library" | "modules-state";
 
+/** YANG Library resolved for a mounted instance. */
 export interface MountedYangLibrary {
   /** Flattened modules/submodules of the instance's YANG Library. */
   inventory: YangLibraryInventory;
@@ -32,6 +34,7 @@ export interface MountedYangLibrary {
   flavour: MountedLibraryFlavour;
 }
 
+/** Options for {@link readMountedYangLibrary}. */
 export interface ReadMountedYangLibraryOptions {
   /** Fixed YANG Library resource leaf to probe; overrides the (e) order. */
   libraryResource?: string;

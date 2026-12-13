@@ -15,7 +15,9 @@ import {
 } from "./cross-reference.js";
 export type { FormCrossReference } from "./cross-reference.js";
 
+/** Verdict of a field value: valid, invalid, or indeterminate (unevaluable — never silently passed). */
 export type FormValidationStatus = "valid" | "invalid" | "indeterminate";
+/** The native control a field maps to: text, number, boolean, enum, bits, or unsupported (free-form fallback). */
 export type FormControlKind =
   "text" | "number" | "boolean" | "enum" | "bits" | "unsupported";
 
@@ -72,6 +74,7 @@ export interface FormValidationResult {
   errors: FormError[];
   pending: FormConstraint[];
 }
+/** One form field: its control, type restrictions, constraints and source link — the unit the React layer renders. */
 export interface FormField {
   name: string;
   path: string;
@@ -129,6 +132,7 @@ export interface FormModel {
   /** Module-level limitations are explicit; callers should not imply full YANG validation. */
   completeness: "type-validation-with-pending-yang-constraints";
 }
+/** One RPC or action exposed by the model: its label, input/output fields and source link. */
 export interface FormRpcOperation {
   kind: "rpc" | "action";
   name: string;
@@ -359,6 +363,7 @@ function canonicalIntegerLike(
   return integerCanonical(value, bounds);
 }
 
+/** Canonical string form of a field value — the exact form the RESTCONF body carries (or `undefined` when unevaluable). */
 export function canonicalFormOf(
   field: FormField,
   value: unknown,

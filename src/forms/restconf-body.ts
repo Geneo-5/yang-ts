@@ -285,6 +285,7 @@ function topListBody(
   return true;
 }
 
+/** Build the RESTCONF request body from a values map — full field paths to values (or list paths to entry records), grouped under the model's top nodes. */
 export function formValuesToRestconfBody(
   model: FormModel,
   values: FormValues,

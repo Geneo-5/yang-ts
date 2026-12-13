@@ -18,6 +18,7 @@ import type {
 import { documentNamespacePrefixes } from "../yang/compiler.js";
 import type { YangPathSegment, YangPathKey } from "./paths.js";
 
+/** One discovered mount-point instance and its honest path (or why none can be built). */
 export interface DiscoveredMountInstance {
   /** `module:label` — the /schema-mounts entry key. */
   key: string;

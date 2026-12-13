@@ -26,6 +26,7 @@ import {
 } from "../restconf/client.js";
 import type { CompiledYangSchema } from "../yang/compiler.js";
 
+/** Per-entry expansion state (collapsed / loading / expanded / error / gone). */
 export interface RestconfTreeExpansion {
   /** "collapsed" keeps the cached data; "loading" is an in-flight read; "expanded" carries it; "error"/"gone" retain the failure. */
   status: "collapsed" | "loading" | "expanded" | "error" | "gone";
@@ -38,6 +39,7 @@ export interface RestconfTreeExpansion {
   error?: unknown;
 }
 
+/** One enumerated list entry with its expansion state. */
 export interface RestconfTreeEntry {
   /** Key values aligned with the list's key-statement order. */
   keys: readonly unknown[];
@@ -49,6 +51,7 @@ export interface RestconfTreeEntry {
   expansion: RestconfTreeExpansion;
 }
 
+/** Options for {@link useRestconfTree}. */
 export interface UseRestconfTreeOptions {
   client: RestconfClient;
   schema: CompiledYangSchema;
@@ -64,6 +67,7 @@ export interface UseRestconfTreeOptions {
   signal?: AbortSignal;
 }
 
+/** Listing state plus the enumerated entries. */
 export interface UseRestconfTreeResult {
   status: "idle" | "loading" | "ready" | "error";
   error?: unknown;
@@ -146,6 +150,7 @@ function goneExpansion(error: unknown): RestconfTreeExpansion {
   return { status: gone ? "gone" : "error", error };
 }
 
+/** Enumerate a RESTCONF list and expand entries on demand. */
 export function useRestconfTree(
   options: UseRestconfTreeOptions,
 ): UseRestconfTreeResult {

@@ -13,6 +13,7 @@
  * is why hosts behind a custom root should set the root explicitly.
  */
 
+/** Options for {@link discoverRestconfRoot} — server origin, fetch injection and XML parser. */
 export interface DiscoverRestconfRootOptions {
   /** Origin of the server, e.g. `https://host`. */
   baseUrl: string;
@@ -99,6 +100,7 @@ function resolveHref(link: Element, base: URL): string {
   return path;
 }
 
+/** Discover the RESTCONF root from the server's host-meta (`/.well-known/host-meta`) — falls back to `/restconf` honestly when discovery is impossible. */
 export async function discoverRestconfRoot(
   options: DiscoverRestconfRootOptions,
 ): Promise<string> {

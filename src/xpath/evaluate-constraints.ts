@@ -15,6 +15,7 @@ import { XPathFunction } from "xpath";
 import { createYangFunctionLibrary } from "./yang-functions.js";
 
 export type ConstraintStatus = "met" | "unmet" | "indeterminate";
+/** Outcome of evaluating one `must`/`when` constraint against a node. */
 export interface ConstraintEvaluation {
   kind: "must" | "when";
   expression: string;

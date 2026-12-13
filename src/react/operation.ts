@@ -23,6 +23,7 @@ import {
 } from "../restconf/paths.js";
 import type { FormRpcOperation } from "../forms/form-model.js";
 
+/** Options for {@link useRestconfOperation}. */
 export interface RestconfOperationOptions {
   /** Parent path for ACTIONS (keys included) — required for actions, ignored for RPCs. */
   path?: readonly YangPathSegment[] | undefined;
@@ -35,6 +36,7 @@ export interface RestconfOperationOptions {
   signal?: AbortSignal | undefined;
 }
 
+/** Outcome of one RPC/action invocation — plain data. */
 export type RestconfOperationOutcome =
   | {
       kind: "done";
@@ -52,6 +54,7 @@ export type RestconfOperationOutcome =
       errorMessages: readonly string[];
     };
 
+/** Lifecycle of the last invocation plus its read output. */
 export interface RestconfOperationState {
   status: "idle" | "sending" | "done" | "error";
   /** Read output of the last done invocation (plain data); undefined otherwise. */
@@ -132,6 +135,7 @@ function failureOutcome(error: unknown): RestconfOperationOutcome {
   };
 }
 
+/** Invoke a RESTCONF RPC or action and buffer the outcome. */
 export function useRestconfOperation(
   client: RestconfClient | undefined,
   operation: FormRpcOperation | undefined,
