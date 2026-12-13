@@ -439,13 +439,17 @@ describe("instance-identifier defensive arms", () => {
   it("rejects identifiers with unbalanced brackets", () => {
     const parsed = parseInstanceIdentifier("/ns:root]", ctx("urn:x"));
     expect(parsed.ok).toBe(false);
-    if (!parsed.ok) expect(parsed.reason).toMatch(/unbalanced/);
+    if (!parsed.ok) {
+      expect(parsed.reason).toMatch(/unbalanced/);
+    }
   });
 
   it("rejects identifiers with an unterminated quote", () => {
     const parsed = parseInstanceIdentifier("/ns:root['v", ctx("urn:x"));
     expect(parsed.ok).toBe(false);
-    if (!parsed.ok) expect(parsed.reason).toMatch(/unbalanced/);
+    if (!parsed.ok) {
+      expect(parsed.reason).toMatch(/unbalanced/);
+    }
   });
 
   it("rejects a step whose trailing content is not another predicate", () => {
@@ -454,7 +458,9 @@ describe("instance-identifier defensive arms", () => {
       ctx("urn:x"),
     );
     expect(parsed.ok).toBe(false);
-    if (!parsed.ok) expect(parsed.reason).toMatch(/malformed predicate/);
+    if (!parsed.ok) {
+      expect(parsed.reason).toMatch(/malformed predicate/);
+    }
   });
 
   it("rejects duplicate key predicates on one step", () => {
@@ -463,7 +469,9 @@ describe("instance-identifier defensive arms", () => {
       ctx("urn:x"),
     );
     expect(parsed.ok).toBe(false);
-    if (!parsed.ok) expect(parsed.reason).toMatch(/duplicate key predicate/);
+    if (!parsed.ok) {
+      expect(parsed.reason).toMatch(/duplicate key predicate/);
+    }
   });
 
   it("rejects a predicate key that is not bound in the context", () => {
@@ -472,7 +480,9 @@ describe("instance-identifier defensive arms", () => {
       ctx("urn:x"),
     );
     expect(parsed.ok).toBe(false);
-    if (!parsed.ok) expect(parsed.reason).toMatch(/unbound predicate name/);
+    if (!parsed.ok) {
+      expect(parsed.reason).toMatch(/unbound predicate name/);
+    }
   });
 
   it("rejects a positional predicate outside the safe integer range", () => {
@@ -481,13 +491,17 @@ describe("instance-identifier defensive arms", () => {
       ctx("urn:x"),
     );
     expect(parsed.ok).toBe(false);
-    if (!parsed.ok) expect(parsed.reason).toMatch(/safe integer range/);
+    if (!parsed.ok) {
+      expect(parsed.reason).toMatch(/safe integer range/);
+    }
   });
 
   it("rejects a node name without a prefix", () => {
     const parsed = parseInstanceIdentifier("/nocolon/root", ctx("urn:x"));
     expect(parsed.ok).toBe(false);
-    if (!parsed.ok) expect(parsed.reason).toMatch(/qualified node name/);
+    if (!parsed.ok) {
+      expect(parsed.reason).toMatch(/qualified node name/);
+    }
   });
 
   it("validates steps that descend through a choice", async () => {
@@ -500,10 +514,15 @@ describe("instance-identifier defensive arms", () => {
         }
       }
     }`);
-    const parsed = parseInstanceIdentifier("/ns:box/ns:picked-a", ctx("urn:ch"));
+    const parsed = parseInstanceIdentifier(
+      "/ns:box/ns:picked-a",
+      ctx("urn:ch"),
+    );
     expect(parsed.ok).toBe(true);
     if (parsed.ok) {
-      expect(validateInstanceIdentifierSchema(schema, parsed.steps)).toBeUndefined();
+      expect(
+        validateInstanceIdentifierSchema(schema, parsed.steps),
+      ).toBeUndefined();
     }
   });
 
@@ -518,7 +537,9 @@ describe("instance-identifier defensive arms", () => {
     );
     expect(parsed.ok).toBe(true);
     if (parsed.ok) {
-      expect(validateInstanceIdentifierSchema(schema, parsed.steps)).toBeUndefined();
+      expect(
+        validateInstanceIdentifierSchema(schema, parsed.steps),
+      ).toBeUndefined();
     }
   });
 
@@ -527,7 +548,10 @@ describe("instance-identifier defensive arms", () => {
       namespace "urn:nk"; prefix n;
       list nokey { leaf a { type string; } }
     }`);
-    const equality = parseInstanceIdentifier("/ns:nokey[ns:a = 'x']", ctx("urn:nk"));
+    const equality = parseInstanceIdentifier(
+      "/ns:nokey[ns:a = 'x']",
+      ctx("urn:nk"),
+    );
     expect(equality.ok).toBe(true);
     if (equality.ok) {
       expect(validateInstanceIdentifierSchema(schema, equality.steps)).toMatch(
@@ -537,7 +561,9 @@ describe("instance-identifier defensive arms", () => {
     const positional = parseInstanceIdentifier("/ns:nokey[1]", ctx("urn:nk"));
     expect(positional.ok).toBe(true);
     if (positional.ok) {
-      expect(validateInstanceIdentifierSchema(schema, positional.steps)).toBeUndefined();
+      expect(
+        validateInstanceIdentifierSchema(schema, positional.steps),
+      ).toBeUndefined();
     }
   });
 
@@ -620,14 +646,19 @@ describe("instance-identifier defensive arms", () => {
 
   it("rejects an unbound-prefix key as an unresolvable key definition", async () => {
     const schema = compileYangModules(
-      await resolveModuleSet([parseYang(`module ub { yang-version 1.1;
+      await resolveModuleSet(
+        [
+          parseYang(`module ub { yang-version 1.1;
         namespace "urn:ub"; prefix u;
         list dev { key "zz:name"; leaf name { type string; } leaf model { type string; } }
-      }`)], {
-        async loadModule() {
-          return undefined;
+      }`),
+        ],
+        {
+          async loadModule() {
+            return undefined;
+          },
         },
-      }),
+      ),
     );
     expect(schema.diagnostics.length).toBeGreaterThan(0);
     const parsed = parseInstanceIdentifier(
@@ -644,14 +675,19 @@ describe("instance-identifier defensive arms", () => {
 
   it("rejects a key that is not a direct leaf as an unresolvable key definition", async () => {
     const schema = compileYangModules(
-      await resolveModuleSet([parseYang(`module cf { yang-version 1.1;
+      await resolveModuleSet(
+        [
+          parseYang(`module cf { yang-version 1.1;
         namespace "urn:cf"; prefix c;
         list dev { key "c"; container c { leaf x { type string; } } leaf model { type string; } }
-      }`)], {
-        async loadModule() {
-          return undefined;
+      }`),
+        ],
+        {
+          async loadModule() {
+            return undefined;
+          },
         },
-      }),
+      ),
     );
     expect(schema.diagnostics.length).toBeGreaterThan(0);
     const parsed = parseInstanceIdentifier(
@@ -702,7 +738,9 @@ describe("instance-identifier defensive arms", () => {
     if (parsed.ok) {
       expect(
         resolvesInstanceIdentifier(
-          parseXml(`<root xmlns="urn:ls"><dev><name>x</name><model>m</model></dev></root>`),
+          parseXml(
+            `<root xmlns="urn:ls"><dev><name>x</name><model>m</model></dev></root>`,
+          ),
           parsed.steps,
           schema,
         ),

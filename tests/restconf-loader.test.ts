@@ -984,7 +984,9 @@ describe("library-loader — loader arms", () => {
       libraryPayload: libraryPayload([OVEN_ROW]),
       fetchImpl: (async () => textResponse(OVEN)) as unknown as typeof fetch,
     });
-    const document = await loader.loadSubmodule("ghost");
+    // createRestconfModuleLoader always provides loadSubmodule; the optional
+    // slot exists for other loaders, so the probe asserts presence.
+    const document = await loader.loadSubmodule!("ghost");
     expect(document).toBeUndefined();
   });
 });
@@ -996,7 +998,7 @@ describe("library-loader — auto flavour detection", () => {
     const calls: Array<{ url: string; init?: { signal?: AbortSignal } }> = [];
     const impl = async (url: string | URL, init?: { signal?: AbortSignal }) => {
       const urlText = String(url);
-      calls.push({ url: urlText, init });
+      calls.push(init === undefined ? { url: urlText } : { url: urlText, init });
       return responder(urlText, init) as Response;
     };
     return { calls, impl: impl as unknown as typeof fetch };
@@ -1148,7 +1150,11 @@ describe("library-loader — get-schema arms", () => {
     const impl = async (url: string | URL, init?: { body?: string; signal?: AbortSignal }) => {
       const urlText = String(url);
       if (urlText.includes("get-schema")) {
-        posts.push({ url: urlText, body: init?.body, signal: init?.signal });
+        posts.push({
+          url: urlText,
+          ...(init?.body !== undefined ? { body: init.body } : {}),
+          ...(init?.signal !== undefined ? { signal: init.signal } : {}),
+        });
         return handler(urlText, init);
       }
       return jsonResponse(monitoringPayload([{ name: "oven", revision: "2020-01-01", namespace: "urn:oven" }]));

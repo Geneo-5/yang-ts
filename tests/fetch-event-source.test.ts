@@ -274,7 +274,10 @@ describe("createFetchEventSource — defensive arms", () => {
     let seenAccept: string | null = null;
     const source = createFetchEventSource({
       url: "https://host/s",
-      headers: async () => undefined,
+      // Runtime tolerates an undefined provider result (`resolved ?? {}`); the
+      // public type does not admit it, so the probe casts on purpose.
+      headers: (async () =>
+        undefined) as unknown as import("../src/restconf/client.js").RestconfHeaderSource,
       fetchImpl: async (_url: string | URL | Request, init?: RequestInit) => {
         seenAccept = new Headers(init?.headers).get("accept");
         return sseResponse(["data: x\n\n"]);
@@ -287,15 +290,17 @@ describe("createFetchEventSource — defensive arms", () => {
 
   it("skips onerror and reconnect once the source is closed mid-flight", async () => {
     let errors = 0;
-    let sourceRef: ReturnType<typeof createFetchEventSource> | undefined;
+    const sourceHolder: {
+      current?: ReturnType<typeof createFetchEventSource>;
+    } = {};
     const source = createFetchEventSource({
       url: "https://host/s",
       fetchImpl: async () => {
-        sourceRef?.close();
+        sourceHolder.current?.close();
         throw new Error("torn");
       },
     });
-    sourceRef = source;
+    sourceHolder.current = source;
     source.onerror = () => {
       errors++;
     };

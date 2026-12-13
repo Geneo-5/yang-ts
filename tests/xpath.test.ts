@@ -288,12 +288,19 @@ describe("virtualRoot transport wrapper arms", () => {
 
   it("passes library-typed custom-function results through unchanged", () => {
     const { wrapper, jail } = jailFixture();
-    const nodeSet = new xpathRuntime.XNodeSet();
+    // Runtime-verified exports absent from the package typings — same cast as src/xpath/xpath.ts.
+    const { XNodeSet, XString, XBoolean, XNumber } = xpathRuntime as unknown as {
+      XNodeSet: new () => { addArray: (nodes: Node[]) => void };
+      XString: new (value: string) => unknown;
+      XBoolean: new (value: boolean) => unknown;
+      XNumber: new (value: number) => unknown;
+    };
+    const nodeSet = new XNodeSet();
     nodeSet.addArray([jail]);
     const cases: Array<[string, (_context: unknown, _value?: unknown) => unknown]> = [
-      ["ret() = 'x'", () => new xpathRuntime.XString("x")],
-      ["ret()", () => new xpathRuntime.XBoolean(true)],
-      ["ret() = 3", () => new xpathRuntime.XNumber(3)],
+      ["ret() = 'x'", () => new XString("x")],
+      ["ret()", () => new XBoolean(true)],
+      ["ret() = 3", () => new XNumber(3)],
       ["ret()/interface/name = 'eth0'", () => nodeSet],
     ];
     for (const [expression, ret] of cases) {

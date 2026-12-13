@@ -342,7 +342,11 @@ describe("discoverSubscribedNotificationStreams — defensive arms", () => {
         input: RequestInfo | URL,
         init?: RequestInit,
       ): Promise<Response> => {
-        calls.push({ url: String(input), signal: init?.signal });
+        calls.push(
+          init?.signal !== undefined
+            ? { url: String(input), signal: init.signal }
+            : { url: String(input) },
+        );
         return {
           ok: true,
           status: 200,

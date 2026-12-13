@@ -860,7 +860,7 @@ describe("useYangRestconfSchema — remaining run arms", () => {
       rootSource: GATED,
       fetchImpl,
       libraryResource: "ietf-yang-library:modules-state",
-      budget: { maxSchemaNodes: 100 },
+      budget: { maxModules: 64 },
     });
     await settle();
     expect(view.last().status).toBe("ready");
