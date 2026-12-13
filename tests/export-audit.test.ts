@@ -138,6 +138,28 @@ describe("auditStaticExport (roadmap 10.5.5)", () => {
     );
   });
 
+  it("rejects an initial chunk referenced by the HTML but missing from the tree", async () => {
+    const dir = await workspace();
+    await writeTree(dir, {
+      "index.html": `<script src="/_next/static/chunks/missing.js"></script>`,
+      "_next/static/chunks/engine.js": `throw new Error("${MARKER}");`,
+    });
+    await expect(auditStaticExport(dir)).rejects.toThrow(
+      /Initial page chunk not found/,
+    );
+  });
+
+  it("rejects a prerendered page with no script references", async () => {
+    const dir = await workspace();
+    await writeTree(dir, {
+      "index.html": `<html><body>no scripts here</body></html>`,
+      "_next/static/chunks/engine.js": `throw new Error("${MARKER}");`,
+    });
+    await expect(auditStaticExport(dir)).rejects.toThrow(
+      /does not reference any JavaScript chunks/,
+    );
+  });
+
   it("honors a custom marker", async () => {
     const dir = await workspace();
     await writeTree(dir, {
