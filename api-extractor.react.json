@@ -1,0 +1,25 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/api-extractor/v7/config.schema.json",
+  "mainEntryPointFilePath": "<projectFolder>/dist/react/index.d.ts",
+  "apiReport": {
+    "enabled": true,
+    "reportFileName": "yang-browser-engine-react.api.md",
+    "reportFolder": "<projectFolder>/doc/api"
+  },
+  "dtsRollup": {
+    "enabled": false
+  },
+  "docModel": {
+    "enabled": false
+  },
+  "tsdocMetadata": {
+    "enabled": false
+  },
+  "messages": {
+    "extractorMessageReporting": {
+      "default": {
+        "logLevel": "warning"
+      }
+    }
+  }
+}

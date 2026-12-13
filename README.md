@@ -23,9 +23,9 @@ Three entry points, locked by `tests/public-api.test.ts`:
 
 | Import | What it is | API reference |
 | --- | --- | --- |
-| `yang-browser-engine` | Core: parser, module resolution, compiler, forms, validation, RESTCONF client/notifications, precompile CLI | [doc/api/index](./doc/api/index/README.md) |
-| `yang-browser-engine/react` | Headless React bindings (`>=18 <20`): schema/form/validation hooks, optimistic edit, worker glue | [doc/api/react](./doc/api/react/README.md) |
-| `yang-browser-engine/next` | Build-time helper for Next.js static exports | [doc/api/next](./doc/api/next/README.md) |
+| `yang-browser-engine` | Core: parser, module resolution, compiler, forms, validation, RESTCONF client/notifications, precompile CLI | [doc/api/index](./doc/api/index.md) |
+| `yang-browser-engine/react` | Headless React bindings (`>=18 <20`): schema/form/validation hooks, optimistic edit, worker glue | [doc/api/react](./doc/api/react.md) |
+| `yang-browser-engine/next` | Build-time helper for Next.js static exports | [doc/api/next](./doc/api/next.md) |
 
 ## Documentation
 
@@ -45,5 +45,5 @@ Requires Node.js 24+. `npm test` builds first via a `pretest` hook; the real-bro
 npm install
 npm test          # typecheck + lint + suites via the gate
 npm run build     # dist + examples/standalone.html
-npm run docs:api  # regenerate doc/api/ (TypeDoc)
+npm run docs:api  # regenerate the API contract reports in doc/api/ (api-extractor)
 ```

@@ -2,7 +2,7 @@
 
 Statuses: **implemented** (regression-tested, RFC-linked, no known defect), **partial** (works for a defined slice, gaps named), **planned** (roadmap item, intentionally absent), **untested** (exists without focused coverage). Every change to a row must tick the covering test or the row regresses to `untested`. A row with a known open defect is **partial**, never **implemented**.
 
-Last updated: 2026-12-12 (documentation refresh — complexity chantier closed with src at ≤ 10, TypeDoc API reference added under `doc/api/`, coverage grind in progress; the differential-oracle bullet below records the CI install as it actually stands). The review's regressions live in `tests/stage7-*.test.ts`, `tests/stage7b-*.test.ts`, `tests/module-budgets.test.ts` and `tests/differential.test.ts`; every row below cites its covering test. A row returns to **implemented** only with a covering test — the same rule that downgraded rows during the review applies to upgrades.
+Last updated: 2026-12-13 (documentation refresh — complexity chantier closed with src at ≤ 10, api-extractor API contract reports + narrative entry points added under `doc/api/`, coverage grind in progress; the differential-oracle bullet below records the CI install as it actually stands). The review's regressions live in `tests/stage7-*.test.ts`, `tests/stage7b-*.test.ts`, `tests/module-budgets.test.ts` and `tests/differential.test.ts`; every row below cites its covering test. A row returns to **implemented** only with a covering test — the same rule that downgraded rows during the review applies to upgrades.
 
 **Partial points at a glance** (the rows marked **partial** below, with their gap in one line — see the row for the full note):
 

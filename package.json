@@ -37,7 +37,7 @@
     "typecheck": "tsc --noEmit && tsc -p tsconfig.tests.json --noEmit",
     "format:check": "prettier --check .",
     "lint": "eslint .",
-    "docs:api": "typedoc",
+    "docs:api": "npm run build && api-extractor run --local --config api-extractor.json && api-extractor run --local --config api-extractor.react.json && api-extractor run --local --config api-extractor.next.json",
     "test": "vitest run",
     "test:coverage": "npm test -- --coverage",
     "next-static:build": "npm run build && next build examples/next-static",
@@ -50,6 +50,7 @@
     "prepack": "npm run build"
   },
   "devDependencies": {
+    "@microsoft/api-extractor": "^7.61.0",
     "@types/node": "^26.6.10",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
@@ -65,8 +66,6 @@
     "prettier": "^3.10.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "typedoc": "^0.28.20",
-    "typedoc-plugin-markdown": "^4.14.1",
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.74.0",
     "vitest": "^4.1.12"
@@ -81,5 +80,8 @@
     "react": {
       "optional": true
     }
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true
   }
 }
