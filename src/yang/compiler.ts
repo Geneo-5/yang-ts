@@ -1,8 +1,6 @@
 import { YangModule, YangStatement } from "./ast.js";
 import { childOf, childrenOf } from "./parser.js";
 import { YangModuleSet } from "./module-set.js";
-import { BUILTIN_TYPES } from "../types/builtins.js";
-import { createFeatureEvaluator } from "./feature-eval.js";
 import { validateStatementShape } from "./shape-validation.js";
 import {
   createAugmentApplier,
@@ -13,8 +11,21 @@ import type { WhenOrigin } from "./node-builder.js";
 import type { FeatureRequirement } from "./feature-eval.js";
 import { createNodeBuilder, normalizeChoiceChildren } from "./node-builder.js";
 import { applyDeviations } from "./deviations.js";
-import { createFamilyIndex, type ScopeLevel } from "./family-index.js";
+import type { ScopeLevel } from "./family-index.js";
+import {
+  DATA_KINDS,
+  createCompilerContext,
+  dataChildren,
+  metadataOf,
+  revisionOf,
+  resolveQName,
+} from "./compiler-context.js";
 import { createIdentityCompiler } from "./identities.js";
+import { createMountPointIndex } from "./mount-points.js";
+import {
+  createOperationCompiler,
+  type CompileOperation,
+} from "./operation-compiler.js";
 
 /** The document (module or submodule) named `documentName`, or `undefined`. */
 export function documentOf(
@@ -262,174 +273,11 @@ export interface YangCompilerOptions {
   };
 }
 
-const DATA_KINDS = new Set<SchemaNodeKind>([
-  "container",
-  "list",
-  "leaf",
-  "leaf-list",
-  "choice",
-  "case",
-  "anydata",
-  "anyxml",
-]);
-
 /**
  * RFC 7952: collect the metadata substatements of a statement, keyed by
  * substatement keyword (source-linked, like `properties`). Returns `undefined`
  * when the statement carries no metadata statement.
  */
-function metadataOf(
-  statement: YangStatement,
-): Record<string, YangStatement[]> | undefined {
-  const metadata: Record<string, YangStatement[]> = {};
-  for (const child of childrenOf(statement, "metadata")) {
-    for (const substatement of child.children) {
-      (metadata[substatement.keyword] ??= []).push(substatement);
-    }
-  }
-  return Object.keys(metadata).length ? metadata : undefined;
-}
-
-const revisionOf = (module: YangModule) =>
-  childOf(module, "revision")?.argument ?? "";
-const moduleId = (module: YangModule) =>
-  `${module.argument}@${revisionOf(module)}`;
-
-function importedModule(
-  context: YangModule,
-  prefix: string,
-  modules: readonly YangModule[],
-): YangModule | undefined {
-  if (childOf(context, "prefix")?.argument === prefix) {
-    return context;
-  }
-  const belongsTo = childOf(context, "belongs-to");
-  if (belongsTo && childOf(belongsTo, "prefix")?.argument === prefix) {
-    return modules.find((module) => module.argument === belongsTo.argument);
-  }
-  const importNode = childrenOf(context, "import").find(
-    (item) => childOf(item, "prefix")?.argument === prefix,
-  );
-  const name = importNode?.argument;
-  const candidates = modules.filter((candidate) => candidate.argument === name);
-  const pinnedRevision =
-    importNode && childOf(importNode, "revision-date")?.argument;
-  if (pinnedRevision) {
-    return candidates.find(
-      (candidate) => revisionOf(candidate) === pinnedRevision,
-    );
-  }
-  return candidates.sort((a, b) =>
-    revisionOf(b).localeCompare(revisionOf(a)),
-  )[0];
-}
-
-function resolveQName(
-  context: YangModule,
-  qname: string,
-  modules: readonly YangModule[],
-): { module: YangModule; name: string } | undefined {
-  const split = qname.split(":");
-  if (split.length === 1) {
-    return { module: context, name: split[0]! };
-  }
-  if (split.length !== 2) {
-    return undefined;
-  }
-  const module = importedModule(context, split[0]!, modules);
-  return module ? { module, name: split[1]! } : undefined;
-}
-
-function dataChildren(node: YangStatement): YangStatement[] {
-  return node.children.filter(
-    (child) =>
-      DATA_KINDS.has(child.keyword as SchemaNodeKind) ||
-      child.keyword === "uses",
-  );
-}
-
-/** Compile data trees and apply schema-node augments; type and expression statements remain source-linked for later passes. */
-/** Resolve a typedef reference to its family-index entry, without diagnostics. */
-function typedefEntryFor(
-  owner: YangModule,
-  typeName: string,
-  modules: readonly YangModule[],
-  familyIndexOf: (module: YangModule) => {
-    typedefs: Map<
-      string,
-      {
-        document: YangModule;
-        statement: YangStatement;
-        scope: readonly ScopeLevel[];
-      }
-    >;
-  },
-  findSymbol: (
-    kind: "typedef" | "grouping",
-    scope: readonly ScopeLevel[],
-    owner: YangModule,
-    name: string,
-  ) =>
-    | {
-        document: YangModule;
-        statement: YangStatement;
-        scope: readonly ScopeLevel[];
-      }
-    | undefined,
-  scope: readonly ScopeLevel[],
-):
-  | {
-      document: YangModule;
-      statement: YangStatement;
-      scope: readonly ScopeLevel[];
-    }
-  | undefined {
-  if (typeName.includes(":")) {
-    const resolved = resolveQName(owner, typeName, modules);
-    return resolved
-      ? familyIndexOf(resolved.module).typedefs.get(resolved.name)
-      : undefined;
-  }
-  return findSymbol("typedef", scope, owner, typeName);
-}
-
-/** Report a typedef cycle and return an empty resolution. */
-function typedefCycleResolution(
-  report: (
-    code: CompilerDiagnostic["code"],
-    message: string,
-    module: YangModule,
-    source: YangStatement,
-  ) => void,
-  owner: YangModule,
-  type: YangStatement,
-  stack: readonly string[],
-  key: string,
-): { chain: YangStatement[]; chainModules: string[] } {
-  report(
-    "typedef-cycle",
-    `Typedef cycle: ${[...stack, key].join(" -> ")}`,
-    owner,
-    type,
-  );
-  return { chain: [], chainModules: [] };
-}
-
-/** Merge a resolved base into the typedef chain that led here. */
-function mergeTypedefChain(
-  entry: { document: YangModule; statement: YangStatement },
-  base: { name?: string; chain: YangStatement[]; chainModules: string[] },
-): { name?: string; chain: YangStatement[]; chainModules: string[] } {
-  // chainModules[i] names the module that declared chain[i] so callers can
-  // compile statements nested in each typedef (e.g. leafref paths) in the
-  // typedef's own prefix context, whatever module ends up using the type.
-  return {
-    ...(base.name ? { name: base.name } : {}),
-    chain: [entry.statement, ...base.chain],
-    chainModules: [entry.document.argument ?? "", ...base.chainModules],
-  };
-}
-
 /** Push one compiled operation onto the operations list. */
 function recordOperation(
   operations: CompiledOperation[],
@@ -483,7 +331,7 @@ function recordOperation(
   });
 }
 
-type MakeNode = (
+export type MakeNode = (
   statement: YangStatement,
   owner: YangModule,
   parentPath: string,
@@ -495,31 +343,6 @@ type MakeNode = (
   sourceModule?: YangModule,
 ) => CompiledSchemaNode[];
 
-type CompileOperation = (
-  module: YangModule,
-  statement: YangStatement,
-  parentPath?: string,
-  parentSchemaPath?: readonly { module: string; name: string }[],
-  sourceModule?: YangModule,
-) => void;
-
-/** Keep only the newest revision per module name (RFC 7950 §5.6.5). */
-function newestRevisionPerName(nodes: readonly YangModule[]): YangModule[] {
-  const byName = new Map<string, YangModule>();
-  for (const node of nodes) {
-    const revision = childOf(node, "revision")?.argument ?? "";
-    const existing = byName.get(node.argument ?? "");
-    byName.set(
-      node.argument ?? "",
-      existing && (childOf(existing, "revision")?.argument ?? "") >= revision
-        ? existing
-        : node,
-    );
-  }
-  return [...byName.values()];
-}
-
-/** Shape-validate every statement of every module and its submodules. */
 function validateAllStatements(
   modules: readonly YangModule[],
   submodulesFor: (module: YangModule) => YangModule[],
@@ -908,162 +731,24 @@ export function compileYangModules(
   options: YangCompilerOptions = {},
 ): CompiledYangSchema {
   const diagnostics: CompilerDiagnostic[] = [];
-  // RFC 8528 §3.3: mount-point index keyed by `module:label`. The module where
-  // a grouping is USED binds the label (per the extension's description).
-  const mountPoints: Record<string, CompiledSchemaNode[]> = {};
-  const addMountPoint = (node: CompiledSchemaNode): void => {
-    if (!node.mountPoint) {
-      return;
-    }
-    const label = node.mountPoint.argument?.trim();
-    if (!label) {
-      return;
-    }
-    const key = `${node.module}:${label}`;
-    (mountPoints[key] ??= []).push(node);
-  };
-  const walkMountPoints = (nodes: readonly CompiledSchemaNode[]): void => {
-    for (const node of nodes) {
-      addMountPoint(node);
-      walkMountPoints(node.children);
-    }
-  };
-  // RFC 7950 section 5.6.5: differently pinned imports may pull several
-  // revisions of one module into the closure, but every reference binds by
-  // module name here, so compilation keeps one revision per name — the
-  // newest. `resolveModuleSet` reports `duplicate-revision` when this happens.
-  const modules = newestRevisionPerName(moduleSet.modules);
-  const submodules = newestRevisionPerName(moduleSet.submodules);
-  const report = (
-    code: CompilerDiagnostic["code"],
-    message: string,
-    module: YangModule,
-    source: YangStatement,
-  ) => diagnostics.push({ code, message, module: module.argument, source });
-  /** Resolve a type reference to its underlying built-in name without emitting diagnostics. */
-  const resolveBuiltinQuietly = (
-    owner: YangModule,
-    type: YangStatement,
-    seen: ReadonlySet<string> = new Set(),
-    scope: readonly ScopeLevel[] = [],
-  ): string | undefined => {
-    const name = type.argument ?? "";
-    if (builtinTypes.has(name)) {
-      return name;
-    }
-    const entry = name.includes(":")
-      ? (() => {
-          const resolved = resolveQName(owner, name, modules);
-          return resolved
-            ? familyIndexOf(resolved.module).typedefs.get(resolved.name)
-            : undefined;
-        })()
-      : findSymbol("typedef", scope, owner, name);
-    if (!entry) {
-      return undefined;
-    }
-    const key = `${moduleId(entry.document)}:${entry.statement.argument ?? ""}`;
-    if (seen.has(key)) {
-      return undefined;
-    }
-    const baseType = childOf(entry.statement, "type");
-    if (!baseType) {
-      return undefined;
-    }
-    return resolveBuiltinQuietly(
-      entry.document,
-      baseType,
-      new Set([...seen, key]),
-      entry.scope,
-    );
-  };
-  const checkDuplicates = (
-    nodes: readonly CompiledSchemaNode[],
-    owner: YangModule,
-  ) => {
-    const seen = new Set<string>();
-    for (const node of nodes) {
-      const key = `${node.module}:${node.name}`;
-      if (seen.has(key)) {
-        report(
-          "duplicate-node",
-          `Duplicate schema node '${key}'`,
-          owner,
-          node.source,
-        );
-      }
-      seen.add(key);
-    }
-  };
-  const submodulesFor = (module: YangModule): YangModule[] =>
-    submodules.filter(
-      (submodule) =>
-        childOf(submodule, "belongs-to")?.argument === module.argument,
-    );
-  const parentModuleFor = (context: YangModule): YangModule => {
-    const parentName = childOf(context, "belongs-to")?.argument;
-    return parentName
-      ? (modules.find((module) => module.argument === parentName) ?? context)
-      : context;
-  };
-  const relatedSources = (context: YangModule): YangModule[] => {
-    const parent = parentModuleFor(context);
-    return [parent, ...submodulesFor(parent)];
-  };
-  const canonicalModule = (context: YangModule): YangModule =>
-    parentModuleFor(context);
-  const { familyIndexOf, findSymbol } = createFamilyIndex({
-    parentModuleFor,
-    moduleId,
-    submodulesFor,
-  });
-  const builtinTypes = BUILTIN_TYPES;
-  const { featureRequirementsEnabled } = createFeatureEvaluator({
+  const { mountPoints, walkMountPoints } = createMountPointIndex();
+  const {
     modules,
     submodules,
-    enabledFeatures: options.enabledFeatures,
     report,
-    resolveQName,
-    relatedSources,
+    resolveBuiltinQuietly,
+    checkDuplicates,
+    submodulesFor,
     canonicalModule,
+    featureRequirementsEnabled,
+    familyIndexOf,
+    findSymbol,
+    resolveType,
+  } = createCompilerContext({
+    moduleSet,
+    enabledFeatures: options.enabledFeatures,
+    diagnostics,
   });
-  const resolveType = (
-    owner: YangModule,
-    type: YangStatement,
-    stack: readonly string[] = [],
-    scope: readonly ScopeLevel[] = [],
-  ): { name?: string; chain: YangStatement[]; chainModules: string[] } => {
-    const typeName = type.argument ?? "";
-    if (builtinTypes.has(typeName)) {
-      return { name: typeName, chain: [], chainModules: [] };
-    }
-    const entry = typedefEntryFor(
-      owner,
-      typeName,
-      modules,
-      familyIndexOf,
-      findSymbol,
-      scope,
-    );
-    if (!entry) {
-      return { chain: [], chainModules: [] };
-    }
-    const key = `${moduleId(entry.document)}:${entry.statement.argument ?? ""}`;
-    if (stack.includes(key)) {
-      return typedefCycleResolution(report, owner, type, stack, key);
-    }
-    const baseType = childOf(entry.statement, "type");
-    if (!baseType) {
-      return { chain: [], chainModules: [] };
-    }
-    const base = resolveType(
-      entry.document,
-      baseType,
-      [...stack, key],
-      entry.scope,
-    );
-    return mergeTypedefChain(entry, base);
-  };
   validateAllStatements(modules, submodulesFor, report, resolveBuiltinQuietly);
 
   const { makeNode } = createNodeBuilder({
@@ -1107,37 +792,11 @@ export function compileYangModules(
   });
 
   const operations: CompiledOperation[] = [];
-  const compileOperation = (
-    module: YangModule,
-    statement: YangStatement,
-    parentPath = "",
-    parentSchemaPath: readonly { module: string; name: string }[] = [],
-    sourceModule: YangModule = module,
-  ) => {
-    if (
-      statement.keyword !== "rpc" &&
-      statement.keyword !== "action" &&
-      statement.keyword !== "notification"
-    ) {
-      return;
-    }
-    const operationPath = `${parentPath}/${statement.argument ?? ""}`;
-    // RFC 7950 §6.2.1: the operation and its input/output each scope the
-    // definitions declared inside them to themselves and their descendants.
-    const operationScope: ScopeLevel[] = [
-      { statement, document: sourceModule },
-    ];
-    recordOperation(
-      operations,
-      module,
-      statement,
-      parentSchemaPath,
-      sourceModule,
-      operationPath,
-      operationScope,
-      makeNode,
-    );
-  };
+  const compileOperation = createOperationCompiler({
+    operations,
+    makeNode,
+    recordOperation,
+  });
   compileTopLevelOperations(modules, submodulesFor, compileOperation);
   compileNestedAndAugmentOperations(
     roots,
