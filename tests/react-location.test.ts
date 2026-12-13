@@ -6,7 +6,7 @@
  * router, no Suspense boundary. State = the remainder after <root>/data/,
  * module-qualified first segment, percent-encoded keys (10.1.4 contract).
  */
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { createElement, type ReactElement } from "react";
@@ -242,5 +242,17 @@ describe("useYangLocation (roadmap 10.5.4)", () => {
     act(() => latest!.setPath(null));
     expect(window.location.search).toBe("");
     expect(latest?.path).toBeNull();
+  });
+
+  it("setPath is a no-op without a window (SSR)", () => {
+    mount();
+    vi.stubGlobal("window", undefined);
+    try {
+      act(() => latest!.setPath("round:site"));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(latest?.path).toBeNull();
+    expect(window.location.hash).toBe("");
   });
 });

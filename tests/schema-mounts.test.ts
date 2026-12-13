@@ -198,3 +198,106 @@ describe("readSchemaMounts (RFC 8528 §3.2)", () => {
     await expect(readSchemaMounts(client)).rejects.toThrow(/config/i);
   });
 });
+
+describe("readSchemaMounts — uncovered arms", () => {
+  it("throws when the payload is not a JSON object", async () => {
+    const bareFetch = async (): Promise<Response> =>
+      ({
+        ok: true,
+        status: 200,
+        json: async () => "just a string",
+        headers: new Headers(),
+      }) as unknown as Response;
+    const client = createRestconfClient({
+      baseUrl: "http://unused",
+      fetchImpl: bareFetch,
+    });
+    await expect(readSchemaMounts(client)).rejects.toThrow(
+      /not a JSON object/i,
+    );
+  });
+
+  it("accepts a single namespace object and a single mount-point object", async () => {
+    const base = await mockWith({
+      "ietf-yang-schema-mount:schema-mounts": {
+        namespace: { prefix: "p", uri: "urn:p" },
+        "mount-point": { module: "m", label: "l", inline: {} },
+      },
+    });
+    const client = createRestconfClient({ baseUrl: base });
+    const result = await readSchemaMounts(client);
+    expect(result.namespaces).toEqual({ p: "urn:p" });
+    expect(result.entries["m:l"]?.kind).toBe("inline");
+  });
+
+  it("skips namespace rows that are not objects and prefixes without a URI", async () => {
+    const base = await mockWith({
+      "ietf-yang-schema-mount:schema-mounts": {
+        namespace: [42, { prefix: "orphan" }, { prefix: "ok", uri: "urn:ok" }],
+        "mount-point": [],
+      },
+    });
+    const client = createRestconfClient({ baseUrl: base });
+    const result = await readSchemaMounts(client);
+    expect(result.namespaces).toEqual({ ok: "urn:ok" });
+  });
+
+  it("accepts a single parent-reference and omits it when absent", async () => {
+    const base = await mockWith({
+      "ietf-yang-schema-mount:schema-mounts": {
+        "mount-point": [
+          {
+            module: "m",
+            label: "single",
+            "shared-schema": { "parent-reference": "/m:target" },
+          },
+          { module: "m", label: "none", "shared-schema": {} },
+        ],
+      },
+    });
+    const client = createRestconfClient({ baseUrl: base });
+    const result = await readSchemaMounts(client);
+    expect(result.entries["m:single"]?.parentReferences).toEqual(["/m:target"]);
+    expect(result.entries["m:none"]?.parentReferences).toBeUndefined();
+  });
+
+  it("throws on a non-string parent-reference", async () => {
+    const base = await mockWith({
+      "ietf-yang-schema-mount:schema-mounts": {
+        "mount-point": [
+          {
+            module: "m",
+            label: "bad",
+            "shared-schema": { "parent-reference": [42] },
+          },
+        ],
+      },
+    });
+    const client = createRestconfClient({ baseUrl: base });
+    await expect(readSchemaMounts(client)).rejects.toThrow(
+      /non-string parent-reference/i,
+    );
+  });
+
+  it("throws on a mount-point row that is not an object", async () => {
+    const base = await mockWith({
+      "ietf-yang-schema-mount:schema-mounts": {
+        "mount-point": [42],
+      },
+    });
+    const client = createRestconfClient({ baseUrl: base });
+    await expect(readSchemaMounts(client)).rejects.toThrow(/not an object/i);
+  });
+
+  it("throws on a mount-point row with a non-string module leaf", async () => {
+    const base = await mockWith({
+      "ietf-yang-schema-mount:schema-mounts": {
+        "mount-point": [{ module: 42, label: "l", inline: {} }],
+      },
+    });
+    const client = createRestconfClient({ baseUrl: base });
+    await expect(readSchemaMounts(client)).rejects.toThrow(
+      /missing module or label/i,
+    );
+  });
+});
