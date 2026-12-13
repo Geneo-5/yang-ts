@@ -655,6 +655,155 @@ describe("compileMountedSchema (2.9.4)", () => {
     expect(signals.every((signal) => signal === controller.signal)).toBe(true);
   });
 
+  it("fetches an implement module whose location is an array, first non-empty wins", async () => {
+    const seen: string[] = [];
+    const result = await compileMountedSchema(
+      {
+        modules: [
+          {
+            name: "oven",
+            location: ["", "http://server/oven.yang"],
+          },
+        ],
+        submodules: [],
+      },
+      {
+        ...BASE,
+        fetchImpl: fakeFetch(
+          { "http://server/oven.yang": { text: OVEN } },
+          seen,
+        ),
+      },
+    );
+    expect(result.status).toBe("compiled");
+    expect(seen).toContain("http://server/oven.yang");
+  });
+
+  it("keeps the newest row even when neither carries a revision", async () => {
+    const seen: string[] = [];
+    const result = await compileMountedSchema(
+      {
+        modules: [
+          { name: "oven", location: "http://server/oven.yang" },
+          { name: "oven", location: "http://server/oven-b.yang" },
+        ],
+        submodules: [],
+      },
+      {
+        ...BASE,
+        fetchImpl: fakeFetch(
+          {
+            "http://server/oven.yang": { text: OVEN },
+            "http://server/oven-b.yang": { text: OVEN },
+          },
+          seen,
+        ),
+      },
+    );
+    expect(result.status).toBe("compiled");
+  });
+
+  it("sorts ambiguous transitive rows by revision, newest first", async () => {
+    const TYPES = `module types { yang-version 1.1; namespace "urn:types"; prefix t; typedef my-id { type uint16; } }`;
+    const seen: string[] = [];
+    const result = await compileMountedSchema(
+      {
+        modules: [
+          { name: "oven", location: "http://server/oven.yang" },
+          {
+            name: "types",
+            conformance: "import",
+            location: "http://server/types-a.yang",
+          },
+          {
+            name: "types",
+            conformance: "import",
+            location: "http://server/types-b.yang",
+          },
+        ],
+        submodules: [],
+      },
+      {
+        ...BASE,
+        fetchImpl: fakeFetch(
+          {
+            "http://server/oven.yang": { text: OVEN_IMPORTS_TYPES },
+            "http://server/types-a.yang": { text: TYPES },
+            "http://server/types-b.yang": { text: TYPES },
+          },
+          seen,
+        ),
+      },
+    );
+    expect(result.status).toBe("compiled");
+    expect(
+      seen.filter((url) => url.startsWith("http://server/types")),
+    ).toHaveLength(1);
+  });
+
+  it("threads the abort signal to transitive schema fetches too", async () => {
+    const TYPES = `module types { yang-version 1.1; namespace "urn:types"; prefix t; typedef my-id { type uint16; } }`;
+    const controller = new AbortController();
+    const signals: (AbortSignal | undefined)[] = [];
+    const capturingFetch = (async (
+      input: RequestInfo | URL,
+      init?: RequestInit,
+    ): Promise<Response> => {
+      signals.push(init?.signal as AbortSignal | undefined);
+      const url = String(input);
+      return {
+        ok: true,
+        status: 200,
+        text: async () => (url.includes("types") ? TYPES : OVEN_IMPORTS_TYPES),
+        headers: new Headers(),
+      } as unknown as Response;
+    }) as typeof fetch;
+    const result = await compileMountedSchema(
+      {
+        modules: [
+          { name: "oven", location: "http://server/oven.yang" },
+          {
+            name: "types",
+            conformance: "import",
+            location: "http://server/types.yang",
+          },
+        ],
+        submodules: [],
+      },
+      { ...BASE, fetchImpl: capturingFetch, signal: controller.signal },
+    );
+    expect(result.status).toBe("compiled");
+    expect(signals.length).toBeGreaterThan(1);
+    expect(signals.every((signal) => signal === controller.signal)).toBe(true);
+  });
+
+  it("answers unavailable when a transitive submodule is absent from the inventory", async () => {
+    const OVEN_INCLUDES_GHOST = `module oven {
+      yang-version 1.1;
+      namespace "urn:oven"; prefix o;
+      include ghost-sub { prefix gs; }
+      container root { leaf on { type boolean; } }
+    }`;
+    const result = await compileMountedSchema(
+      {
+        modules: [{ name: "oven", location: "http://server/oven.yang" }],
+        submodules: [],
+      },
+      {
+        ...BASE,
+        fetchImpl: fakeFetch(
+          { "http://server/oven.yang": { text: OVEN_INCLUDES_GHOST } },
+          [],
+        ),
+      },
+    );
+    expect(result.status).toBe("unavailable");
+    if (result.status !== "unavailable") {
+      return;
+    }
+    expect(result.reason).toContain("ghost-sub");
+  });
+
   it("throws when no fetch implementation is available", async () => {
     vi.stubGlobal("fetch", undefined);
     await expect(
