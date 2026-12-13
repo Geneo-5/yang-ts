@@ -208,3 +208,65 @@ describe("list-entry targeting (§212)", () => {
     });
   });
 });
+
+/* Stage 14 coverage grind: binding defensive arms. */
+const NO_CHOICE = `module nc { yang-version 1.1;
+  namespace "urn:nc"; prefix n;
+  container conn { leaf mode { type string; } }
+}`;
+
+const EMPTY_CHOICE = `module ec { yang-version 1.1;
+  namespace "urn:ec"; prefix e;
+  container conn {
+    choice transport { mandatory true; }
+  }
+}`;
+
+describe("binding — defensive arms", () => {
+  it("reports 'none' when the model has no choices at all", async () => {
+    const model = createFormModel(await compile(NO_CHOICE), { module: "nc" });
+    expect(() =>
+      activeCaseFields(model, new Map([["/conn/nope", "tcp"]])),
+    ).toThrow(/form model has: none/);
+  });
+
+  it("reports 'none' when the selected choice has no cases", async () => {
+    const model = createFormModel(await compile(EMPTY_CHOICE), { module: "ec" });
+    expect(() =>
+      activeCaseFields(model, new Map([["/conn/transport", "quic"]])),
+    ).toThrow(/form model has: none/);
+  });
+
+  it("ignores a selected case the choice does not carry in required values", async () => {
+    const model = createFormModel(await compile(SCHEMA), { module: "bind" });
+    expect(
+      activeRequiredValues(model, new Map([["/conn/transport", "quic"]])),
+    ).toEqual(["/conn/routes/route[*]/name"]);
+  });
+
+  it("accepts a list path that already ends with a slash", async () => {
+    const model = createFormModel(await compile(SCHEMA), { module: "bind" });
+    expect(
+      listEntryFields(model, "/conn/routes/route[*]/").map((field) => field.path),
+    ).toEqual([
+      "/conn/routes/route[*]/name",
+      "/conn/routes/route[*]/target",
+      "/conn/routes/route[*]/hops",
+    ]);
+  });
+
+  it("returns an empty record for a list path absent from the values map", () => {
+    expect(listEntryValues({}, "/conn/routes/route[*]", 0)).toEqual({});
+  });
+
+  it("rejects a non-array list value in withListEntry", () => {
+    expect(() =>
+      withListEntry(
+        { "/conn/routes/route[*]": "oops" },
+        "/conn/routes/route[*]",
+        0,
+        { "/conn/routes/route[*]/name": "x" },
+      ),
+    ).toThrow(/must be an array/);
+  });
+});

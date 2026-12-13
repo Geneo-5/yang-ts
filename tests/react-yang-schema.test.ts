@@ -787,3 +787,157 @@ describe("useYangRestconfSchema — host factory and abort branches", () => {
     view.unmount();
   });
 });
+
+describe("useYangRestconfSchema — remaining run arms", () => {
+  it("registers a listener for a live host signal and bails once it aborts", async () => {
+    const { fetchImpl } = router();
+    const controller = new AbortController();
+    const view = mountHook({
+      baseUrl: "https://host",
+      restconfRoot: "/restconf",
+      rootSource: GATED,
+      fetchImpl,
+      libraryResource: "ietf-yang-library:modules-state",
+      signal: controller.signal,
+    });
+    controller.abort();
+    await settle();
+    expect(view.last().status).toBe("loading");
+    view.unmount();
+  });
+
+  it("bails when the host signal aborts inside a deviation load", async () => {
+    const { fetchImpl } = router({ library: NO_LOCATION_LIBRARY });
+    const controller = new AbortController();
+    const view = mountHook({
+      baseUrl: "https://host",
+      restconfRoot: "/restconf",
+      rootSource: GATED,
+      fetchImpl,
+      libraryResource: "ietf-yang-library:modules-state",
+      signal: controller.signal,
+      schemaSource: (module) => {
+        if (module.name === "grill") {
+          controller.abort();
+          return GRILL;
+        }
+        return undefined;
+      },
+    });
+    await settle();
+    expect(view.last().status).toBe("loading");
+    view.unmount();
+  });
+
+  it("parses a deviation delivered as a string document", async () => {
+    const { fetchImpl } = router({ library: NO_LOCATION_LIBRARY });
+    const view = mountHook({
+      baseUrl: "https://host",
+      restconfRoot: "/restconf",
+      rootSource: GATED,
+      fetchImpl,
+      libraryResource: "ietf-yang-library:modules-state",
+      schemaSource: (module) => (module.name === "grill" ? GRILL : undefined),
+    });
+    await settle();
+    const state = view.last();
+    expect(state.status).toBe("ready");
+    if (state.status !== "ready") {
+      return;
+    }
+    expect(state.schema.modules.map((module) => module.argument).sort()).toEqual([
+      "gated",
+      "grill",
+    ]);
+    view.unmount();
+  });
+
+  it("rides a serialized budget through the run", async () => {
+    const { fetchImpl } = router();
+    const view = mountHook({
+      baseUrl: "https://host",
+      restconfRoot: "/restconf",
+      rootSource: GATED,
+      fetchImpl,
+      libraryResource: "ietf-yang-library:modules-state",
+      budget: { maxSchemaNodes: 100 },
+    });
+    await settle();
+    expect(view.last().status).toBe("ready");
+    view.unmount();
+  });
+
+  it("bails when the host signal aborts during the inventory fetch", async () => {
+    const controller = new AbortController();
+    const fetchImpl = (async (url: string | URL): Promise<Response> => {
+      const text = String(url);
+      if (text.includes("modules-state")) {
+        controller.abort();
+        return {
+          ok: true,
+          status: 200,
+          json: async () => LIBRARY,
+        } as unknown as Response;
+      }
+      if (text.includes("schemas/gated.yang")) {
+        return {
+          ok: true,
+          status: 200,
+          text: async () => GATED,
+        } as unknown as Response;
+      }
+      if (text.includes("schemas/grill.yang")) {
+        return {
+          ok: true,
+          status: 200,
+          text: async () => GRILL,
+        } as unknown as Response;
+      }
+      return {
+        ok: false,
+        status: 404,
+        text: async () => "",
+        json: async () => ({}),
+      } as unknown as Response;
+    }) as typeof fetch;
+    const view = mountHook({
+      baseUrl: "https://host",
+      restconfRoot: "/restconf",
+      rootSource: GATED,
+      fetchImpl,
+      libraryResource: "ietf-yang-library:modules-state",
+      signal: controller.signal,
+    });
+    await settle();
+    expect(view.last().status).toBe("loading");
+    view.unmount();
+  });
+
+  it("swallows an error thrown after the host signal aborted", async () => {
+    const controller = new AbortController();
+    const fetchImpl = (async (url: string | URL): Promise<Response> => {
+      const text = String(url);
+      if (text.includes("modules-state")) {
+        controller.abort();
+        throw new Error("boom after abort");
+      }
+      return {
+        ok: false,
+        status: 404,
+        text: async () => "",
+        json: async () => ({}),
+      } as unknown as Response;
+    }) as typeof fetch;
+    const view = mountHook({
+      baseUrl: "https://host",
+      restconfRoot: "/restconf",
+      rootSource: GATED,
+      fetchImpl,
+      libraryResource: "ietf-yang-library:modules-state",
+      signal: controller.signal,
+    });
+    await settle();
+    expect(view.last().status).toBe("loading");
+    view.unmount();
+  });
+});

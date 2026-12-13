@@ -345,3 +345,241 @@ describe("feature-gated enum and bit values", () => {
     ]);
   });
 });
+
+/** Defensive arms: key predicates, transport wrappers, cancellation budgets. */
+describe("candidate probing defensive arms", () => {
+  it("reports an empty domain for a choice node", async () => {
+    const schema = await compileModule(`module ch { yang-version 1.1;
+      namespace "urn:ch"; prefix c;
+      container box {
+        choice pick {
+          case auto { leaf picked-a { type enumeration { enum a; enum b; } } }
+          case manual { leaf picked-b { type enumeration { enum m; } } }
+        }
+      }
+    }`);
+    const choice = schema.roots[0]!.children[0]!;
+    expect(choice.kind).toBe("choice");
+    expect(finiteDomainOf(choice)).toEqual({ domain: "none", values: [] });
+  });
+
+  it("skips restriction layers that declare no values of the keyword", async () => {
+    const schema = await compileModule(`module skip { yang-version 1.1;
+      namespace "urn:skip"; prefix s;
+      typedef base-mode { type enumeration { enum auto; enum manual; } }
+      typedef outer { type base-mode; }
+      container gear { leaf mode { type outer; } }
+    }`);
+    expect(finiteDomainOf(schema.roots[0]!.children[0]!)).toEqual({
+      domain: "enum",
+      values: ["auto", "manual"],
+    });
+  });
+
+  it("targets list entries by single- and double-quoted key predicates", async () => {
+    const schema = await compileModule(`module lists { yang-version 1.1;
+      namespace "urn:lists"; prefix l;
+      container fleet {
+        list device {
+          key "name";
+          leaf name { type string; }
+          leaf mode {
+            type enumeration { enum auto; enum manual; }
+            must "../name = 'core'";
+          }
+        }
+      }
+    }`);
+    const xml = `<fleet xmlns="urn:lists"><device><name>core</name><mode>auto</mode></device><device><name>edge</name><mode>manual</mode></device></fleet>`;
+    const single = evaluateCandidates(schema, instance(xml), "/fleet/device[name='core']/mode");
+    expect(single.domain).toBe("enum");
+    expect(single.candidates.map((candidate) => candidate.status)).toEqual([
+      "allowed",
+      "allowed",
+    ]);
+    const double = evaluateCandidates(schema, instance(xml), '/fleet/device[name="core"]/mode');
+    expect(double.candidates.map((candidate) => candidate.status)).toEqual([
+      "allowed",
+      "allowed",
+    ]);
+  });
+
+  it("treats an unparseable bracket as a plain segment", async () => {
+    const schema = await compileModule(`module lists { yang-version 1.1;
+      namespace "urn:lists"; prefix l;
+      container fleet {
+        list device {
+          key "name";
+          leaf name { type string; }
+          leaf mode { type enumeration { enum auto; enum manual; } }
+        }
+      }
+    }`);
+    const result = evaluateCandidates(
+      schema,
+      instance(`<fleet xmlns="urn:lists"><device><name>core</name><mode>auto</mode></device></fleet>`),
+      "/fleet/device[bogus]/mode",
+    );
+    expect(result.domain).toBe("enum");
+    expect(result.candidates.map((candidate) => candidate.status)).toEqual([
+      "allowed",
+      "allowed",
+    ]);
+  });
+
+  it("reports indeterminate with empty reasons when the key predicate matches no entry", async () => {
+    const schema = await compileModule(`module lists { yang-version 1.1;
+      namespace "urn:lists"; prefix l;
+      container fleet {
+        list device {
+          key "name";
+          leaf name { type string; }
+          leaf mode { type enumeration { enum auto; enum manual; } }
+        }
+      }
+    }`);
+    const result = evaluateCandidates(
+      schema,
+      instance(`<fleet xmlns="urn:lists"><device><name>core</name><mode>auto</mode></device></fleet>`),
+      "/fleet/device[name='nope']/mode",
+    );
+    expect(result.domain).toBe("enum");
+    expect(result.candidates.map((candidate) => candidate.status)).toEqual([
+      "indeterminate",
+      "indeterminate",
+    ]);
+    expect(result.candidates.every((candidate) => candidate.reasons.length === 0)).toBe(true);
+  });
+
+  it("reports indeterminate when a root-list key predicate misses", async () => {
+    const schema = await compileModule(`module rootlist { yang-version 1.1;
+      namespace "urn:rl"; prefix r;
+      list device {
+        key "name";
+        leaf name { type string; }
+        leaf mode { type enumeration { enum auto; enum manual; } }
+      }
+    }`);
+    const xml = `<device xmlns="urn:rl"><name>core</name><mode>auto</mode></device>`;
+    const miss = evaluateCandidates(schema, instance(xml), "/device[name='nope']/mode");
+    expect(miss.candidates.map((candidate) => candidate.status)).toEqual([
+      "indeterminate",
+      "indeterminate",
+    ]);
+    expect(miss.candidates.every((candidate) => candidate.reasons.length === 0)).toBe(true);
+    const hit = evaluateCandidates(schema, instance(xml), "/device[name='core']/mode");
+    expect(hit.candidates.map((candidate) => candidate.status)).toEqual([
+      "allowed",
+      "allowed",
+    ]);
+  });
+
+  it("reports indeterminate when a middle segment is absent", async () => {
+    const schema = await compileModule(`module mid { yang-version 1.1;
+      namespace "urn:mid"; prefix m;
+      container a {
+        container b {
+          leaf c { type enumeration { enum x; enum y; } }
+        }
+      }
+    }`);
+    const result = evaluateCandidates(
+      schema,
+      instance(`<a xmlns="urn:mid"/>`),
+      "/a/b/c",
+    );
+    expect(result.domain).toBe("enum");
+    expect(result.candidates.map((candidate) => candidate.status)).toEqual([
+      "indeterminate",
+      "indeterminate",
+    ]);
+    expect(result.candidates.every((candidate) => candidate.reasons.length === 0)).toBe(true);
+  });
+
+  it("probes through a transport wrapper element", async () => {
+    const schema = await compileModule(`module wrap { yang-version 1.1;
+      namespace "urn:wrap"; prefix w;
+      container gear {
+        leaf mode { type enumeration { enum auto; enum manual; } }
+      }
+    }`);
+    const result = evaluateCandidates(
+      schema,
+      instance(`<data xmlns="urn:ietf:params:xml:ns:netconf:base:1.0"><gear xmlns="urn:wrap"><mode>auto</mode></gear></data>`),
+      "/gear/mode",
+    );
+    expect(result.domain).toBe("enum");
+    expect(result.candidates.map((candidate) => candidate.status)).toEqual([
+      "allowed",
+      "allowed",
+    ]);
+  });
+
+  it("cancels probing when the signal is already aborted", async () => {
+    const schema = await compileModule(`module cancel { yang-version 1.1;
+      namespace "urn:cancel"; prefix c;
+      container session {
+        leaf transport { type enumeration { enum tcp; enum udp; } }
+        leaf echo { type enumeration { enum ping; enum discard; } }
+      }
+    }`);
+    const controller = new AbortController();
+    controller.abort();
+    const result = evaluateCandidates(
+      schema,
+      instance(`<session xmlns="urn:cancel"><transport>tcp</transport><echo>ping</echo></session>`),
+      "/session/echo",
+      { signal: controller.signal },
+    );
+    expect(result.candidates.map((candidate) => candidate.status)).toEqual([
+      "indeterminate",
+      "indeterminate",
+    ]);
+    expect(result.candidates[0]!.reasons[0]!.message).toMatch(/cancelled/);
+  });
+
+  it("cancels probing when the deadline is already spent", async () => {
+    const schema = await compileModule(`module cancel { yang-version 1.1;
+      namespace "urn:cancel"; prefix c;
+      container session {
+        leaf transport { type enumeration { enum tcp; enum udp; } }
+        leaf echo { type enumeration { enum ping; enum discard; } }
+      }
+    }`);
+    const result = evaluateCandidates(
+      schema,
+      instance(`<session xmlns="urn:cancel"><transport>tcp</transport><echo>ping</echo></session>`),
+      "/session/echo",
+      { deadlineMs: 0 },
+    );
+    expect(result.candidates.map((candidate) => candidate.status)).toEqual([
+      "indeterminate",
+      "indeterminate",
+    ]);
+    expect(result.candidates[0]!.reasons[0]!.message).toMatch(/cancelled/);
+  });
+
+  it("keeps an indeterminate candidate indeterminate when a later constraint blocks", async () => {
+    const schema = await compileModule(`module mix { yang-version 1.1;
+      namespace "urn:mix"; prefix m;
+      leaf level {
+        type enumeration { enum low; enum high; }
+        must "does-not-exist(.)";
+        when ". = 'nope'";
+      }
+    }`);
+    const result = evaluateCandidates(
+      schema,
+      instance(`<level xmlns="urn:mix">low</level>`),
+      "/level",
+    );
+    expect(result.candidates.map((candidate) => candidate.status)).toEqual([
+      "indeterminate",
+      "indeterminate",
+    ]);
+    expect(result.candidates[0]!.reasons.map((reason) => reason.code)).toEqual([
+      "constraint-indeterminate",
+      "when-unmet",
+    ]);
+  });
+});

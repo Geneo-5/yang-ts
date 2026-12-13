@@ -472,6 +472,35 @@ describe("useRestconfNotifications — host option arms", () => {
   });
 });
 
+describe("useRestconfNotifications — cancelled and non-Error arms", () => {
+  it("ignores a ready rejection that lands after unmount", async () => {
+    FakeEventSource.instances = [];
+    const view = mountHook({
+      baseUrl: "https://host",
+      fetchImpl: failingDiscovery,
+      createEventSource,
+    });
+    view.unmount();
+    await settle(60);
+    expect(FakeEventSource.instances).toHaveLength(0);
+  });
+
+  it("rides a non-Error abort reason as text", async () => {
+    FakeEventSource.instances = [];
+    const controller = new AbortController();
+    controller.abort("aborted-by-host");
+    const view = mountHook({
+      baseUrl: "https://host",
+      fetchImpl: discovery,
+      createEventSource,
+      signal: controller.signal,
+    });
+    await settle(60);
+    expect(view.last().error).toBe("aborted-by-host");
+    view.unmount();
+  });
+});
+
 describe("useRestconfNotifications — synchronous validation rides as text", () => {
   it("rides an invalid query as error text instead of crashing the tree", async () => {
     FakeEventSource.instances = [];

@@ -56,6 +56,15 @@ describe("yangAssetUrl (roadmap 10.5.2.2)", () => {
     );
   });
 
+  it("returns the base with a trailing slash when the path normalizes to empty", () => {
+    expect(yangAssetUrl("/", { basePath: "/yang-console" })).toBe(
+      "/yang-console/",
+    );
+    expect(yangAssetUrl("", { basePath: "/yang-console/" })).toBe(
+      "/yang-console/",
+    );
+  });
+
   it("lets the explicit basePath option override the inlined value", () => {
     process.env[ENV_KEY] = "/inlined";
     expect(yangAssetUrl("x.json", { basePath: "/override" })).toBe(

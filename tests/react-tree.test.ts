@@ -18,6 +18,7 @@ import type { CompiledYangSchema } from "../src/yang/compiler.js";
 import type {
   RestconfClient,
   RestconfClientResponse,
+  RestconfQueryParameters,
   YangPathSegment,
 } from "../src/index.js";
 
@@ -115,6 +116,8 @@ function Tree(props: {
   list?: string;
   parentPath?: YangPathSegment[];
   content?: "config" | "nonconfig" | "all";
+  query?: RestconfQueryParameters;
+  restconfRoot?: string;
   signal?: AbortSignal;
   onResult: (state: ReturnType<typeof useRestconfTree>) => void;
 }) {
@@ -124,6 +127,8 @@ function Tree(props: {
     parentPath: props.parentPath ?? [{ module: "probe", name: "top" }],
     list: props.list ?? "items",
     ...(props.content ? { content: props.content } : {}),
+    ...(props.query ? { query: props.query } : {}),
+    ...(props.restconfRoot ? { restconfRoot: props.restconfRoot } : {}),
     ...(props.signal ? { signal: props.signal } : {}),
   });
   props.onResult(state);
@@ -691,6 +696,336 @@ describe("useRestconfTree entry level (10.4.9.8)", () => {
     });
     expect(calls).toHaveLength(1);
     act(() => root.unmount());
+    container.remove();
+  });
+});
+
+describe("useRestconfTree — host option arms", () => {
+  it("rides content, query and restconfRoot into the listing request", async () => {
+    const schema = await compile();
+    const { client, calls } = stubClient([
+      { "probe:top": { items: [{ id: "a" }] } },
+    ]);
+    let state: ReturnType<typeof useRestconfTree> | undefined;
+    const { root, container } = mount(
+      createElement(Tree, {
+        schema,
+        client,
+        content: "config",
+        query: { depth: 1 },
+        restconfRoot: "/api",
+        onResult: (s: ReturnType<typeof useRestconfTree>) => {
+          state = s;
+        },
+      }),
+    );
+    await flush();
+    expect(state?.status).toBe("ready");
+    expect(calls[0]?.path).toContain("/api/data/probe:top");
+    expect(calls[0]?.path).toContain("content=config");
+    expect(calls[0]?.path).toContain("depth=1");
+    act(() => root.unmount());
+    container.remove();
+  });
+
+  it("expand is a no-op once the host signal is aborted", async () => {
+    const schema = await compile();
+    const controller = new AbortController();
+    const calls: StubCall[] = [];
+    let index = 0;
+    const bodies = [{ "probe:top": { items: [{ id: "a" }] } }, {}];
+    const client: RestconfClient = {
+      async send(request) {
+        calls.push({ path: request.path });
+        const next = bodies[Math.min(index++, bodies.length - 1)];
+        return {
+          status: 200,
+          headers: { get: () => null },
+          json: async () => next,
+        } as unknown as RestconfClientResponse;
+      },
+    };
+    let state: ReturnType<typeof useRestconfTree> | undefined;
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    act(() =>
+      root.render(
+        createElement(Tree, {
+          schema,
+          client,
+          signal: controller.signal,
+          onResult: (s: ReturnType<typeof useRestconfTree>) => {
+            state = s;
+          },
+        }),
+      ),
+    );
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    const id = state?.entries[0]?.id;
+    expect(id).toBeDefined();
+    controller.abort();
+    await act(async () => {
+      state?.expand(id!);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(calls).toHaveLength(1);
+    act(() => root.unmount());
+    container.remove();
+  });
+
+  it("forwards the host signal to the expansion send", async () => {
+    const schema = await compile();
+    const controller = new AbortController();
+    const expansionSignals: (AbortSignal | undefined)[] = [];
+    let index = 0;
+    const bodies = [{ "probe:top": { items: [{ id: "a" }] } }, {}];
+    const client: RestconfClient = {
+      async send(request, extras) {
+        const next = bodies[Math.min(index++, bodies.length - 1)];
+        if (index === 2) {
+          expansionSignals.push(extras?.signal);
+        }
+        return {
+          status: 200,
+          headers: { get: () => null },
+          json: async () => next,
+        } as unknown as RestconfClientResponse;
+      },
+    };
+    let state: ReturnType<typeof useRestconfTree> | undefined;
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    act(() =>
+      root.render(
+        createElement(Tree, {
+          schema,
+          client,
+          signal: controller.signal,
+          onResult: (s: ReturnType<typeof useRestconfTree>) => {
+            state = s;
+          },
+        }),
+      ),
+    );
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    const id = state?.entries[0]?.id;
+    await act(async () => {
+      state?.expand(id!);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(expansionSignals).toEqual([controller.signal]);
+    act(() => root.unmount());
+    container.remove();
+  });
+
+  it("drops an expansion response that lands after unmount", async () => {
+    const schema = await compile();
+    let resolveExpansion: ((body: unknown) => void) | undefined;
+    const expansion = new Promise<unknown>((resolve) => {
+      resolveExpansion = resolve;
+    });
+    let index = 0;
+    const bodies = [{ "probe:top": { items: [{ id: "a" }] } }, expansion];
+    const client: RestconfClient = {
+      async send() {
+        const next = bodies[Math.min(index++, bodies.length - 1)];
+        return {
+          status: 200,
+          headers: { get: () => null },
+          json: async () => next,
+        } as unknown as RestconfClientResponse;
+      },
+    };
+    let state: ReturnType<typeof useRestconfTree> | undefined;
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    act(() =>
+      root.render(
+        createElement(Tree, {
+          schema,
+          client,
+          onResult: (s: ReturnType<typeof useRestconfTree>) => {
+            state = s;
+          },
+        }),
+      ),
+    );
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    const id = state?.entries[0]?.id;
+    act(() => {
+      state?.expand(id!);
+    });
+    act(() => root.unmount());
+    resolveExpansion?.({});
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    container.remove();
+  });
+
+  it("drops an expansion failure that lands after unmount", async () => {
+    const schema = await compile();
+    let rejectExpansion: ((error: Error) => void) | undefined;
+    const expansion = new Promise<unknown>((_resolve, reject) => {
+      rejectExpansion = reject;
+    });
+    let index = 0;
+    const bodies = [{ "probe:top": { items: [{ id: "a" }] } }, expansion];
+    const client: RestconfClient = {
+      async send() {
+        const next = bodies[Math.min(index++, bodies.length - 1)];
+        if (next instanceof Promise) {
+          await next;
+        }
+        return {
+          status: 200,
+          headers: { get: () => null },
+          json: async () => next,
+        } as unknown as RestconfClientResponse;
+      },
+    };
+    let state: ReturnType<typeof useRestconfTree> | undefined;
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    act(() =>
+      root.render(
+        createElement(Tree, {
+          schema,
+          client,
+          onResult: (s: ReturnType<typeof useRestconfTree>) => {
+            state = s;
+          },
+        }),
+      ),
+    );
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    const id = state?.entries[0]?.id;
+    act(() => {
+      state?.expand(id!);
+    });
+    act(() => root.unmount());
+    rejectExpansion?.(new Error("late failure"));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    container.remove();
+  });
+
+  it("collapse on an unknown id is a no-op", async () => {
+    const schema = await compile();
+    const bodies = [{ "probe:top": { items: [{ id: "a" }] } }, {}];
+    let index = 0;
+    const client: RestconfClient = {
+      async send() {
+        const next = bodies[Math.min(index++, bodies.length - 1)];
+        return {
+          status: 200,
+          headers: { get: () => null },
+          json: async () => next,
+        } as unknown as RestconfClientResponse;
+      },
+    };
+    let state: ReturnType<typeof useRestconfTree> | undefined;
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    act(() =>
+      root.render(
+        createElement(Tree, {
+          schema,
+          client,
+          onResult: (s: ReturnType<typeof useRestconfTree>) => {
+            state = s;
+          },
+        }),
+      ),
+    );
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await act(async () => {
+      state?.collapse("/restconf/data/probe:top/items=nope");
+    });
+    expect(state?.entries[0]?.expansion?.status).toBe("collapsed");
+    act(() => root.unmount());
+    container.remove();
+  });
+
+  it("aborts the listing controller when the host signal is already aborted", async () => {
+    const schema = await compile();
+    const controller = new AbortController();
+    controller.abort();
+    const sawAborted: boolean[] = [];
+    const client: RestconfClient = {
+      async send(_request, extras) {
+        sawAborted.push(Boolean(extras?.signal?.aborted));
+        return {
+          status: 200,
+          headers: { get: () => null },
+          json: async () => ({ "probe:top": { items: [{ id: "a" }] } }),
+        } as unknown as RestconfClientResponse;
+      },
+    };
+    let state: ReturnType<typeof useRestconfTree> | undefined;
+    const { root, container } = mount(
+      createElement(Tree, {
+        schema,
+        client,
+        signal: controller.signal,
+        onResult: (s: ReturnType<typeof useRestconfTree>) => {
+          state = s;
+        },
+      }),
+    );
+    await flush();
+    expect(sawAborted).toEqual([true]);
+    expect(state?.status).not.toBe("ready");
+    act(() => root.unmount());
+    container.remove();
+  });
+
+  it("drops a listing failure that lands after unmount", async () => {
+    const schema = await compile();
+    let rejectSend: ((error: Error) => void) | undefined;
+    const pending = new Promise<unknown>((_resolve, reject) => {
+      rejectSend = reject;
+    });
+    const client: RestconfClient = {
+      async send() {
+        await pending;
+        return {
+          status: 200,
+          headers: { get: () => null },
+          json: async () => ({}),
+        } as unknown as RestconfClientResponse;
+      },
+    };
+    let state: ReturnType<typeof useRestconfTree> | undefined;
+    const { root, container } = mount(
+      createElement(Tree, {
+        schema,
+        client,
+        onResult: (s: ReturnType<typeof useRestconfTree>) => {
+          state = s;
+        },
+      }),
+    );
+    act(() => root.unmount());
+    rejectSend?.(new Error("late listing failure"));
+    await flush();
+    expect(state?.status).not.toBe("error");
     container.remove();
   });
 });

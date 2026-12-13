@@ -6,6 +6,11 @@ import {
   validateDataTree,
 } from "../src/index.js";
 import { parseXml } from "./dom.js";
+import {
+  parseInstanceIdentifier,
+  resolvesInstanceIdentifier,
+  validateInstanceIdentifierSchema,
+} from "../src/validation/instance-identifier.js";
 
 const instance = (xml: string) => parseXml(xml);
 
@@ -418,5 +423,313 @@ describe("data-tree structural validation", () => {
     );
     expect(unknown.status).toBe("indeterminate");
     expect(unknown.issues).toEqual([]);
+  });
+});
+
+/** RFC 7950 §9.13 defensive arms: lexical rejection, choice recursion, resolution misses. */
+describe("instance-identifier defensive arms", () => {
+  const ctx = (namespace: string) =>
+    parseXml(`<ctx xmlns:ns="${namespace}"/>`).documentElement!;
+
+  it("rejects identifiers that do not start with a slash", () => {
+    const parsed = parseInstanceIdentifier("ns:root", ctx("urn:x"));
+    expect(parsed).toEqual({ ok: false, reason: "must start with '/'" });
+  });
+
+  it("rejects identifiers with unbalanced brackets", () => {
+    const parsed = parseInstanceIdentifier("/ns:root]", ctx("urn:x"));
+    expect(parsed.ok).toBe(false);
+    if (!parsed.ok) expect(parsed.reason).toMatch(/unbalanced/);
+  });
+
+  it("rejects identifiers with an unterminated quote", () => {
+    const parsed = parseInstanceIdentifier("/ns:root['v", ctx("urn:x"));
+    expect(parsed.ok).toBe(false);
+    if (!parsed.ok) expect(parsed.reason).toMatch(/unbalanced/);
+  });
+
+  it("rejects a step whose trailing content is not another predicate", () => {
+    const parsed = parseInstanceIdentifier(
+      "/ns:root[ns:k = 'v']garbage",
+      ctx("urn:x"),
+    );
+    expect(parsed.ok).toBe(false);
+    if (!parsed.ok) expect(parsed.reason).toMatch(/malformed predicate/);
+  });
+
+  it("rejects duplicate key predicates on one step", () => {
+    const parsed = parseInstanceIdentifier(
+      "/ns:root[ns:k = 'a'][ns:k = 'b']",
+      ctx("urn:x"),
+    );
+    expect(parsed.ok).toBe(false);
+    if (!parsed.ok) expect(parsed.reason).toMatch(/duplicate key predicate/);
+  });
+
+  it("rejects a predicate key that is not bound in the context", () => {
+    const parsed = parseInstanceIdentifier(
+      "/ns:root[other:k = 'v']",
+      ctx("urn:x"),
+    );
+    expect(parsed.ok).toBe(false);
+    if (!parsed.ok) expect(parsed.reason).toMatch(/unbound predicate name/);
+  });
+
+  it("rejects a positional predicate outside the safe integer range", () => {
+    const parsed = parseInstanceIdentifier(
+      "/ns:list[99999999999999999999]",
+      ctx("urn:x"),
+    );
+    expect(parsed.ok).toBe(false);
+    if (!parsed.ok) expect(parsed.reason).toMatch(/safe integer range/);
+  });
+
+  it("rejects a node name without a prefix", () => {
+    const parsed = parseInstanceIdentifier("/nocolon/root", ctx("urn:x"));
+    expect(parsed.ok).toBe(false);
+    if (!parsed.ok) expect(parsed.reason).toMatch(/qualified node name/);
+  });
+
+  it("validates steps that descend through a choice", async () => {
+    const schema = await compileModule(`module ch { yang-version 1.1;
+      namespace "urn:ch"; prefix c;
+      container box {
+        choice pick {
+          case auto { leaf picked-a { type string; } }
+          case manual { leaf picked-b { type string; } }
+        }
+      }
+    }`);
+    const parsed = parseInstanceIdentifier("/ns:box/ns:picked-a", ctx("urn:ch"));
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(validateInstanceIdentifierSchema(schema, parsed.steps)).toBeUndefined();
+    }
+  });
+
+  it("validates a list whose key is prefixed", async () => {
+    const schema = await compileModule(`module pk { yang-version 1.1;
+      namespace "urn:pk"; prefix p;
+      list dev { key "p:name"; leaf name { type string; } leaf model { type string; } }
+    }`);
+    const parsed = parseInstanceIdentifier(
+      "/ns:dev[ns:name = 'x']",
+      ctx("urn:pk"),
+    );
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(validateInstanceIdentifierSchema(schema, parsed.steps)).toBeUndefined();
+    }
+  });
+
+  it("rejects equality predicates on a keyless list but accepts one positional predicate", async () => {
+    const schema = await compileModule(`module nk { yang-version 1.1;
+      namespace "urn:nk"; prefix n;
+      list nokey { leaf a { type string; } }
+    }`);
+    const equality = parseInstanceIdentifier("/ns:nokey[ns:a = 'x']", ctx("urn:nk"));
+    expect(equality.ok).toBe(true);
+    if (equality.ok) {
+      expect(validateInstanceIdentifierSchema(schema, equality.steps)).toMatch(
+        /without keys/,
+      );
+    }
+    const positional = parseInstanceIdentifier("/ns:nokey[1]", ctx("urn:nk"));
+    expect(positional.ok).toBe(true);
+    if (positional.ok) {
+      expect(validateInstanceIdentifierSchema(schema, positional.steps)).toBeUndefined();
+    }
+  });
+
+  it("rejects a key predicate on a leaf-list", async () => {
+    const schema = await compileModule(`module ll { yang-version 1.1;
+      namespace "urn:ll"; prefix l;
+      container root { leaf-list tag { type string; } }
+    }`);
+    const parsed = parseInstanceIdentifier(
+      "/ns:root/ns:tag[ns:name = 'x']",
+      ctx("urn:ll"),
+    );
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(validateInstanceIdentifierSchema(schema, parsed.steps)).toMatch(
+        /leaf-list 'tag' requires one value predicate/,
+      );
+    }
+  });
+
+  it("does not resolve a step against an unnamespaced element", async () => {
+    const schema = await compileModule(`module lp { yang-version 1.1;
+      namespace "urn:lp"; prefix l;
+      container root { leaf target { type string; } }
+    }`);
+    const parsed = parseInstanceIdentifier("/ns:root/ns:target", ctx("urn:lp"));
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(
+        resolvesInstanceIdentifier(
+          parseXml(`<root><target>v</target></root>`),
+          parsed.steps,
+          schema,
+        ),
+      ).toBe(false);
+    }
+  });
+
+  it("resolves a leaf-list value predicate against matching text", async () => {
+    const schema = await compileModule(`module ll { yang-version 1.1;
+      namespace "urn:ll"; prefix l;
+      container root { leaf-list tag { type string; } }
+    }`);
+    const parsed = parseInstanceIdentifier(
+      "/ns:root/ns:tag[. = 'a']",
+      ctx("urn:ll"),
+    );
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(
+        resolvesInstanceIdentifier(
+          parseXml(`<root xmlns="urn:ll"><tag>a</tag></root>`),
+          parsed.steps,
+          schema,
+        ),
+      ).toBe(true);
+    }
+  });
+
+  it("does not resolve a leaf-list value predicate against mismatched text", async () => {
+    const schema = await compileModule(`module ll { yang-version 1.1;
+      namespace "urn:ll"; prefix l;
+      container root { leaf-list tag { type string; } }
+    }`);
+    const parsed = parseInstanceIdentifier(
+      "/ns:root/ns:tag[. = 'b']",
+      ctx("urn:ll"),
+    );
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(
+        resolvesInstanceIdentifier(
+          parseXml(`<root xmlns="urn:ll"><tag>a</tag></root>`),
+          parsed.steps,
+          schema,
+        ),
+      ).toBe(false);
+    }
+  });
+
+  it("rejects an unbound-prefix key as an unresolvable key definition", async () => {
+    const schema = compileYangModules(
+      await resolveModuleSet([parseYang(`module ub { yang-version 1.1;
+        namespace "urn:ub"; prefix u;
+        list dev { key "zz:name"; leaf name { type string; } leaf model { type string; } }
+      }`)], {
+        async loadModule() {
+          return undefined;
+        },
+      }),
+    );
+    expect(schema.diagnostics.length).toBeGreaterThan(0);
+    const parsed = parseInstanceIdentifier(
+      "/ns:dev[ns:name = 'x']",
+      ctx("urn:ub"),
+    );
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(validateInstanceIdentifierSchema(schema, parsed.steps)).toMatch(
+        /unresolvable key definition/,
+      );
+    }
+  });
+
+  it("rejects a key that is not a direct leaf as an unresolvable key definition", async () => {
+    const schema = compileYangModules(
+      await resolveModuleSet([parseYang(`module cf { yang-version 1.1;
+        namespace "urn:cf"; prefix c;
+        list dev { key "c"; container c { leaf x { type string; } } leaf model { type string; } }
+      }`)], {
+        async loadModule() {
+          return undefined;
+        },
+      }),
+    );
+    expect(schema.diagnostics.length).toBeGreaterThan(0);
+    const parsed = parseInstanceIdentifier(
+      "/ns:dev[ns:c = 'x']",
+      ctx("urn:cf"),
+    );
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(validateInstanceIdentifierSchema(schema, parsed.steps)).toMatch(
+        /unresolvable key definition/,
+      );
+    }
+  });
+
+  it("resolves a double-quoted leaf-list value predicate", async () => {
+    const schema = await compileModule(`module ll { yang-version 1.1;
+      namespace "urn:ll"; prefix l;
+      container root { leaf-list tag { type string; } }
+    }`);
+    const parsed = parseInstanceIdentifier(
+      '/ns:root/ns:tag[. = "a"]',
+      ctx("urn:ll"),
+    );
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(
+        resolvesInstanceIdentifier(
+          parseXml(`<root xmlns="urn:ll"><tag>a</tag></root>`),
+          parsed.steps,
+          schema,
+        ),
+      ).toBe(true);
+    }
+  });
+
+  it("resolves a list step when the element carries the matching key", async () => {
+    const schema = await compileModule(`module ls { yang-version 1.1;
+      namespace "urn:ls"; prefix l;
+      container root {
+        list dev { key "name"; leaf name { type string; } leaf model { type string; } }
+      }
+    }`);
+    const parsed = parseInstanceIdentifier(
+      "/ns:root/ns:dev[ns:name = 'x']/ns:model",
+      ctx("urn:ls"),
+    );
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(
+        resolvesInstanceIdentifier(
+          parseXml(`<root xmlns="urn:ls"><dev><name>x</name><model>m</model></dev></root>`),
+          parsed.steps,
+          schema,
+        ),
+      ).toBe(true);
+    }
+  });
+
+  it("does not resolve a list step when the element lacks the key leaf", async () => {
+    const schema = await compileModule(`module ls { yang-version 1.1;
+      namespace "urn:ls"; prefix l;
+      container root {
+        list dev { key "name"; leaf name { type string; } leaf model { type string; } }
+      }
+    }`);
+    const parsed = parseInstanceIdentifier(
+      "/ns:root/ns:dev[ns:name = 'x']/ns:model",
+      ctx("urn:ls"),
+    );
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(
+        resolvesInstanceIdentifier(
+          parseXml(`<root xmlns="urn:ls"><dev><model>m</model></dev></root>`),
+          parsed.steps,
+          schema,
+        ),
+      ).toBe(false);
+    }
   });
 });

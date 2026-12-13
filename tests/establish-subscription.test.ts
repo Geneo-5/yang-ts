@@ -204,3 +204,37 @@ describe("establishRestconfSubscription (10.3.4.3)", () => {
     ).rejects.toThrow(/stream/);
   });
 });
+
+describe("establishRestconfSubscription — defensive arms", () => {
+  it("throws on an empty xpath expression, undefined subtree spec and empty reference name", async () => {
+    await expect(
+      establishRestconfSubscription(stubClient({ id: 1, uri: "/s/1" }), {
+        stream: "NETCONF",
+        filter: { kind: "xpath", expression: "" },
+      }),
+    ).rejects.toThrow(/xpath filter expression/);
+    await expect(
+      establishRestconfSubscription(stubClient({ id: 1, uri: "/s/1" }), {
+        stream: "NETCONF",
+        filter: { kind: "subtree", spec: undefined },
+      }),
+    ).rejects.toThrow(/subtree filter spec/);
+    await expect(
+      establishRestconfSubscription(stubClient({ id: 1, uri: "/s/1" }), {
+        stream: "NETCONF",
+        filter: { kind: "reference", name: "" },
+      }),
+    ).rejects.toThrow(/reference filter name/);
+  });
+
+  it("honours an empty restconfRoot (no prefix)", async () => {
+    const sent: Sent[] = [];
+    await establishRestconfSubscription(
+      stubClient({ id: 1, uri: "/s/1" }, 200, sent),
+      { stream: "NETCONF", restconfRoot: "" },
+    );
+    expect(sent[0]!.request.path).toBe(
+      "/operations/ietf-subscribed-notifications:establish-subscription",
+    );
+  });
+});

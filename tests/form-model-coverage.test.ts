@@ -8,6 +8,12 @@ import {
   validateFormValue,
 } from "../src/index.js";
 import { parseXml } from "./dom.js";
+import { childOf } from "../src/yang/parser.js";
+import type {
+  CompiledSchemaNode,
+  CompiledYangSchema,
+} from "../src/yang/compiler.js";
+import { resolvedOfNode } from "../src/forms/type-resolution.js";
 
 // Arm-level characterization of the form model: type resolution (imported
 // prefixes, cycles, unions), restriction extraction, choice/operation walking,
@@ -530,5 +536,466 @@ describe("form model coverage: canonical arms", () => {
     }`),
     );
     expect(canonicalFormOf(fieldOf(model, "/ratio"), "1.5")).toBeUndefined();
+  });
+});
+
+describe("form model coverage: type-resolution arms (cont.)", () => {
+  it("resolves a union member that is a typedef deriving from a union", () => {
+    const model = createFormModel(
+      parseYang(`module nestedunion { yang-version 1.1;
+      namespace "urn:nestedunion"; prefix nu;
+      typedef u-t { type union { type string; type uint8; } }
+      leaf u { type union { type u-t; type decimal64; } }
+    }`),
+    );
+    const field = fieldOf(model, "/u");
+    const member = field.restrictions.unionMembers?.find(
+      (item) => item.name === "union",
+    );
+    expect(member).toBeDefined();
+    expect(member?.unresolved).toBe(false);
+    // CONTROL_BY_TYPE has no "union" entry, so the member pends as unsupported.
+    expect(member?.control).toBe("unsupported");
+  });
+
+  it("marks a typedef-derived union member unresolved when an inner member is unknown", () => {
+    const model = createFormModel(
+      parseYang(`module nestedunres { yang-version 1.1;
+      namespace "urn:nestedunres"; prefix nu;
+      typedef u-t { type union { type missing-inner; type string; } }
+      leaf u { type union { type u-t; } }
+    }`),
+    );
+    const field = fieldOf(model, "/u");
+    const member = field.restrictions.unionMembers?.find(
+      (item) => item.name === "union",
+    );
+    expect(member?.unresolved).toBe(true);
+  });
+
+  it("reports a union member with an unknown typedef as unresolved", () => {
+    const model = createFormModel(
+      parseYang(`module unkmember { yang-version 1.1;
+      namespace "urn:unkmember"; prefix uk;
+      leaf u { type union { type missing-typedef; type string; } }
+    }`),
+    );
+    const field = fieldOf(model, "/u");
+    const member = field.restrictions.unionMembers?.find(
+      (item) => item.name === "missing-typedef",
+    );
+    expect(member?.unresolved).toBe(true);
+  });
+
+  it("reports a union member whose imported module is absent as unresolved", () => {
+    const model = createFormModel(
+      parseYang(`module absentmod { yang-version 1.1;
+      namespace "urn:absentmod"; prefix am;
+      import absent-mod { prefix am; }
+      leaf u { type union { type am:score; type string; } }
+    }`),
+    );
+    const field = fieldOf(model, "/u");
+    const member = field.restrictions.unionMembers?.find(
+      (item) => item.name === "am:score",
+    );
+    expect(member?.unresolved).toBe(true);
+  });
+
+  it("pends a leaf with no type statement", () => {
+    const model = createFormModel(
+      parseYang(`module notype { yang-version 1.1;
+      namespace "urn:notype"; prefix nt;
+      container c { leaf x; }
+    }`),
+    );
+    const field = fieldOf(model, "/c/x");
+    expect(field.yangType).toBe("");
+    expect(field.unresolvedType).toBe(true);
+    expect(field.restrictions.ranges).toEqual([]);
+    expect(field.restrictions.bits).toEqual([]);
+  });
+
+  it("carries a length restriction from a typedef layer", () => {
+    const model = createFormModel(
+      parseYang(`module lenmod { yang-version 1.1;
+      namespace "urn:lenmod"; prefix lm;
+      typedef s { type string { length "1..10"; } }
+      leaf x { type s; }
+    }`),
+    );
+    expect(fieldOf(model, "/x").restrictions.lengths).toEqual(["1..10"]);
+  });
+
+  it("carries a plain pattern with invertMatch false", () => {
+    const model = createFormModel(
+      parseYang(`module plainpat { yang-version 1.1;
+      namespace "urn:plainpat"; prefix pp;
+      typedef p { type string { pattern "[a-z]+"; } }
+      leaf x { type p; }
+    }`),
+    );
+    expect(fieldOf(model, "/x").restrictions.patterns).toEqual([
+      { expression: "[a-z]+", invertMatch: false },
+    ]);
+  });
+
+  it("carries an invert-match pattern with invertMatch true", () => {
+    const model = createFormModel(
+      parseYang(`module invertpat { yang-version 1.1;
+      namespace "urn:invertpat"; prefix ip;
+      typedef p { type string { pattern "[a-z]+" { modifier invert-match; } } }
+      leaf x { type p; }
+    }`),
+    );
+    expect(fieldOf(model, "/x").restrictions.patterns).toEqual([
+      { expression: "[a-z]+", invertMatch: true },
+    ]);
+  });
+
+  it("carries an enum description through the option list", () => {
+    const model = createFormModel(
+      parseYang(`module enumdesc { yang-version 1.1;
+      namespace "urn:enumdesc"; prefix ed;
+      typedef e { type enumeration { enum a { description "A desc"; } enum b; } }
+      leaf x { type e; }
+    }`),
+    );
+    const options = fieldOf(model, "/x").options;
+    expect(options.find((option) => option.value === "a")?.description).toBe(
+      "A desc",
+    );
+    expect(options.find((option) => option.value === "b")?.description).toBeUndefined();
+  });
+
+  it("carries a must constraint with its error message", () => {
+    const model = createFormModel(
+      parseYang(`module mustmod { yang-version 1.1;
+      namespace "urn:mustmod"; prefix mm;
+      container c { leaf x { type string; must ". = 'ok'" { error-message "must be ok"; } } }
+    }`),
+    );
+    const constraint = fieldOf(model, "/c/x").constraints.find(
+      (item) => item.kind === "must",
+    );
+    expect(constraint?.expression).toBe(". = 'ok'");
+    expect(constraint?.errorMessage).toBe("must be ok");
+  });
+
+  it("carries a must constraint without an error message", () => {
+    const model = createFormModel(
+      parseYang(`module mustplain { yang-version 1.1;
+      namespace "urn:mustplain"; prefix mp;
+      container c { leaf y { type string; must ". = 'no'"; } }
+    }`),
+    );
+    const constraint = fieldOf(model, "/c/y").constraints.find(
+      (item) => item.kind === "must",
+    );
+    expect(constraint?.expression).toBe(". = 'no'");
+    expect(constraint?.errorMessage).toBeUndefined();
+  });
+
+  it("falls back to the node's module when the declaring document is gone", () => {
+    const module = parseYang(`module ghostunion { yang-version 1.1;
+      namespace "urn:ghostunion"; prefix gu;
+      leaf u { type union { type string; type uint8; } }
+    }`);
+    const leaf = module.children.find((child) => child.keyword === "leaf");
+    if (!leaf) {
+      throw new Error("missing leaf");
+    }
+    const unionType = childOf(leaf, "type");
+    if (!unionType) {
+      throw new Error("missing union type");
+    }
+    const schema: CompiledYangSchema = {
+      roots: [],
+      operations: [],
+      identities: [],
+      diagnostics: [],
+      modules: [module],
+      submodules: [],
+      mountPoints: {},
+    };
+    const stub: CompiledSchemaNode = {
+      kind: "leaf",
+      name: "u",
+      module: "ghostunion",
+      namespace: "urn:ghostunion",
+      declaredIn: "ghost-document",
+      path: "/u",
+      config: true,
+      keys: [],
+      type: unionType,
+      resolvedType: "union",
+      typedefChain: [],
+      typedefChainModules: [],
+      must: [],
+      whenConstraints: [],
+      whenHolders: [],
+      ifFeatures: [],
+      featureRequirements: [],
+      properties: {},
+      deviations: [],
+      source: leaf,
+      children: [],
+    };
+    const resolved = resolvedOfNode(stub, schema);
+    expect(resolved.name).toBe("union");
+    expect(resolved.unresolved).toBe(false);
+    expect(resolved.unionTypes?.map((member) => member.name)).toEqual([
+      "string",
+      "uint8",
+    ]);
+  });
+
+  it("pends a union node whose documents are both gone", () => {
+    const module = parseYang(`module ghostunion2 { yang-version 1.1;
+      namespace "urn:ghostunion2"; prefix gu;
+      leaf u { type union { type string; type uint8; } }
+    }`);
+    const leaf = module.children.find((child) => child.keyword === "leaf");
+    if (!leaf) {
+      throw new Error("missing leaf");
+    }
+    const unionType = childOf(leaf, "type");
+    if (!unionType) {
+      throw new Error("missing union type");
+    }
+    const schema: CompiledYangSchema = {
+      roots: [],
+      operations: [],
+      identities: [],
+      diagnostics: [],
+      modules: [],
+      submodules: [],
+      mountPoints: {},
+    };
+    const stub: CompiledSchemaNode = {
+      kind: "leaf",
+      name: "u",
+      module: "ghost-module",
+      namespace: "urn:ghostunion2",
+      declaredIn: "ghost-document",
+      path: "/u",
+      config: true,
+      keys: [],
+      type: unionType,
+      resolvedType: "union",
+      typedefChain: [],
+      typedefChainModules: [],
+      must: [],
+      whenConstraints: [],
+      whenHolders: [],
+      ifFeatures: [],
+      featureRequirements: [],
+      properties: {},
+      deviations: [],
+      source: leaf,
+      children: [],
+    };
+    const resolved = resolvedOfNode(stub, schema);
+    expect(resolved.name).toBe("union");
+    expect(resolved.unresolved).toBe(false);
+    expect(resolved.unionTypes).toEqual([]);
+  });
+});
+
+/* Stage 14 coverage grind: canonical + operation arms. */
+import type { FormField } from "../src/forms/form-model.js";
+
+function handField(yangType: string, overrides: Partial<FormField> = {}): FormField {
+  const module = parseYang(`module hand { yang-version 1.1;
+    namespace "urn:hand"; prefix h;
+    leaf f { type string; }
+  }`);
+  const leaf = module.children.find((child) => child.keyword === "leaf");
+  if (!leaf) {
+    throw new Error("missing leaf");
+  }
+  return {
+    name: "f",
+    path: "/f",
+    module: "hand",
+    scope: "data",
+    control: "text",
+    yangType,
+    label: "f",
+    required: false,
+    readOnly: false,
+    multiple: false,
+    options: [],
+    restrictions: { ranges: [], lengths: [], patterns: [], bases: [], bits: [] },
+    constraints: [],
+    source: leaf,
+    unresolvedType: false,
+    ...overrides,
+  };
+}
+
+describe("form model coverage: canonical + operation arms", () => {
+  it("normalizes booleans and rejects anything else", () => {
+    const field = handField("boolean");
+    expect(canonicalFormOf(field, true)).toBe("true");
+    expect(canonicalFormOf(field, "true")).toBe("true");
+    expect(canonicalFormOf(field, false)).toBe("false");
+    expect(canonicalFormOf(field, "false")).toBe("false");
+    expect(canonicalFormOf(field, "maybe")).toBeUndefined();
+  });
+
+  it("keeps an enumeration value only when it is a declared option", () => {
+    const field = handField("enumeration", {
+      options: [{ value: "a", label: "A" }, { value: "b", label: "B" }],
+    });
+    expect(canonicalFormOf(field, "a")).toBe("a");
+    expect(canonicalFormOf(field, "zzz")).toBeUndefined();
+  });
+
+  it("canonicalizes bits from arrays and strings, ordered by position", () => {
+    const field = handField("bits", {
+      options: [{ value: "x", label: "X" }, { value: "y", label: "Y" }],
+      restrictions: {
+        ranges: [],
+        lengths: [],
+        patterns: [],
+        bases: [],
+        bits: [
+          { name: "x", position: 1 },
+          { name: "y", position: 0 },
+        ],
+      },
+    });
+    expect(canonicalFormOf(field, ["x", "y"])).toBe("y x");
+    expect(canonicalFormOf(field, "x y")).toBe("y x");
+    expect(canonicalFormOf(field, [])).toBeUndefined();
+    expect(canonicalFormOf(field, ["nope"])).toBeUndefined();
+    expect(canonicalFormOf(field, ["x", "x"])).toBeUndefined();
+  });
+
+  it("canonicalizes binary only for valid base64", () => {
+    const field = handField("binary");
+    expect(canonicalFormOf(field, 42)).toBeUndefined();
+    expect(canonicalFormOf(field, "aGVsbG8=\n")).toBe("aGVsbG8=");
+    expect(canonicalFormOf(field, "!!!not-base64!!!")).toBeUndefined();
+  });
+
+  it("canonicalizes decimal64 from numbers and renders negatives", () => {
+    const field = handField("decimal64", {
+      restrictions: {
+        ranges: [],
+        lengths: [],
+        patterns: [],
+        bases: [],
+        bits: [],
+        fractionDigits: 2,
+      },
+    });
+    expect(canonicalFormOf(field, {})).toBeUndefined();
+    expect(canonicalFormOf(field, 1.5)).toBe("1.50");
+    expect(canonicalFormOf(field, "-2.5")).toBe("-2.50");
+    expect(canonicalFormOf(field, "not-a-number")).toBeUndefined();
+  });
+
+  it("canonicalizes integers and rejects unsafe or out-of-range values", () => {
+    const field = handField("uint8");
+    expect(canonicalFormOf(field, 200)).toBe("200");
+    expect(canonicalFormOf(field, 300)).toBeUndefined();
+    expect(canonicalFormOf(field, 2 ** 60)).toBeUndefined();
+    expect(canonicalFormOf(field, 10n)).toBe("10");
+    expect(canonicalFormOf(field, "12x")).toBeUndefined();
+  });
+
+  it("leaves leafref/identityref/instance-identifier without a canonical form", () => {
+    for (const yangType of ["leafref", "identityref", "instance-identifier"]) {
+      expect(canonicalFormOf(handField(yangType), "v")).toBeUndefined();
+    }
+  });
+
+  it("keeps the text form for types without integer bounds", () => {
+    const field = handField("string");
+    expect(canonicalFormOf(field, "hello")).toBe("hello");
+    expect(canonicalFormOf(field, 7)).toBe("7");
+    expect(canonicalFormOf(field, {})).toBeUndefined();
+  });
+
+  it("rejects a bits value that is neither an array nor a string", () => {
+    const field = handField("bits", {
+      options: [{ value: "x", label: "X" }],
+    });
+    expect(canonicalFormOf(field, 42)).toBeUndefined();
+  });
+
+  it("orders bits whose positions are missing from the restriction list by zero", () => {
+    const field = handField("bits", {
+      options: [
+        { value: "x", label: "X" },
+        { value: "y", label: "Y" },
+        { value: "z", label: "Z" },
+      ],
+      restrictions: {
+        ranges: [],
+        lengths: [],
+        patterns: [],
+        bases: [],
+        bits: [{ name: "x", position: 1 }],
+      },
+    });
+    expect(canonicalFormOf(field, ["x", "y", "z"])).toBe("y z x");
+  });
+
+  it("walks rpc operations with description into scoped fields", async () => {
+    const schema = await compile([`module rpcmod { yang-version 1.1;
+      namespace "urn:rpcmod"; prefix r;
+      rpc do-thing {
+        description "does a thing";
+        input { leaf target { type string; } }
+        output { leaf result { type uint8; } }
+      }
+    }`]);
+    const model = createFormModel(schema);
+    const operation = model.operations.find((item) => item.name === "do-thing");
+    expect(operation?.kind).toBe("rpc");
+    expect(operation?.help).toBe("does a thing");
+    expect(operation?.hasInput).toBe(true);
+    expect(operation?.hasOutput).toBe(true);
+    expect(operation?.inputFields[0]?.scope).toBe("rpc-input");
+    expect(operation?.outputFields[0]?.scope).toBe("rpc-output");
+  });
+
+  it("walks actions without a description and filters notifications out", async () => {
+    const schema = await compile([`module actmod { yang-version 1.1;
+      namespace "urn:actmod"; prefix a;
+      container box {
+        action kick {
+          input { leaf target { type string; } }
+        }
+      }
+      notification ping {
+        leaf cause { type string; }
+      }
+    }`]);
+    const model = createFormModel(schema);
+    expect(model.operations.map((item) => item.name)).toEqual(["kick"]);
+    const operation = model.operations[0]!;
+    expect(operation.kind).toBe("action");
+    expect(operation.help).toBeUndefined();
+    expect(operation.hasInput).toBe(true);
+    expect(operation.hasOutput).toBe(false);
+    expect(operation.inputFields[0]?.scope).toBe("action-input");
+  });
+
+  it("omits topModules and filters roots when scoped to one module", async () => {
+    const schema = await compile([`module sco { yang-version 1.1;
+      namespace "urn:sco"; prefix s;
+      container alpha { leaf a { type string; } }
+    }`, `module sco2 { yang-version 1.1;
+      namespace "urn:sco2"; prefix s2;
+      container beta { leaf b { type string; } }
+    }`]);
+    const model = createFormModel(schema, { module: "sco" });
+    expect(model.module).toBe("sco");
+    expect(model.topModules).toBeUndefined();
+    expect(model.fields.map((field) => field.path)).toEqual(["/alpha/a"]);
   });
 });

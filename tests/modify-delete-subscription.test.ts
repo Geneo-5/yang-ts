@@ -209,3 +209,23 @@ describe("state-change notifications in createRestconfSubscription (10.3.4.5)", 
     subscription.close();
   });
 });
+
+describe("modify/delete — defensive arms", () => {
+  it("honours an empty restconfRoot for modify and delete", async () => {
+    const sent: Sent[] = [];
+    await modifyRestconfSubscription(stubClient({ sent }), {
+      id: 7,
+      restconfRoot: "",
+    });
+    expect(sent[0]!.path).toBe(
+      "/operations/ietf-subscribed-notifications:modify-subscription",
+    );
+    await deleteRestconfSubscription(stubClient({ sent }), {
+      id: 7,
+      restconfRoot: "",
+    });
+    expect(sent[1]!.path).toBe(
+      "/operations/ietf-subscribed-notifications:delete-subscription",
+    );
+  });
+});

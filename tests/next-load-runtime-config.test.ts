@@ -188,6 +188,66 @@ describe("loadYangRuntimeConfig (roadmap 10.5.1.2)", () => {
     expect(config.restconfOrigin).toBe("https://location.example.com");
   });
 
+  it("wraps a non-Error network failure in a typed error", async () => {
+    delete process.env[ENV_KEY];
+    const nonErrorFetch = (async (): Promise<Response> => {
+      throw "boom";
+    }) as typeof fetch;
+    await expect(
+      loadYangRuntimeConfig(undefined, {
+        fetchImpl: nonErrorFetch,
+        origin: "https://page.example.com",
+      }),
+    ).rejects.toThrow(/boom/);
+  });
+
+  it("falls back to location.origin in the file path when the file carries no origin", async () => {
+    delete process.env[ENV_KEY];
+    (globalThis as { location?: unknown }).location = {
+      origin: "https://location.example.com",
+    };
+    const config = await loadYangRuntimeConfig(undefined, {
+      fetchImpl: stubFetch({ ok: true, status: 200, body: {} }),
+    });
+    expect(config.restconfOrigin).toBe("https://location.example.com");
+  });
+
+  it("refuses to invent an origin in the file path off-browser without an explicit one", async () => {
+    delete process.env[ENV_KEY];
+    delete (globalThis as { location?: unknown }).location;
+    await expect(
+      loadYangRuntimeConfig(undefined, {
+        fetchImpl: stubFetch({ ok: true, status: 200, body: {} }),
+      }),
+    ).rejects.toBeInstanceOf(YangRuntimeConfigError);
+  });
+
+  it("uses the ambient fetch when no fetchImpl is given", async () => {
+    delete process.env[ENV_KEY];
+    const ambient = globalThis.fetch;
+    const calls: FetchCall[] = [];
+    (globalThis as { fetch?: typeof fetch }).fetch = (async (
+      input: RequestInfo | URL,
+      init?: { cache?: string },
+    ): Promise<Response> => {
+      calls.push({ url: String(input), init: init ?? {} });
+      return {
+        ok: false,
+        status: 404,
+        json: async () => ({}),
+      } as unknown as Response;
+    }) as typeof fetch;
+    try {
+      const config = await loadYangRuntimeConfig(undefined, {
+        origin: "https://page.example.com",
+      });
+      expect(config.restconfOrigin).toBe("https://page.example.com");
+      expect(calls[0]!.init.cache).toBe("no-cache");
+    } finally {
+      (globalThis as { fetch?: typeof fetch }).fetch = ambient;
+    }
+  });
+
   it("refuses to invent an origin off-browser without an explicit one", async () => {
     delete process.env[ENV_KEY];
     delete (globalThis as { location?: unknown }).location;

@@ -412,6 +412,24 @@ describe("compiler coverage: identity arms", () => {
     expect(schema.identities).toEqual([]);
   });
 
+  it("reports an identity base whose prefix is not imported", async () => {
+    const schema = await compile(
+      `module unimported { yang-version 1.1; namespace "urn:unimported"; prefix u; identity child { base ghost:root; } }`,
+    );
+    expect(
+      schema.diagnostics.filter((item) => item.code === "unresolved-identity"),
+    ).toHaveLength(1);
+  });
+
+  it("reports an identity inheritance cycle", async () => {
+    const schema = await compile(
+      `module cycle { yang-version 1.1; namespace "urn:cycle"; prefix c; identity x { base c:y; } identity y { base c:x; } }`,
+    );
+    expect(
+      schema.diagnostics.filter((item) => item.code === "identity-cycle"),
+    ).toHaveLength(1);
+  });
+
   it("returns false for malformed identity references", async () => {
     const schema = await compile(
       `module refs { yang-version 1.1; namespace "urn:refs"; prefix r; identity root; identity child { base r:root; } }`,
@@ -553,5 +571,338 @@ describe("compiler coverage: operation augment when/if-feature arms", () => {
       ?.output.find((node) => node.name === "detail");
     expect(detail?.whenConstraints).toHaveLength(1);
     expect(detail?.ifFeatures).toEqual(["adv"]);
+  });
+});
+
+describe("compiler coverage: node-builder arms", () => {
+  it("reports a schema node budget that is exceeded", async () => {
+    const schema = await compile(
+      `module budget { yang-version 1.1; namespace "urn:budget"; prefix b; container a { leaf x { type string; } leaf y { type string; } container b { leaf z { type string; } } } }`,
+      { budget: { maxSchemaNodes: 2 } },
+    );
+    expect(
+      schema.diagnostics.filter((item) => item.code === "budget-exceeded"),
+    ).toHaveLength(1);
+  });
+
+  it("reports bit values gated by a disabled feature", async () => {
+    const schema = await compile(
+      `module bitsgate { yang-version 1.1; namespace "urn:bitsgate"; prefix bg; feature adv; typedef b { type bits { bit plain { position 0; } bit fancy { position 1; if-feature adv; } } } container c { leaf x { type b; } } }`,
+      { enabledFeatures: new Set() },
+    );
+    expect(findNode(schema.roots, "x")?.featureDisabledValues).toEqual([
+      "fancy",
+    ]);
+  });
+
+  it("reports a list key that is not a direct leaf", async () => {
+    const schema = await compile(
+      `module keymiss { yang-version 1.1; namespace "urn:keymiss"; prefix km; container c { list l { key missing-leaf; leaf a { type string; } } } }`,
+    );
+    expect(
+      schema.diagnostics.filter((item) => item.code === "invalid-key"),
+    ).toHaveLength(1);
+  });
+
+  it("reports a list key whose config differs from the list", async () => {
+    const schema = await compile(
+      `module keycfg { yang-version 1.1; namespace "urn:keycfg"; prefix km; container c { list m { key b; config false; leaf b { type string; config true; } } } }`,
+    );
+    expect(
+      schema.diagnostics.filter((item) => item.code === "invalid-key"),
+    ).toHaveLength(1);
+  });
+
+  it("carries an empty key list for a list without a key statement", async () => {
+    const schema = await compile(
+      `module nokey { yang-version 1.1; namespace "urn:nokey"; prefix nk; container c { list n { leaf a { type string; } } } }`,
+    );
+    expect(findNode(schema.roots, "n")?.keys).toEqual([]);
+  });
+
+  it("reports a qualified grouping reference that does not resolve", async () => {
+    const schema = await compile(
+      `module qualmiss { yang-version 1.1; namespace "urn:qualmiss"; prefix qm; container c { uses nonexistent:g; } }`,
+    );
+    expect(
+      schema.diagnostics.filter((item) => item.code === "unresolved-grouping"),
+    ).toHaveLength(1);
+  });
+
+  it("drops a grouping expansion gated by a disabled uses-level if-feature", async () => {
+    const schema = await compile(
+      `module ufmod { yang-version 1.1; namespace "urn:ufmod"; prefix uf; feature adv; grouping g { leaf x { type string; } } container c { uses g { if-feature adv; } } }`,
+      { enabledFeatures: new Set() },
+    );
+    expect(findNode(schema.roots, "c")?.children).toEqual([]);
+  });
+
+  it("propagates a uses-level when onto the expanded nodes with the uses path as holder", async () => {
+    const schema = await compile(
+      `module whenmod { yang-version 1.1; namespace "urn:whenmod"; prefix wm; grouping g { leaf x { type string; } } container c { uses g { when "count(/wm:c/wm:x) > 0"; } } }`,
+    );
+    const leaf = findNode(schema.roots, "x");
+    expect(leaf?.whenConstraints.map((statement) => statement.argument)).toEqual([
+      "count(/wm:c/wm:x) > 0",
+    ]);
+    expect(leaf?.whenHolders).toEqual(["/c"]);
+  });
+
+  it("carries when and if-feature from an augment onto the added node", async () => {
+    const schema = await compile(
+      `module augwhen { yang-version 1.1; namespace "urn:augwhen"; prefix aw; feature adv; grouping g { container inner { leaf x { type string; } } } container c { uses g { augment inner { when "count(/aw:c/aw:inner/aw:x) > 0"; if-feature adv; leaf y { type string; } } } } }`,
+      { enabledFeatures: new Set(["augwhen:adv"]) },
+    );
+    const added = findNode(schema.roots, "inner")?.children.find(
+      (node) => node.name === "y",
+    );
+    expect(added?.whenConstraints.map((statement) => statement.argument)).toEqual([
+      "count(/aw:c/aw:inner/aw:x) > 0",
+    ]);
+    expect(added?.whenHolders).toEqual(["/c/inner"]);
+    expect(added?.ifFeatures).toEqual(["adv"]);
+  });
+
+  it("silently skips an augment child kind that is not a data node", async () => {
+    const schema = await compile(
+      `module rpcfilter { yang-version 1.1; namespace "urn:rpcfilter"; prefix rf; grouping g { container inner { leaf x { type string; } } } container c { uses g { augment inner { rpc ping { input { leaf p { type string; } } } } } } }`,
+    );
+    const inner = findNode(schema.roots, "inner");
+    expect(inner?.children.map((node) => node.name)).toEqual(["x"]);
+    expect(schema.diagnostics).toEqual([]);
+  });
+
+  it("refines a qualified target inside an imported grouping", async () => {
+    const base = parseYang(
+      `module lib { yang-version 1.1; namespace "urn:lib"; prefix l; grouping g { container t { leaf x { type string; } } } }`,
+    );
+    const app = parseYang(
+      `module app { yang-version 1.1; namespace "urn:app"; prefix a; import lib { prefix l; } container c { uses l:g { refine l:t/l:x { description "d"; } } } }`,
+    );
+    const moduleSet = await resolveModuleSet([base, app], {
+      async loadModule() {
+        return undefined;
+      },
+    });
+    const schema = compileYangModules(moduleSet);
+    expect(
+      findNode(schema.roots, "x")?.properties.description?.map(
+        (statement) => statement.argument,
+      ),
+    ).toEqual(["d"]);
+  });
+
+  it("rebases a shorthand choice child into an explicit case wrapper", async () => {
+    const schema = await compile(
+      `module rebase { yang-version 1.1; namespace "urn:rebase"; prefix rb; container c { choice ch { container inner { leaf x { type string; } } case b { leaf y { type string; } } } } }`,
+    );
+    const choice = findNode(schema.roots, "ch");
+    const materialized = choice?.children[0];
+    expect(materialized?.kind).toBe("case");
+    expect(materialized?.path).toBe("/c/ch/inner");
+    expect(materialized?.children[0]?.path).toBe("/c/ch/inner/inner");
+    expect(materialized?.children[0]?.children[0]?.path).toBe(
+      "/c/ch/inner/inner/x",
+    );
+    expect(choice?.children[1]?.path).toBe("/c/ch/b");
+  });
+
+  it("drops a feature-gated child while keeping its kept parent", async () => {
+    const schema = await compile(
+      `module recursion { yang-version 1.1; namespace "urn:recursion"; prefix rc; feature adv; grouping g { container outer { leaf keep { type string; } leaf drop { type string; if-feature adv; } } } container c { uses g; } }`,
+      { enabledFeatures: new Set() },
+    );
+    expect(
+      findNode(schema.roots, "outer")?.children.map((node) => node.name),
+    ).toEqual(["keep"]);
+  });
+
+  it("carries a mount-point onto the owning node", async () => {
+    const schema = await compile(
+      `module mpmod { yang-version 1.1; namespace "urn:mpmod"; prefix mm; container c { mount-point "label"; leaf x { type string; } } }`,
+    );
+    expect(findNode(schema.roots, "c")?.mountPoint?.argument).toBe("label");
+  });
+
+  it("carries data-node metadata onto the compiled node", async () => {
+    const schema = await compile(
+      `module metamod { yang-version 1.1; namespace "urn:metamod"; prefix mm; container c { metadata { revision "2024-01-01"; description "d"; } leaf x { type string; } } }`,
+    );
+    const container = findNode(schema.roots, "c");
+    expect(container?.metadata ? Object.keys(container.metadata) : []).toEqual([
+      "revision",
+      "description",
+    ]);
+    expect(schema.diagnostics).toEqual([]);
+  });
+
+  it("reports an unresolved data-node type", async () => {
+    const schema = await compile(
+      `module utrmod { yang-version 1.1; namespace "urn:utrmod"; prefix um; container c { leaf x { type missing-type; } } }`,
+    );
+    expect(
+      schema.diagnostics.filter((item) => item.code === "unresolved-type"),
+    ).toHaveLength(1);
+  });
+
+  it("reports a qualified refine target that does not resolve", async () => {
+    const schema = await compile(
+      `module qrf { yang-version 1.1; namespace "urn:qrf"; prefix q; grouping g { leaf port { type uint16; } } container c { uses g { refine nonexistent:port { description "d"; } } } }`,
+    );
+    expect(
+      schema.diagnostics.filter((item) => item.code === "unresolved-refine"),
+    ).toHaveLength(1);
+  });
+
+  it("appends a refined must onto a node without one", async () => {
+    const schema = await compile(
+      `module fresh { yang-version 1.1; namespace "urn:fresh"; prefix f; grouping g { leaf port { type uint16; } } container c { uses g { refine port { must ". > 0"; } } } }`,
+    );
+    const leaf = findNode(schema.roots, "c")?.children[0];
+    expect(leaf?.properties.must?.map((statement) => statement.argument)).toEqual([
+      ". > 0",
+    ]);
+  });
+
+  it("expands a nested uses added by an augment", async () => {
+    const schema = await compile(
+      `module nested { yang-version 1.1; namespace "urn:nested"; prefix n; grouping h { leaf added { type string; } } grouping g { container inner { leaf x { type string; } } } container c { uses g { augment inner { uses h; } } } }`,
+    );
+    const inner = findNode(schema.roots, "inner");
+    expect(inner?.children.map((node) => node.name)).toEqual(["x", "added"]);
+  });
+
+  it("replaces a non-append refine property instead of appending it", async () => {
+    const schema = await compile(
+      `module replace { yang-version 1.1; namespace "urn:replace"; prefix r; grouping g { leaf port { type uint16; description "original"; } } container c { uses g { refine port { description "refined"; } } } }`,
+    );
+    const leaf = findNode(schema.roots, "c")?.children[0];
+    expect(leaf?.properties.description?.map((statement) => statement.argument)).toEqual([
+      "refined",
+    ]);
+  });
+});
+
+describe("compiler coverage: augment applier defensive arms", () => {
+  async function compileTwo(base: string, augment: string) {
+    const moduleSet = await resolveModuleSet(
+      [parseYang(base), parseYang(augment)],
+      {
+        async loadModule() {
+          return undefined;
+        },
+      },
+    );
+    return compileYangModules(moduleSet);
+  }
+
+  it("applies an augment targeting a choice and a case and a list", async () => {
+    const schema = await compileTwo(
+      `module base7 { yang-version 1.1; namespace "urn:base7"; prefix b; container topology { choice mode { case fast { leaf speed { type string; } } case slow { leaf comfort { type string; } } } list dev { key name; leaf name { type string; } } } }`,
+      `module aug7 { yang-version 1.1; namespace "urn:aug7"; prefix a; import base7 { prefix b; } augment /b:topology/b:mode { leaf choice-added { type string; } } augment /b:topology/b:mode/b:fast { leaf case-added { type string; } } augment /b:topology/b:dev { leaf list-added { type string; } } }`,
+    );
+    expect(schema.diagnostics).toEqual([]);
+    const topology = schema.roots.find((node) => node.name === "topology")!;
+    const mode = topology.children.find((node) => node.name === "mode")!;
+    const fast = mode.children.find((node) => node.name === "fast")!;
+    const dev = topology.children.find((node) => node.name === "dev")!;
+    expect(fast.children.map((node) => node.name)).toContain("case-added");
+    expect(dev.children.map((node) => node.name)).toContain("list-added");
+    expect(mode.children.some((node) => node.name === "choice-added")).toBe(true);
+  });
+
+  it("consumes an augment targeting a notification as a data-scope operation augment", async () => {
+    const schema = await compileTwo(
+      `module base1 { yang-version 1.1; namespace "urn:base1"; prefix b; notification alarm { } }`,
+      `module aug1 { yang-version 1.1; namespace "urn:aug1"; prefix a; import base1 { prefix b; } augment /b:alarm { leaf detail { type string; } } }`,
+    );
+    expect(schema.diagnostics).toEqual([]);
+    expect(
+      schema.operations?.some(
+        (operation) => operation.name === "alarm" && operation.kind === "notification",
+      ),
+    ).toBe(true);
+  });
+
+  it("compiles an action added by an augment into a list", async () => {
+    const schema = await compileTwo(
+      `module base2 { yang-version 1.1; namespace "urn:base2"; prefix b; container topology { list dev { key name; leaf name { type string; } } } }`,
+      `module aug2 { yang-version 1.1; namespace "urn:aug2"; prefix a; import base2 { prefix b; } augment /b:topology/b:dev { action kick { input { leaf speed { type string; } } output { } } } }`,
+    );
+    expect(schema.diagnostics).toEqual([]);
+    expect(
+      schema.operations?.some(
+        (operation) => operation.name === "kick" && operation.kind === "action",
+      ),
+    ).toBe(true);
+  });
+
+  it("reports a duplicate addition from a self-module augment and keeps the original", async () => {
+    const schema = await compile(
+      `module self3 { yang-version 1.1; namespace "urn:self3"; prefix s; container topology { leaf existing { type string; } } augment /s:topology { leaf existing { type string; } leaf added { type string; } } }`,
+    );
+    expect(
+      schema.diagnostics.some((diagnostic) =>
+        diagnostic.message.includes("Augment adds duplicate node 'existing'"),
+      ),
+    ).toBe(true);
+    const topology = schema.roots.find((node) => node.name === "topology")!;
+    expect(topology.children.map((node) => node.name)).toEqual(["existing", "added"]);
+  });
+
+  it("reports an augment targeting a leaf as an invalid target", async () => {
+    const schema = await compileTwo(
+      `module base4 { yang-version 1.1; namespace "urn:base4"; prefix b; container topology { leaf gateway { type string; } } }`,
+      `module aug4 { yang-version 1.1; namespace "urn:aug4"; prefix a; import base4 { prefix b; } augment /b:topology/b:gateway { leaf other { type string; } } }`,
+    );
+    expect(
+      schema.diagnostics.some((diagnostic) =>
+        diagnostic.message.includes("of kind 'leaf' cannot be augmented"),
+      ),
+    ).toBe(true);
+  });
+
+  it("reports an action added to a choice as an invalid child but keeps valid additions", async () => {
+    const schema = await compileTwo(
+      `module base5 { yang-version 1.1; namespace "urn:base5"; prefix b; container topology { choice mode { case fast { leaf speed { type string; } } case slow { leaf comfort { type string; } } } } }`,
+      `module aug5 { yang-version 1.1; namespace "urn:aug5"; prefix a; import base5 { prefix b; } augment /b:topology/b:mode { action kick { input { } output { } } leaf extra { type string; } } }`,
+    );
+    expect(
+      schema.diagnostics.some((diagnostic) =>
+        diagnostic.message.includes("Statement 'action' cannot be added to a 'choice' node"),
+      ),
+    ).toBe(true);
+    const topology = schema.roots.find((node) => node.name === "topology")!;
+    const mode = topology.children.find((node) => node.name === "mode")!;
+    expect(mode.children.some((node) => node.name === "extra")).toBe(true);
+  });
+
+  it("reports an augment whose target does not exist as unresolved", async () => {
+    const schema = await compileTwo(
+      `module base6 { yang-version 1.1; namespace "urn:base6"; prefix b; container topology { leaf gateway { type string; } } }`,
+      `module aug6 { yang-version 1.1; namespace "urn:aug6"; prefix a; import base6 { prefix b; } augment /b:topology/b:nonexistent { leaf x { type string; } } }`,
+    );
+    expect(
+      schema.diagnostics.some((diagnostic) =>
+        diagnostic.message.includes("was not found"),
+      ),
+    ).toBe(true);
+  });
+
+  it("reports data-kind and notification children but silently drops other unsupported children", async () => {
+    const schema = await compileTwo(
+      `module base8 { yang-version 1.1; namespace "urn:base8"; prefix b; container topology { choice mode { case fast { leaf speed { type string; } } } } }`,
+      `module aug8 { yang-version 1.1; namespace "urn:aug8"; prefix a; import base8 { prefix b; } augment /b:topology/b:mode/b:fast { anydata foo { } notification note { } description "hi"; } }`,
+    );
+    expect(
+      schema.diagnostics.some((diagnostic) =>
+        diagnostic.message.includes("Statement 'anydata' cannot be added to a 'case' node"),
+      ),
+    ).toBe(true);
+    expect(
+      schema.diagnostics.some((diagnostic) =>
+        diagnostic.message.includes("Statement 'notification' cannot be added to a 'case' node"),
+      ),
+    ).toBe(true);
   });
 });

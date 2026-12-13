@@ -213,3 +213,61 @@ describe("mount-point instance discovery (2.9.2)", () => {
     expect(found.map((item) => item.key)).toEqual(["mounted:a", "mounted:b"]);
   });
 });
+
+describe("mount-point instance discovery defensive arms", () => {
+  it("resolves a module-qualified key prefix to the list's namespace", async () => {
+    const schema = await compile(`module mounted {
+      yang-version 1.1;
+      namespace "urn:mounted"; prefix m;
+      list root {
+        key "m:id";
+        mount-point "root";
+        leaf id { type string; }
+      }
+    }`);
+    const document = parseXml(`<root xmlns="urn:mounted"><id>a</id></root>`);
+    const found = discoverMountPointInstances(schema, document);
+    expect(found).toHaveLength(1);
+    expect(found[0]?.path).toEqual([
+      { name: "root", module: "mounted", keys: [{ name: "id", value: "a" }] },
+    ]);
+  });
+
+  it("keeps discovering a mount point below a poisoned ancestor container", async () => {
+    const schema = await compile(`module mounted {
+      yang-version 1.1;
+      namespace "urn:mounted"; prefix m;
+      list outer {
+        key "id";
+        leaf id { type string; }
+        container mid {
+          container mp {
+            mount-point "mp";
+          }
+        }
+      }
+    }`);
+    const document = parseXml(`<outer xmlns="urn:mounted"><mid><mp></mp></mid></outer>`);
+    const found = discoverMountPointInstances(schema, document);
+    expect(found).toHaveLength(1);
+    expect(found[0]?.key).toBe("mounted:mp");
+    expect(found[0]?.path).toBeUndefined();
+    expect(found[0]?.reason).toMatch(/missing key leaf/);
+  });
+
+  it("skips a root-level choice entirely", async () => {
+    const schema = await compile(`module mounted {
+      yang-version 1.1;
+      namespace "urn:mounted"; prefix m;
+      choice sel {
+        case a {
+          container mp {
+            mount-point "mp";
+          }
+        }
+      }
+    }`);
+    const document = parseXml(`<sel xmlns="urn:mounted"><mp></mp></sel>`);
+    expect(discoverMountPointInstances(schema, document)).toEqual([]);
+  });
+});

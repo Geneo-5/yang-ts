@@ -560,3 +560,153 @@ describe("useRestconfResource (§208)", () => {
     view.unmount();
   });
 });
+
+describe("option and transport arms (§208)", () => {
+  it("useFormModel rides the modules option", async () => {
+    const probe = probeOf(() => useFormModel({ modules: [] }));
+    const view = mount(
+      createElement(
+        YangProvider,
+        { schema: await compileProbe() },
+        createElement(probe.Probe),
+      ),
+    );
+    const model = probe.last()[0] as { fields: { path: string }[] };
+    expect(model.fields.map((field) => field.path).sort()).toEqual([
+      "/enabled",
+      "/level",
+      "/retry",
+      "/speed",
+    ]);
+    view.unmount();
+  });
+
+  it("useFieldValidation stays undefined without a field", async () => {
+    const probe = probeOf(() => useFieldValidation(undefined, "x"));
+    const view = mount(
+      createElement(
+        YangProvider,
+        { schema: await compileProbe() },
+        createElement(probe.Probe),
+      ),
+    );
+    expect(probe.last()[0]).toBeUndefined();
+    view.unmount();
+  });
+
+  it("useDataValidation rides includeState, mounts and signal", async () => {
+    const schema = await compileProbe();
+    const instance = parseXml(
+      `<source-level xmlns="urn:probe"><enabled>true</enabled><level>low</level></source-level>`,
+    );
+    const controller = new AbortController();
+    const probe = probeOf(() =>
+      useDataValidation(instance, {
+        includeState: false,
+        mounts: { resolveMountedSchema: () => undefined },
+        signal: controller.signal,
+      }),
+    );
+    const view = mount(
+      createElement(YangProvider, { schema }, createElement(probe.Probe)),
+    );
+    expect((probe.last()[0] as { status: string }).status).toBe("valid");
+    view.unmount();
+  });
+
+  it("useCandidates rides bitsSelection and signal", async () => {
+    const schema = await compileProbe();
+    const instance = parseXml(
+      `<source-level xmlns="urn:probe"><enabled>true</enabled><level>low</level></source-level>`,
+    );
+    const controller = new AbortController();
+    const probe = probeOf(() =>
+      useCandidates(instance, "/level", {
+        bitsSelection: ["x"],
+        signal: controller.signal,
+      }),
+    );
+    const view = mount(
+      createElement(YangProvider, { schema }, createElement(probe.Probe)),
+    );
+    const result = probe.last()[0] as { path: string; candidates: unknown[] };
+    expect(result.path).toBe("/level");
+    expect(result.candidates.length).toBeGreaterThan(0);
+    view.unmount();
+  });
+
+  it("useRestconfResource stays loading without a client", () => {
+    const probe = probeOf(() => useRestconfResource(undefined, []));
+    const view = mount(createElement(probe.Probe));
+    expect(probe.last()[0]).toMatchObject({ status: "loading", data: undefined });
+    view.unmount();
+  });
+
+  it("forwards configured headers to the send extras", async () => {
+    const send = vi.fn().mockResolvedValue({
+      status: 200,
+      headers: { get: () => null },
+      json: () => Promise.resolve({ "probe:enabled": true }),
+    });
+    const client = { send } as unknown as RestconfClient;
+    const probe = probeOf(() =>
+      useRestconfResource(client, [], {
+        send: { headers: { "X-Trace": "t1" } },
+      }),
+    );
+    const view = mount(createElement(probe.Probe));
+    await flush();
+    expect(send.mock.calls[0]![1]!.headers).toEqual({ "X-Trace": "t1" });
+    view.unmount();
+  });
+
+  it("ignores a late resolution after unmount", async () => {
+    let resolveSend!: (value: unknown) => void;
+    const send = vi.fn().mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveSend = resolve;
+        }),
+    );
+    const client = { send } as unknown as RestconfClient;
+    const probe = probeOf(() => useRestconfResource(client, []));
+    const view = mount(createElement(probe.Probe));
+    view.unmount();
+    resolveSend({
+      status: 200,
+      headers: { get: () => null },
+      json: () => Promise.resolve({ "probe:enabled": true }),
+    });
+    await flush();
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("swallows an AbortError rejection and stays loading", async () => {
+    const send = vi
+      .fn()
+      .mockRejectedValue(new DOMException("Aborted", "AbortError"));
+    const client = { send } as unknown as RestconfClient;
+    const probe = probeOf(() => useRestconfResource(client, []));
+    const view = mount(createElement(probe.Probe));
+    await flush();
+    expect(probe.last()[0]).toMatchObject({
+      status: "loading",
+      error: undefined,
+    });
+    view.unmount();
+  });
+
+  it("names a non-Error transport failure by its text", async () => {
+    const send = vi.fn().mockRejectedValue("plain transport failure");
+    const client = { send } as unknown as RestconfClient;
+    const probe = probeOf(() => useRestconfResource(client, []));
+    const view = mount(createElement(probe.Probe));
+    await flush();
+    expect(probe.last()[0]).toMatchObject({
+      status: "error",
+      error: "plain transport failure",
+      httpStatus: undefined,
+    });
+    view.unmount();
+  });
+});

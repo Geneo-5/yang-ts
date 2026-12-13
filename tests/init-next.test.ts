@@ -185,3 +185,24 @@ describe("yang-browser-engine init next (roadmap 10.5.7.1)", () => {
     expect(badOrigin.stderr).toMatch(/--connect-src/);
   });
 });
+
+describe("initNext arms (roadmap 10.5.7.1)", () => {
+  it("falls back to a default package name when the directory basename sanitizes to nothing", async () => {
+    const dir = await workspace();
+    await mkdir(dir, { recursive: true });
+    const result = await initNext(join(dir, "!!!"));
+    const pkg = JSON.parse(
+      await readFile(join(dir, "!!!", "package.json"), "utf8"),
+    );
+    expect(pkg.name).toBe("yang-console");
+    expect(result.files).toContain("package.json");
+  });
+
+  it("rethrows a readdir failure that is not ENOENT", async () => {
+    const dir = await workspace();
+    await mkdir(dir, { recursive: true });
+    const file = join(dir, "a-file");
+    await writeFile(file, "x");
+    await expect(initNext(file)).rejects.toMatchObject({ code: "ENOTDIR" });
+  });
+});

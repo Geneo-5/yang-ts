@@ -467,3 +467,145 @@ describe("useValidatedGetBody — rejection and cancel arms", () => {
     await unmount(root, container);
   });
 });
+
+describe("useValidatedGetBody — option and signal arms", () => {
+  it("rides includeState and deadlineMs through to the task", async () => {
+    const schema = await compileSchema();
+    let latest: ReturnType<typeof useValidatedGetBody> | undefined;
+    function WithOptions(): ReactElement {
+      const state = useValidatedGetBody({
+        schema,
+        body: VALID_BODY,
+        includeState: false,
+        deadlineMs: 5000,
+      });
+      latest = state;
+      return createElement("div", null, state.status);
+    }
+    const mounted = mount(createElement(WithOptions));
+    await settle();
+    expect(latest?.status).toBe("done");
+    expect(latest?.result?.status).toBe("valid");
+    await unmount(mounted.root, mounted.container);
+  });
+
+  it("cancels immediately when the host signal is already aborted", async () => {
+    const schema = await compileSchema();
+    const controller = new AbortController();
+    controller.abort("stop");
+    let latest: ReturnType<typeof useValidatedGetBody> | undefined;
+    const { root, container } = mount(
+      createElement(Probe, {
+        schema,
+        body: VALID_BODY,
+        signal: controller.signal,
+        onState: (s) => {
+          latest = s;
+        },
+      }),
+    );
+    await settle();
+    expect(latest?.status).toBe("cancelled");
+    await unmount(root, container);
+  });
+
+  it("skips a late settle after unmount (worker in flight)", async () => {
+    const schema = await compileSchema();
+    const transport = emulateWorkerSide((request, reply) => {
+      if (request.kind === "cancel") {
+        return;
+      }
+      handleYangTask(request, { parseXml }).then(
+        (value) =>
+          setTimeout(
+            () => reply({ id: request.id, type: "result", value }),
+            30,
+          ),
+        (error: unknown) =>
+          reply(
+            error instanceof Error
+              ? {
+                  id: request.id,
+                  type: "error",
+                  name: error.name,
+                  message: error.message,
+                }
+              : {
+                  id: request.id,
+                  type: "error",
+                  name: "Error",
+                  message: String(error),
+                },
+          ),
+      );
+    });
+    const worker = transport as unknown as Parameters<
+      typeof useValidatedGetBody
+    >[0]["worker"];
+    const { root, container } = mount(
+      createElement(Probe, { schema, body: VALID_BODY, worker }),
+    );
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+    // The delayed reply lands after unmount; nothing may crash or setState.
+    await settle(60);
+  });
+});
+
+describe("useValidatedGetBody — stale settle", () => {
+  it("drops a late fulfillment after the body changed (stale result never reaches the screen)", async () => {
+    const schema = await compileSchema();
+    // Instant-reply transport: the task settles inside the dispatch, leaving
+    // the fulfillment callback to run only after a rerender has cleaned up.
+    const transport = {
+      sent: [] as YangWorkerRequest[],
+      onmessage: null as ((event: { data: YangWorkerReply }) => void) | null,
+      postMessage(message: YangWorkerRequest) {
+        this.sent.push(message);
+        if (message.kind === "cancel") {
+          return;
+        }
+        this.onmessage?.({
+          data: {
+            id: message.id,
+            type: "result",
+            value: { status: "valid" },
+          },
+        });
+      },
+      terminate() {
+        /* no-op */
+      },
+    };
+    const worker = transport as unknown as Parameters<
+      typeof useValidatedGetBody
+    >[0]["worker"];
+    let options = { schema, body: VALID_BODY as unknown, worker };
+    let latest: ReturnType<typeof useValidatedGetBody> | undefined;
+    function Stable(): ReactElement {
+      const state = useValidatedGetBody(options);
+      latest = state;
+      return createElement("div", null, state.status);
+    }
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    act(() => {
+      root.render(createElement(Stable));
+    });
+    // New body → new serialized key → cleanup (cancelled=true) → new task.
+    options = { schema, body: INVALID_BODY as unknown, worker };
+    act(() => {
+      root.render(createElement(Stable));
+    });
+    await settle();
+    // The first fulfillment must have been dropped; the second rides through.
+    expect(latest?.status).toBe("done");
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+  });
+});

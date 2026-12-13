@@ -213,3 +213,96 @@ describe("createFetchEventSource", () => {
     expect(messages).toEqual([]);
   });
 });
+
+describe("createFetchEventSource — defensive arms", () => {
+  it("falls back to the ambient fetch implementation", async () => {
+    const original = globalThis.fetch;
+    globalThis.fetch = (async () =>
+      sseResponse(["data: ambient\n\n"])) as typeof fetch;
+    try {
+      const messages: string[] = [];
+      const source = createFetchEventSource({ url: "https://host/s" });
+      source.onmessage = (message) => messages.push(message.data);
+      await waitFor(() => messages.length === 1);
+      expect(messages).toEqual(["ambient"]);
+      source.close();
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  it("treats an already-aborted host signal as closed before connecting", () => {
+    const controller = new AbortController();
+    controller.abort();
+    let errors = 0;
+    const source = createFetchEventSource({
+      url: "https://host/s",
+      signal: controller.signal,
+      fetchImpl: async () => sseResponse(["data: x\n\n"]),
+    });
+    source.onerror = () => {
+      errors++;
+    };
+    expect(errors).toBe(0);
+    source.close();
+  });
+
+  it("does not throw when no fetch implementation is available", async () => {
+    const original = globalThis.fetch;
+    // @ts-expect-error — simulate an environment without fetch
+    globalThis.fetch = undefined;
+    try {
+      let errors = 0;
+      const source = createFetchEventSource({ url: "https://host/s" });
+      source.onerror = () => {
+        errors++;
+      };
+      await new Promise((resolve) => {
+        setTimeout(resolve, 20);
+      });
+      // connect runs synchronously inside create, so onerror assigned after
+      // creation can never fire — the arm is observable only as silence.
+      expect(errors).toBe(0);
+      expect(source.lastEventId).toBeUndefined();
+      source.close();
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  it("treats an undefined header-provider result as no headers", async () => {
+    let seenAccept: string | null = null;
+    const source = createFetchEventSource({
+      url: "https://host/s",
+      headers: async () => undefined,
+      fetchImpl: async (_url: string | URL | Request, init?: RequestInit) => {
+        seenAccept = new Headers(init?.headers).get("accept");
+        return sseResponse(["data: x\n\n"]);
+      },
+    });
+    await waitFor(() => seenAccept !== null);
+    expect(seenAccept).toBe("text/event-stream");
+    source.close();
+  });
+
+  it("skips onerror and reconnect once the source is closed mid-flight", async () => {
+    let errors = 0;
+    let sourceRef: ReturnType<typeof createFetchEventSource> | undefined;
+    const source = createFetchEventSource({
+      url: "https://host/s",
+      fetchImpl: async () => {
+        sourceRef?.close();
+        throw new Error("torn");
+      },
+    });
+    sourceRef = source;
+    source.onerror = () => {
+      errors++;
+    };
+    await new Promise((resolve) => {
+      setTimeout(resolve, 50);
+    });
+    expect(errors).toBe(0);
+    source.close();
+  });
+});

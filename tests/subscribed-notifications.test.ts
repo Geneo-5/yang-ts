@@ -252,3 +252,109 @@ describe("typed subscription RPC errors (10.3.4.2)", () => {
     expect(error.subscriptionError).toBeUndefined();
   });
 });
+
+describe("discoverSubscribedNotificationStreams — defensive arms", () => {
+  it("unwraps { value: ... } leaves recursively", async () => {
+    const body = {
+      "ietf-subscribed-notifications:stream": [
+        { name: { value: { value: "NETCONF" } } },
+      ],
+    };
+    const rows = await discoverSubscribedNotificationStreams({
+      baseUrl: "http://server",
+      fetchImpl: fakeFetch(body),
+    });
+    expect(rows).toEqual([{ name: "NETCONF" }]);
+  });
+
+  it("answers [] for a non-object payload", async () => {
+    const rows = await discoverSubscribedNotificationStreams({
+      baseUrl: "http://server",
+      fetchImpl: fakeFetch("nope"),
+    });
+    expect(rows).toEqual([]);
+  });
+
+  it("tolerates a single (non-array) stream row", async () => {
+    const rows = await discoverSubscribedNotificationStreams({
+      baseUrl: "http://server",
+      fetchImpl: fakeFetch({ stream: { name: "NETCONF" } }),
+    });
+    expect(rows).toEqual([{ name: "NETCONF" }]);
+  });
+
+  it("skips rows without a usable name", async () => {
+    const body = {
+      stream: [{ description: "no name" }, { name: "NETCONF" }],
+    };
+    const rows = await discoverSubscribedNotificationStreams({
+      baseUrl: "http://server",
+      fetchImpl: fakeFetch(body),
+    });
+    expect(rows).toEqual([{ name: "NETCONF" }]);
+  });
+
+  it("falls back to globalThis.fetch when fetchImpl is absent", async () => {
+    const original = globalThis.fetch;
+    const calls: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL): Promise<Response> => {
+      calls.push(String(input));
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ stream: [{ name: "NETCONF" }] }),
+        text: async () => "",
+      } as unknown as Response;
+    }) as typeof fetch;
+    try {
+      const rows = await discoverSubscribedNotificationStreams({
+        baseUrl: "http://server",
+      });
+      expect(rows).toEqual([{ name: "NETCONF" }]);
+      expect(calls[0]).toContain(
+        "/restconf/data/ietf-subscribed-notifications:streams/stream",
+      );
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  it("throws when no fetch implementation is available", async () => {
+    const original = globalThis.fetch;
+    (globalThis as { fetch?: unknown }).fetch = undefined;
+    try {
+      await expect(
+        discoverSubscribedNotificationStreams({ baseUrl: "http://server" }),
+      ).rejects.toThrow(/No fetch implementation/);
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
+  it("honours an empty restconfRoot and rides the signal", async () => {
+    const calls: Array<{ url: string; signal?: AbortSignal | null }> = [];
+    const controller = new AbortController();
+    const rows = await discoverSubscribedNotificationStreams({
+      baseUrl: "http://server",
+      restconfRoot: "",
+      signal: controller.signal,
+      fetchImpl: (async (
+        input: RequestInfo | URL,
+        init?: RequestInit,
+      ): Promise<Response> => {
+        calls.push({ url: String(input), signal: init?.signal });
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ stream: [{ name: "NETCONF" }] }),
+          text: async () => "",
+        } as unknown as Response;
+      }) as typeof fetch,
+    });
+    expect(calls[0]!.url).toBe(
+      "http://server/data/ietf-subscribed-notifications:streams/stream",
+    );
+    expect(calls[0]!.signal).toBe(controller.signal);
+    expect(rows).toEqual([{ name: "NETCONF" }]);
+  });
+});

@@ -234,4 +234,13 @@ describe("useYangLocation (roadmap 10.5.4)", () => {
     });
     expect(latest?.path).toBe("round:site/device=ext,9");
   });
+
+  it("search mode: clearing the only parameter drops the query string entirely", () => {
+    mount("search");
+    act(() => latest!.setPath("round:site"));
+    expect(window.location.search).toContain("yang-path=");
+    act(() => latest!.setPath(null));
+    expect(window.location.search).toBe("");
+    expect(latest?.path).toBeNull();
+  });
 });

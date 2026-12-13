@@ -497,3 +497,202 @@ describe("createRestconfClient (§199)", () => {
     }
   });
 });
+
+describe("createRestconfClient — typed-identity and upgrade arms", () => {
+  it("derives no typed identity from a missing or foreign error-app-tag", async () => {
+    const { RestconfRequestError } = await import("../src/index.js");
+    expect(
+      new RestconfRequestError(400, "m", {}).subscriptionError,
+    ).toBeUndefined();
+    expect(
+      new RestconfRequestError(400, "m", {
+        errorAppTag: "other:identity",
+      }).subscriptionError,
+    ).toBeUndefined();
+    expect(
+      new RestconfRequestError(400, "m", {
+        errorAppTag: "ietf-subscribed-notifications:not-a-real-identity",
+      }).subscriptionError,
+    ).toBeUndefined();
+  });
+
+  it("derives the typed identity from a Table 1 subscription tag", async () => {
+    const { RestconfRequestError } = await import("../src/index.js");
+    const typed = new RestconfRequestError(400, "m", {
+      errorAppTag: "ietf-subscribed-notifications:no-such-subscription",
+    });
+    expect(typed.subscriptionError).toBe("no-such-subscription");
+  });
+
+  it("builds a listing-unsupported error without optional details", async () => {
+    const { RestconfListingUnsupportedError } = await import(
+      "../src/index.js"
+    );
+    const typed = new RestconfListingUnsupportedError(400, "fields");
+    expect(typed.parameter).toBe("fields");
+    expect(typed.subscriptionError).toBeUndefined();
+    expect(typed.errorMessages).toEqual([]);
+  });
+
+  it("unwraps #text-wrapped fields and skips truthy non-string messages", async () => {
+    const { impl } = stubFetch(409, {
+      "ietf-restconf:errors": {
+        error: [
+          {
+            "error-type": { "#text": "protocol" },
+            "error-tag": { "#text": "data-exists" },
+            "error-message": { "#text": "wrapped" },
+          },
+          { "error-message": 42 },
+        ],
+      },
+    });
+    const client = createRestconfClient({
+      baseUrl: "https://host",
+      fetchImpl: impl,
+    });
+    const error = await client
+      .send(
+        createRestconfAddRequest([{ name: "top", module: "probe" }], {
+          module: "probe",
+          name: "items",
+          data: { k: "first" },
+        }),
+      )
+      .then(
+        () => undefined,
+        (failure: unknown) => failure as RestconfRequestError,
+      );
+    expect(error!.errorType).toBe("protocol");
+    expect(error!.errorTag).toBe("data-exists");
+    expect(error!.errorMessages).toEqual(["wrapped"]);
+  });
+
+  it("falls back to the status text when the body carries no error-tag", async () => {
+    const { impl } = stubFetch(500, {
+      "ietf-restconf:errors": {
+        error: [{ "error-type": "protocol" }],
+      },
+    });
+    const client = createRestconfClient({
+      baseUrl: "https://host",
+      fetchImpl: impl,
+    });
+    const error = await client.send(createRestconfGetRequest(PATH)).then(
+      () => undefined,
+      (failure: unknown) => failure as RestconfRequestError,
+    );
+    expect(String(error!.message)).toContain("stub");
+  });
+
+  it("upgrades a tagged listing read's 400 invalid-value into the listing-unsupported error", async () => {
+    const { impl } = stubFetch(400, {
+      "ietf-restconf:errors": {
+        error: [{ "error-tag": "invalid-value", "error-message": "nope" }],
+      },
+    });
+    const client = createRestconfClient({
+      baseUrl: "https://host",
+      fetchImpl: impl,
+    });
+    const listingRequest = {
+      method: "GET",
+      path: "/restconf/data/probe:top?fields=items(id)",
+      headers: {},
+      listing: { parameter: "fields" },
+    } as unknown as Parameters<typeof client.send>[0];
+    const error = await client.send(listingRequest).then(
+      () => undefined,
+      (failure: unknown) => failure,
+    );
+    const { RestconfListingUnsupportedError } = await import(
+      "../src/index.js"
+    );
+    expect(error).toBeInstanceOf(RestconfListingUnsupportedError);
+    expect((error as { parameter?: string }).parameter).toBe("fields");
+  });
+
+  it("leaves a tagged listing read alone for other tags or statuses", async () => {
+    const { impl } = stubFetch(400, {
+      "ietf-restconf:errors": {
+        error: [{ "error-tag": "data-exists", "error-message": "nope" }],
+      },
+    });
+    const client = createRestconfClient({
+      baseUrl: "https://host",
+      fetchImpl: impl,
+    });
+    const listingRequest = {
+      method: "GET",
+      path: "/restconf/data/probe:top?fields=items(id)",
+      headers: {},
+      listing: { parameter: "fields" },
+    } as unknown as Parameters<typeof client.send>[0];
+    const error = await client.send(listingRequest).then(
+      () => undefined,
+      (failure: unknown) => failure,
+    );
+    const { RestconfRequestError, RestconfListingUnsupportedError } =
+      await import("../src/index.js");
+    expect(error).toBeInstanceOf(RestconfRequestError);
+    expect(error).not.toBeInstanceOf(RestconfListingUnsupportedError);
+
+    const { impl: impl500 } = stubFetch(500, {
+      "ietf-restconf:errors": {
+        error: [{ "error-tag": "invalid-value", "error-message": "nope" }],
+      },
+    });
+    const client500 = createRestconfClient({
+      baseUrl: "https://host",
+      fetchImpl: impl500,
+    });
+    const error500 = await client500.send(listingRequest).then(
+      () => undefined,
+      (failure: unknown) => failure,
+    );
+    expect(error500).toBeInstanceOf(RestconfRequestError);
+    expect(error500).not.toBeInstanceOf(RestconfListingUnsupportedError);
+  });
+
+  it("forwards a closure signal into the timeout wiring and removes the listener on cleanup", async () => {
+    const controller = new AbortController();
+    let initSignal: AbortSignal | undefined;
+    const impl = (async (_input: unknown, init?: RequestInit) => {
+      initSignal = init?.signal as AbortSignal;
+      controller.abort();
+      return {
+        ok: true,
+        status: 200,
+        statusText: "stub",
+        headers: { get: () => null },
+        json: async () => ({}),
+        text: async () => "",
+      } as unknown as Response;
+    }) as unknown as typeof fetch;
+    const client = createRestconfClient({
+      baseUrl: "https://host",
+      fetchImpl: impl,
+      signal: controller.signal,
+    });
+    await client
+      .send(createRestconfGetRequest(PATH), { timeoutMs: 50 })
+      .catch(() => undefined);
+    expect(initSignal?.aborted).toBe(true);
+  });
+
+  it("rethrows a non-transport, non-request failure unchanged", async () => {
+    const weird = new Error("weird transport");
+    const impl = (async (): Promise<Response> => {
+      throw weird;
+    }) as unknown as typeof fetch;
+    const client = createRestconfClient({
+      baseUrl: "https://host",
+      fetchImpl: impl,
+    });
+    const error = await client.send(createRestconfGetRequest(PATH)).then(
+      () => undefined,
+      (failure: unknown) => failure,
+    );
+    expect(error).toBe(weird);
+  });
+});

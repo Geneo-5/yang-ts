@@ -954,3 +954,141 @@ describe("pending-pattern diagnostics (Stage 9 R6)", () => {
     expect(pendingPatterns[0]!.source.argument).toBe("(?=a)");
   });
 });
+
+describe("compiler coverage: deviation defensive arms", () => {
+  async function compileTwo(base: string, deviations: string) {
+    const moduleSet = await resolveModuleSet(
+      [parseYang(base), parseYang(deviations)],
+      {
+        async loadModule() {
+          return undefined;
+        },
+      },
+    );
+    return compileYangModules(moduleSet);
+  }
+
+  it("deviates a parameter node behind data-node ancestors (action input)", async () => {
+    const schema = await compileTwo(
+      `module base { yang-version 1.1; namespace "urn:base"; prefix b; container cont { action act { input { leaf param { type string; mandatory false; } } output { } } } }`,
+      `module dev { yang-version 1.1; namespace "urn:dev"; prefix d; import base { prefix b; } deviation /b:cont/b:act/b:input/b:param { deviate replace { mandatory true; } } }`,
+    );
+    expect(schema.diagnostics).toEqual([]);
+    const act = schema.operations?.find((operation) => operation.name === "act");
+    const param = act?.input.find((node) => node.name === "param");
+    expect(param?.properties.mandatory?.[0]?.argument).toBe("true");
+  });
+
+  it("deviates a parameter node inside a notification", async () => {
+    const schema = await compileTwo(
+      `module base { yang-version 1.1; namespace "urn:base"; prefix b; notification note { leaf param { type string; mandatory false; } } }`,
+      `module dev { yang-version 1.1; namespace "urn:dev"; prefix d; import base { prefix b; } deviation /b:note/b:param { deviate replace { mandatory true; } } }`,
+    );
+    expect(schema.diagnostics).toEqual([]);
+    const note = schema.operations?.find((operation) => operation.name === "note");
+    const param = note?.data.find((node) => node.name === "param");
+    expect(param?.properties.mandatory?.[0]?.argument).toBe("true");
+  });
+
+  it("reports a deviation targeting the notification itself as unresolved", async () => {
+    const schema = await compileTwo(
+      `module base { yang-version 1.1; namespace "urn:base"; prefix b; notification note { leaf param { type string; } } }`,
+      `module dev { yang-version 1.1; namespace "urn:dev"; prefix d; import base { prefix b; } deviation /b:note { deviate not-supported; } }`,
+    );
+    expect(
+      schema.diagnostics.some((diagnostic) => diagnostic.code === "unresolved-deviation"),
+    ).toBe(true);
+  });
+
+  it("reports a deviation whose first parameter segment is not input/output as unresolved", async () => {
+    const schema = await compileTwo(
+      `module base { yang-version 1.1; namespace "urn:base"; prefix b; container cont { action act { input { leaf param { type string; } } output { } } } }`,
+      `module dev { yang-version 1.1; namespace "urn:dev"; prefix d; import base { prefix b; } deviation /b:cont/b:act/b:param { deviate not-supported; } }`,
+    );
+    expect(
+      schema.diagnostics.some((diagnostic) => diagnostic.code === "unresolved-deviation"),
+    ).toBe(true);
+  });
+
+  it("reports a non-deviable property as invalid", async () => {
+    const schema = await compileTwo(
+      `module base { yang-version 1.1; namespace "urn:base"; prefix b; leaf value { type string; } }`,
+      `module dev { yang-version 1.1; namespace "urn:dev"; prefix d; import base { prefix b; } deviation /b:value { deviate replace { description "x"; } } }`,
+    );
+    expect(
+      schema.diagnostics.some((diagnostic) =>
+        diagnostic.message.includes("Property 'description' cannot be changed by a deviation"),
+      ),
+    ).toBe(true);
+  });
+
+  it("reports adding a non-repeatable property that already exists", async () => {
+    const schema = await compileTwo(
+      `module base { yang-version 1.1; namespace "urn:base"; prefix b; leaf value { type string; units "a"; } }`,
+      `module dev { yang-version 1.1; namespace "urn:dev"; prefix d; import base { prefix b; } deviation /b:value { deviate add { units "b"; } } }`,
+    );
+    expect(
+      schema.diagnostics.some((diagnostic) =>
+        diagnostic.message.includes("Cannot add 'units': the property already exists"),
+      ),
+    ).toBe(true);
+  });
+
+  it("reports an unknown deviate operation", async () => {
+    const schema = await compileTwo(
+      `module base { yang-version 1.1; namespace "urn:base"; prefix b; leaf value { type string; } }`,
+      `module dev { yang-version 1.1; namespace "urn:dev"; prefix d; import base { prefix b; } deviation /b:value { deviate frobnicate { } } }`,
+    );
+    expect(
+      schema.diagnostics.some((diagnostic) =>
+        diagnostic.message.includes("Unknown deviate operation 'frobnicate'"),
+      ),
+    ).toBe(true);
+  });
+
+  it("reports replacing a property that does not exist", async () => {
+    const schema = await compileTwo(
+      `module base { yang-version 1.1; namespace "urn:base"; prefix b; leaf value { type string; } }`,
+      `module dev { yang-version 1.1; namespace "urn:dev"; prefix d; import base { prefix b; } deviation /b:value { deviate replace { mandatory true; } } }`,
+    );
+    expect(
+      schema.diagnostics.some((diagnostic) =>
+        diagnostic.message.includes("Cannot replace 'mandatory': the property does not exist"),
+      ),
+    ).toBe(true);
+  });
+
+  it("reports a deviation path with an unbound prefix as unresolved", async () => {
+    const schema = await compileTwo(
+      `module base { yang-version 1.1; namespace "urn:base"; prefix b; container system { leaf daylight { type string; } } }`,
+      `module dev { yang-version 1.1; namespace "urn:dev"; prefix d; import base { prefix b; } deviation /ghost:system/b:daylight { deviate not-supported; } }`,
+    );
+    expect(
+      schema.diagnostics.some((diagnostic) => diagnostic.code === "unresolved-deviation"),
+    ).toBe(true);
+  });
+
+  it("reports adding a default to a non-leaf-list node that already has one", async () => {
+    const schema = await compileTwo(
+      `module base { yang-version 1.1; namespace "urn:base"; prefix b; leaf value { type string; default "1"; } }`,
+      `module dev { yang-version 1.1; namespace "urn:dev"; prefix d; import base { prefix b; } deviation /b:value { deviate add { default "2"; } } }`,
+    );
+    expect(
+      schema.diagnostics.some((diagnostic) =>
+        diagnostic.message.includes("Cannot add 'default': the property already exists"),
+      ),
+    ).toBe(true);
+  });
+
+  it("reports an unresolvable replacement type", async () => {
+    const schema = await compileTwo(
+      `module base { yang-version 1.1; namespace "urn:base"; prefix b; leaf count { type uint8; } }`,
+      `module dev { yang-version 1.1; namespace "urn:dev"; prefix d; import base { prefix b; } deviation /b:count { deviate replace { type ghost-type; } } }`,
+    );
+    expect(
+      schema.diagnostics.some((diagnostic) =>
+        diagnostic.message.includes("Replacement type 'ghost-type' could not be resolved"),
+      ),
+    ).toBe(true);
+  });
+});

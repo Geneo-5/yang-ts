@@ -100,6 +100,15 @@ describe("parseYangRuntimeConfig (roadmap 10.5.1.1)", () => {
     );
   });
 
+  it("refuses a non-string restconfOrigin and a non-string schemaUrl", () => {
+    expect(() => parseYangRuntimeConfig({ restconfOrigin: 42 })).toThrow(
+      /restconfOrigin must be a string/,
+    );
+    expect(() => parseYangRuntimeConfig({ schemaUrl: 42 })).toThrow(
+      /schemaUrl must be a string/,
+    );
+  });
+
   it("routes a relative schemaUrl through yangAssetUrl and keeps absolute http(s) as-is", () => {
     delete process.env[ENV_KEY];
     expect(

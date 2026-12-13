@@ -25,13 +25,15 @@ export default defineConfig({
         "src/react/spawn.ts",
         "src/react/worker-glue.ts",
       ],
-      // Global floor (2026-12-09): statements/functions/lines at 90,
-      // branches at 80. Branches are deliberately held at 80 during the dev
-      // phase — they reach 90 only at the end of the roadmap (global branches
-      // are at ~88 today). Raise, never lower, as coverage grows.
+      // Global floor (2026-12-13): statements/functions/lines at 90,
+      // branches at 90. Branches reached 92.2 globally after the coverage
+      // grind ( identities + child grinder, 1450 tests green); raise, never
+      // lower, as coverage grows. Per-file shortfalls below 90 remain in ~20
+      // files (schema-mounts 84.2, tree-walk 84.7, node-builder 84.6, …) —
+      // recorded in ROADMAP as the open remainder of the coverage point.
       thresholds: {
         statements: 90,
-        branches: 80,
+        branches: 90,
         functions: 90,
         lines: 90,
       },

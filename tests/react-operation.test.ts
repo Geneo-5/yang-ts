@@ -384,3 +384,132 @@ describe("useRestconfOperation (10.4.5)", () => {
     view.unmount();
   });
 });
+
+describe("useRestconfOperation — remaining arms", () => {
+  it("cancels immediately when the host signal is already aborted", async () => {
+    const { shutdown } = await compileOperations();
+    const send = vi
+      .fn()
+      .mockRejectedValue(new DOMException("Aborted", "AbortError"));
+    const client = { send } as unknown as RestconfClient;
+    const controller = new AbortController();
+    controller.abort("stop");
+    const view = mountHook(client, shutdown, { signal: controller.signal });
+
+    let outcome:
+      | Awaited<ReturnType<ReturnType<typeof useRestconfOperation>["invoke"]>>
+      | undefined;
+    await act(async () => {
+      outcome = await view.last().invoke({ reason: "maintenance" });
+    });
+
+    expect(outcome).toEqual({ kind: "cancelled" });
+    expect(view.last().status).toBe("idle");
+    view.unmount();
+  });
+
+  it("omits headers and timeoutMs from extras when not configured", async () => {
+    const { shutdown } = await compileOperations();
+    const send = vi
+      .fn()
+      .mockResolvedValue(response(200, { "probe:output": { accepted: true } }));
+    const client = { send } as unknown as RestconfClient;
+    const view = mountHook(client, shutdown);
+
+    let outcome:
+      | Awaited<ReturnType<ReturnType<typeof useRestconfOperation>["invoke"]>>
+      | undefined;
+    await act(async () => {
+      outcome = await view.last().invoke({ reason: "maintenance" });
+    });
+
+    expect(outcome).toMatchObject({ kind: "done" });
+    const extras = send.mock.calls[0]![1] as Record<string, unknown>;
+    expect(extras).not.toHaveProperty("headers");
+    expect(extras).not.toHaveProperty("timeoutMs");
+    expect(extras.signal).toBeInstanceOf(AbortSignal);
+    view.unmount();
+  });
+
+  it("names a non-Error failure 'Error'", async () => {
+    const { shutdown } = await compileOperations();
+    const send = vi.fn().mockRejectedValue("plain failure");
+    const client = { send } as unknown as RestconfClient;
+    const view = mountHook(client, shutdown);
+
+    let outcome:
+      | Awaited<ReturnType<ReturnType<typeof useRestconfOperation>["invoke"]>>
+      | undefined;
+    await act(async () => {
+      outcome = await view.last().invoke({ reason: "maintenance" });
+    });
+
+    expect(outcome).toMatchObject({
+      kind: "failed",
+      message: "plain failure",
+      name: "Error",
+      httpStatus: undefined,
+      errorMessages: [],
+    });
+    expect(view.last().status).toBe("error");
+    view.unmount();
+  });
+
+  it("does not clear the shared controller when a newer invocation took over", async () => {
+    const { shutdown } = await compileOperations();
+    let call = 0;
+    const send = vi.fn().mockImplementation(() => {
+      call += 1;
+      if (call === 1) {
+        return new Promise((resolve) =>
+          setTimeout(
+            () =>
+              resolve(
+                response(200, { "probe:output": { accepted: true } }),
+              ),
+            20,
+          ),
+        );
+      }
+      return Promise.resolve(
+        response(200, { "probe:output": { accepted: false } }),
+      );
+    });
+    const client = { send } as unknown as RestconfClient;
+    const view = mountHook(client, shutdown);
+
+    let pendingA:
+      | Promise<
+          Awaited<ReturnType<ReturnType<typeof useRestconfOperation>["invoke"]>>
+        >
+      | undefined;
+    let pendingB:
+      | Promise<
+          Awaited<ReturnType<ReturnType<typeof useRestconfOperation>["invoke"]>>
+        >
+      | undefined;
+    act(() => {
+      pendingA = view.last().invoke({ reason: "slow" });
+    });
+    act(() => {
+      pendingB = view.last().invoke({ reason: "fast" });
+    });
+    let outcomeB:
+      | Awaited<ReturnType<ReturnType<typeof useRestconfOperation>["invoke"]>>
+      | undefined;
+    let outcomeA:
+      | Awaited<ReturnType<ReturnType<typeof useRestconfOperation>["invoke"]>>
+      | undefined;
+    await act(async () => {
+      outcomeB = await pendingB;
+    });
+    await act(async () => {
+      outcomeA = await pendingA;
+    });
+
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(outcomeA).toMatchObject({ kind: "done" });
+    expect(outcomeB).toMatchObject({ kind: "done" });
+    view.unmount();
+  });
+});

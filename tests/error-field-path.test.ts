@@ -109,3 +109,30 @@ describe("restconfErrorToFieldPath (10.1.5)", () => {
     ).toBeUndefined();
   });
 });
+
+/* Stage 14 coverage grind: error-path defensive arms. */
+describe("restconfErrorToFieldPath — defensive arms", () => {
+  it("strips an unprefixed restconf/data prefix by local name", async () => {
+    const model = createFormModel(await compile());
+    const target = restconfErrorToFieldPath(
+      model,
+      "/restconf/data/catalog/artist[name='A']/bio",
+    );
+    expect(target?.fieldPath).toBe("/catalog/artist[*]/bio");
+    expect(target?.listEntries?.[0]?.keys).toEqual([
+      { name: "name", value: "A" },
+    ]);
+  });
+
+  it("returns undefined for a path that reduces to no segments", async () => {
+    const model = createFormModel(await compile());
+    expect(restconfErrorToFieldPath(model, "/")).toBeUndefined();
+  });
+
+  it("returns undefined for a segment that is not a valid local name", async () => {
+    const model = createFormModel(await compile());
+    expect(
+      restconfErrorToFieldPath(model, "/s:catalog/123bad/s:bio"),
+    ).toBeUndefined();
+  });
+});

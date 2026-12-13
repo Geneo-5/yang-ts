@@ -190,3 +190,131 @@ describe("form values → RESTCONF bodies (§195)", () => {
     ).toThrowError(/items/);
   });
 });
+
+const NEST = `module nest { yang-version 1.1;
+  namespace "urn:nest"; prefix n;
+  container top {
+    container inner {
+      leaf deep { type string; }
+    }
+    leaf outer { type string; }
+  }
+}`;
+
+const SELF = `module self { yang-version 1.1;
+  namespace "urn:self"; prefix s;
+  leaf lonely { type string; }
+}`;
+
+const TOPLIST = `module toplist { yang-version 1.1;
+  namespace "urn:toplist"; prefix t;
+  list widgets { key wname; leaf wname { type string; } leaf wnum { type uint32; } }
+}`;
+
+describe("form values → RESTCONF bodies — edge arms", () => {
+  it("encodes edge scalar arms: string bits, false booleans, numeric strings, NaN, objects, scalar leaf-lists", async () => {
+    const model = await probeModel();
+    const body = formValuesToRestconfBody(model, {
+      "/top/bits": "a b",
+      "/top/b": "false",
+      "/top/i8": "7",
+      "/top/tags": "one",
+    });
+    expect(body).toEqual({
+      "probe:top": {
+        bits: "a b",
+        b: false,
+        i8: 7,
+        tags: ["one"],
+      },
+    });
+    // Boolean false as a real boolean takes the same arm.
+    expect(
+      formValuesToRestconfBody(model, { "/top/b": false }),
+    ).toEqual({ "probe:top": { b: false } });
+    // A non-numeric string for a number type keeps the text form.
+    expect(
+      formValuesToRestconfBody(model, { "/top/i8": "abc" }),
+    ).toEqual({ "probe:top": { i8: "abc" } });
+    // A value that is neither string, number nor boolean is omitted entirely.
+    expect(
+      formValuesToRestconfBody(model, { "/top/i8": { x: 1 } }),
+    ).toEqual({ "probe:top": {} });
+    // Any other text for a boolean keeps the text form.
+    expect(
+      formValuesToRestconfBody(model, { "/top/b": "yes" }),
+    ).toEqual({ "probe:top": { b: "yes" } });
+  });
+
+  it("nests nested containers under their parent", async () => {
+    const model = createFormModel(parseYang(NEST));
+    expect(
+      formValuesToRestconfBody(model, {
+        "/top/inner/deep": "d",
+        "/top/outer": "o",
+      }),
+    ).toEqual({ "nest:top": { outer: "o", inner: { deep: "d" } } });
+  });
+
+  it("encodes a top-level leaf as the data resource itself", async () => {
+    const model = createFormModel(parseYang(SELF));
+    expect(formValuesToRestconfBody(model, { "/lonely": "x" })).toEqual({
+      "self:lonely": "x",
+    });
+    // Absent value → nothing rides, but the resource is still acknowledged.
+    expect(formValuesToRestconfBody(model, {})).toEqual({});
+  });
+
+  it("encodes a top-level list directly and refuses malformed entries", async () => {
+    const model = createFormModel(parseYang(TOPLIST));
+    expect(
+      formValuesToRestconfBody(model, {
+        "/widgets[*]": [{ "/widgets[*]/wname": "a", "/widgets[*]/wnum": 1 }],
+      }),
+    ).toEqual({ "toplist:widgets": [{ wname: "a", wnum: 1 }] });
+    // Nothing submitted → acknowledged, omitted.
+    expect(formValuesToRestconfBody(model, {})).toEqual({});
+    expect(() =>
+      formValuesToRestconfBody(model, { "/widgets[*]": "oops" }),
+    ).toThrow(/must be an array/);
+    expect(() =>
+      formValuesToRestconfBody(model, { "/widgets[*]": ["oops"] }),
+    ).toThrow(/must be a record/);
+    expect(() =>
+      formValuesToRestconfBody(model, { "/widgets[*]": [null] }),
+    ).toThrow(/must be a record/);
+    expect(() =>
+      formValuesToRestconfBody(model, { "/widgets[*]": [[]] }),
+    ).toThrow(/must be a record/);
+  });
+
+  it("returns an empty body when the model carries no data fields", async () => {
+    const model = await ovenModel();
+    expect(formValuesToRestconfBody(model, { "/insert-food/input/time": 1 })).toEqual({});
+  });
+
+  it("qualifies with the model module when topModules is absent", async () => {
+    const model = createFormModel(parseYang(PROBE), { module: "probe" });
+    expect(
+      formValuesToRestconfBody(model, { "/top/i8": 7 }),
+    ).toEqual({ "probe:top": { i8: 7 } });
+  });
+
+  it("refuses malformed list values under a container", async () => {
+    const model = await probeModel();
+    expect(() =>
+      formValuesToRestconfBody(model, { "/top/items[*]": "oops" }),
+    ).toThrow(/must be an array/);
+    expect(() =>
+      formValuesToRestconfBody(model, { "/top/items[*]": ["oops"] }),
+    ).toThrow(/must be a record/);
+  });
+
+  it("refuses key records with no values", () => {
+    expect(() =>
+      formPathToYangPathSegments("/top/items[*]/v", "probe", {
+        listKeys: [{}],
+      }),
+    ).toThrow(/no key values/);
+  });
+});

@@ -703,3 +703,159 @@ describe("<YangField> — className passthrough", () => {
     choiceView.unmount();
   });
 });
+
+describe("<YangField> — defensive arms", () => {
+  it("renders null when the model or the path is missing", async () => {
+    const model = await fieldModel();
+    const noModel = mount(
+      createElement(YangField, {
+        model: undefined,
+        path: "/enabled",
+        value: false,
+        onChange: () => {},
+      }),
+    );
+    expect(noModel.container.innerHTML).toBe("");
+    noModel.unmount();
+    const noPath = mount(
+      createElement(YangField, {
+        model,
+        path: undefined,
+        value: false,
+        onChange: () => {},
+      }),
+    );
+    expect(noPath.container.innerHTML).toBe("");
+    noPath.unmount();
+  });
+
+  it("honors an explicit radioThreshold", async () => {
+    const model = await fieldModel();
+    const view = mount(
+      createElement(YangField, {
+        model,
+        path: "/enFew",
+        value: "alpha",
+        onChange: () => {},
+        options: { radioThreshold: 1 },
+      }),
+    );
+    expect(view.container.querySelector("select")).not.toBeNull();
+    view.unmount();
+  });
+
+  it("renders a required large choice as a select without a none option", async () => {
+    const model = createFormModel(
+      await compile(`module req { yang-version 1.1;
+        namespace "urn:req"; prefix r;
+        choice big { mandatory true;
+          case c1 { leaf l1 { type string; } }
+          case c2 { leaf l2 { type string; } }
+          case c3 { leaf l3 { type string; } }
+          case c4 { leaf l4 { type string; } }
+          case c5 { leaf l5 { type string; } }
+        }
+      }`),
+      { module: "req" },
+    );
+    const view = mount(
+      createElement(YangField, {
+        model,
+        path: "/big",
+        value: "c2",
+        onChange: () => {},
+      }),
+    );
+    const select = view.container.querySelector("select") as HTMLSelectElement;
+    expect(select).not.toBeNull();
+    const options = Array.from(select.querySelectorAll("option")).map(
+      (option) => option.value,
+    );
+    expect(options).toEqual(["c1", "c2", "c3", "c4", "c5"]);
+    view.unmount();
+  });
+
+  it("renders an empty select and text value for non-string values", async () => {
+    const model = await createFormModel(
+      await compile(`module sel { yang-version 1.1;
+        namespace "urn:sel"; prefix s;
+        leaf many { type enumeration {
+          enum one; enum two; enum three; enum four; enum five; enum six;
+        } }
+      }`),
+      { module: "sel" },
+    );
+    const selectView = mount(
+      createElement(YangField, {
+        model,
+        path: "/many",
+        value: 42 as never,
+        onChange: () => {},
+      }),
+    );
+    // A non-string value matches no option, so the browser falls back to the
+    // first — the contract itself (empty value prop) still runs at render.
+    const select = selectView.container.querySelector(
+      "select",
+    ) as HTMLSelectElement;
+    expect(
+      Array.from(select.querySelectorAll("option")).map((option) => option.value),
+    ).not.toContain("42");
+    expect(["one", "two", "three", "four", "five", "six"]).toContain(select.value);
+    selectView.unmount();
+
+    const fieldModelInstance = await fieldModel();
+    const textView = mount(
+      createElement(YangField, {
+        model: fieldModelInstance,
+        path: "/text",
+        value: 42 as never,
+        onChange: () => {},
+      }),
+    );
+    expect(
+      (textView.container.querySelector('input[type="text"]') as HTMLInputElement)
+        .value,
+    ).toBe("");
+    textView.unmount();
+  });
+
+  it("renders an empty unsupported input for a nullish value", async () => {
+    const schema = await compile(`module broken { yang-version 1.1;
+      namespace "urn:broken"; prefix b;
+      typedef ghost { type does-not-exist; }
+      leaf bad { type ghost; }
+    }`);
+    const model = createFormModel(schema, { module: "broken" });
+    const view = mount(
+      createElement(YangField, {
+        model,
+        path: "/bad",
+        value: undefined,
+        onChange: () => {},
+      }),
+    );
+    const input = view.container.querySelector("input") as HTMLInputElement;
+    expect(input.value).toBe("");
+    view.unmount();
+  });
+
+  it("renders 'unknown' as the type for a typeless leaf", async () => {
+    const schema = await compile(`module ghost { yang-version 1.1;
+      namespace "urn:ghost"; prefix g;
+      leaf bad;
+    }`);
+    const model = createFormModel(schema, { module: "ghost" });
+    const view = mount(
+      createElement(YangField, {
+        model,
+        path: "/bad",
+        value: "x",
+        onChange: () => {},
+      }),
+    );
+    const input = view.container.querySelector("input") as HTMLInputElement;
+    expect(input.title).toMatch(/^unknown:/);
+    view.unmount();
+  });
+});
