@@ -273,3 +273,74 @@ describe("mount-point instance discovery defensive arms", () => {
     expect(discoverMountPointInstances(schema, document)).toEqual([]);
   });
 });
+
+describe("mount-point instance discovery — choice cases and argument arms", () => {
+  it("walks through a choice with a case to the case member", async () => {
+    const schema = await compile(`module mounted {
+      yang-version 1.1;
+      namespace "urn:mounted"; prefix m;
+      container sel {
+        choice pick {
+          case a {
+            container mp {
+              mount-point "mp";
+            }
+          }
+        }
+      }
+    }`);
+    const document = parseXml(`<sel xmlns="urn:mounted"><mp></mp></sel>`);
+    const found = discoverMountPointInstances(schema, document);
+    expect(found).toHaveLength(1);
+    expect(found[0]?.key).toBe("mounted:mp");
+    expect(found[0]?.path).toEqual([
+      { name: "sel", module: "mounted" },
+      { name: "mp", module: "mounted" },
+    ]);
+  });
+
+  it("walks through a choice with bare members to the matching member", async () => {
+    const schema = await compile(`module mounted {
+      yang-version 1.1;
+      namespace "urn:mounted"; prefix m;
+      container top {
+        choice sel {
+          container mp {
+            mount-point "mp";
+          }
+          container other { }
+        }
+      }
+    }`);
+    const document = parseXml(`<top xmlns="urn:mounted"><mp></mp></top>`);
+    const found = discoverMountPointInstances(schema, document);
+    expect(found).toHaveLength(1);
+    expect(found[0]?.key).toBe("mounted:mp");
+  });
+
+  it("answers an empty list when the document has no document element", async () => {
+    const schema = await compile(`module mounted {
+      yang-version 1.1;
+      namespace "urn:mounted"; prefix m;
+      container root { mount-point "root"; }
+    }`);
+    const fake = { documentElement: null } as unknown as Document;
+    expect(discoverMountPointInstances(schema, fake)).toEqual([]);
+  });
+
+  it("falls back to the node name when the mount-point statement carries no argument", async () => {
+    // The compiler diagnoses the missing label but still compiles the node;
+    // discovery must surface the node, not guess a label.
+    const schema = await compile(`module mounted {
+      yang-version 1.1;
+      namespace "urn:mounted"; prefix m;
+      container root {
+        mount-point;
+      }
+    }`);
+    const document = parseXml(`<root xmlns="urn:mounted"></root>`);
+    const found = discoverMountPointInstances(schema, document);
+    expect(found).toHaveLength(1);
+    expect(found[0]?.key).toBe("mounted:root");
+  });
+});

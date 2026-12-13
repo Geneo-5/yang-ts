@@ -771,3 +771,33 @@ describe("instance-identifier defensive arms", () => {
     }
   });
 });
+
+describe("cancellation and empty-document arms", () => {
+  it("returns valid with no issues when the instance has no document element", async () => {
+    const schema = await compileModule(`module t { yang-version 1.1;
+      namespace "urn:t"; prefix t;
+      container c { leaf a { type string; } }
+    }`);
+    const fake = { documentElement: null } as unknown as Document;
+    const result = validateDataTree(schema, fake, {});
+    expect(result.status).toBe("valid");
+    expect(result.issues).toEqual([]);
+  });
+
+  it("yields an indeterminate verdict with a cancelled issue when the signal is already aborted", async () => {
+    const schema = await compileModule(`module c { yang-version 1.1;
+      namespace "urn:c"; prefix c;
+      container root {
+        list item { key "name"; leaf name { type string; } }
+      }
+    }`);
+    const tree = parseXml(
+      `<root xmlns="urn:c"><item><name>a</name></item><item><name>b</name></item></root>`,
+    );
+    const result = validateDataTree(schema, tree, {
+      signal: AbortSignal.abort(),
+    });
+    expect(result.status).toBe("indeterminate");
+    expect(result.issues.map((issue) => issue.code)).toContain("cancelled");
+  });
+});

@@ -918,3 +918,122 @@ describe("compiler coverage: augment applier defensive arms", () => {
     ).toBe(true);
   });
 });
+
+describe("compiler coverage: document, operation and identity defensive arms", () => {
+  async function compileTwo(base: string, augment: string) {
+    const moduleSet = await resolveModuleSet(
+      [parseYang(base), parseYang(augment)],
+      {
+        async loadModule() {
+          return undefined;
+        },
+      },
+    );
+    return compileYangModules(moduleSet);
+  }
+
+  it("answers undefined for an unknown document name", async () => {
+    const schema = await compile(
+      `module doc-arms { yang-version 1.1; namespace "urn:doc-arms"; prefix d; container c { leaf l { type string; } } }`,
+    );
+    expect(documentNamespace(schema, "ghost")).toBeUndefined();
+  });
+
+  it("answers undefined for a submodule whose belongs-to parent is unknown", () => {
+    // Hand-built closure: resolveModuleSet rejects an unresolvable belongs-to,
+    // so the defensive arm is only reachable with an inconsistent closure.
+    const parent = parseYang(
+      `module parent-ns { yang-version 1.1; namespace "urn:parent-ns"; prefix p; container c { leaf l { type string; } } }`,
+    );
+    const ghost = parseYang(
+      `submodule extra { yang-version 1.1; belongs-to ghost { prefix g; } container sub { leaf s { type string; } } }`,
+    );
+    const schema = compileYangModules({
+      roots: [parent],
+      modules: [parent],
+      submodules: [ghost],
+      diagnostics: [],
+    });
+    expect(documentNamespace(schema, "extra")).toBeUndefined();
+  });
+
+  it("compiles an operation without an argument as an empty-named operation", async () => {
+    const schema = await compile(
+      `module op-arms { yang-version 1.1; namespace "urn:op-arms"; prefix o; rpc; }`,
+    );
+    const operation = schema.operations.find((item) => item.name === "");
+    expect(operation).toBeDefined();
+  });
+
+  it("compiles an action inside a submodule without looking it up in the top-level module list", async () => {
+    const parent = parseYang(
+      `module action-sub { yang-version 1.1; namespace "urn:action-sub"; prefix a; include extra; container c { leaf l { type string; } } }`,
+    );
+    const moduleSet = await resolveModuleSet([parent], {
+      async loadModule() {
+        return undefined;
+      },
+      async loadSubmodule(name) {
+        return name === "extra"
+          ? `submodule extra { yang-version 1.1; belongs-to action-sub { prefix a; } container sub { action kick { output { leaf done { type boolean; } } } } }`
+          : undefined;
+      },
+    });
+    const schema = compileYangModules(moduleSet);
+    // The action compiles under the submodule; discovery must not crash on the
+    // missing top-level module entry.
+    expect(schema.operations.some((op) => op.name === "kick")).toBe(true);
+  });
+
+  it("compiles an operation augment if-feature without an argument as an empty expression", async () => {
+    const schema = await compileTwo(
+      `module op-base { yang-version 1.1; namespace "urn:op-base"; prefix ob; rpc go { input { leaf x { type string; } } output { leaf y { type string; } } } }`,
+      `module op-aug { yang-version 1.1; namespace "urn:op-aug"; prefix oa; import op-base { prefix ob; } augment /ob:go/input { if-feature +; leaf z { type string; } } }`,
+    );
+    const operation = schema.operations.find((op) => op.name === "go");
+    expect(
+      operation?.input.some((node) =>
+        node.featureRequirements.some((req) => req.expression === ""),
+      ),
+    ).toBe(true);
+  });
+
+  it("reports an operation augment without an argument as unresolved with an empty target name", async () => {
+    const schema = await compileTwo(
+      `module op-base { yang-version 1.1; namespace "urn:op-base"; prefix ob; notification n { leaf id { type string; } } }`,
+      `module op-aug { yang-version 1.1; namespace "urn:op-aug"; prefix oa; import op-base { prefix ob; } augment +; }`,
+    );
+    expect(
+      schema.diagnostics.some((diagnostic) =>
+        diagnostic.message.includes("Augment target '' was not found"),
+      ),
+    ).toBe(true);
+  });
+
+  it("answers false for a start identity that parses but is not compiled", async () => {
+    const schema = await compile(
+      `module start-arms { yang-version 1.1; namespace "urn:start-arms"; prefix s; identity root; identity child { base s:root; } }`,
+    );
+    expect(
+      isIdentityDerivedFrom(schema, "start-arms:ghost", "start-arms:root"),
+    ).toBe(false);
+  });
+
+  it("answers false for a diamond derivation whose target is unreachable", async () => {
+    const schema = await compile(
+      `module diamond { yang-version 1.1; namespace "urn:diamond"; prefix d; identity d; identity b { base d; } identity c { base d; } identity a { base d; base b; base c; } }`,
+    );
+    expect(isIdentityDerivedFrom(schema, "diamond:a", "diamond:zzz")).toBe(
+      false,
+    );
+  });
+
+  it("answers false when a derived base is not compiled", async () => {
+    const schema = await compile(
+      `module ghost-base { yang-version 1.1; namespace "urn:ghost-base"; prefix g; identity child { base g:nonexistent; } }`,
+    );
+    expect(
+      isIdentityDerivedFrom(schema, "ghost-base:child", "ghost-base:zzz"),
+    ).toBe(false);
+  });
+});
