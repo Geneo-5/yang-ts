@@ -633,7 +633,9 @@ describe("createRestconfSubscription — defensive arms", () => {
     subscription.close();
     expect(establishCalls).toBeGreaterThanOrEqual(2);
     expect(errors).toHaveLength(1); // never retried
-    expect((errors[0] as Error).message).toMatch(/Subscription GET failed: 500/);
+    expect((errors[0] as Error).message).toMatch(
+      /Subscription GET failed: 500/,
+    );
   });
 
   it("close() aborts the GET; the torn read stops without reconnecting", async () => {

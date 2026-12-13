@@ -799,9 +799,13 @@ describe("<YangField> — defensive arms", () => {
       "select",
     ) as HTMLSelectElement;
     expect(
-      Array.from(select.querySelectorAll("option")).map((option) => option.value),
+      Array.from(select.querySelectorAll("option")).map(
+        (option) => option.value,
+      ),
     ).not.toContain("42");
-    expect(["one", "two", "three", "four", "five", "six"]).toContain(select.value);
+    expect(["one", "two", "three", "four", "five", "six"]).toContain(
+      select.value,
+    );
     selectView.unmount();
 
     const fieldModelInstance = await fieldModel();
@@ -814,8 +818,11 @@ describe("<YangField> — defensive arms", () => {
       }),
     );
     expect(
-      (textView.container.querySelector('input[type="text"]') as HTMLInputElement)
-        .value,
+      (
+        textView.container.querySelector(
+          'input[type="text"]',
+        ) as HTMLInputElement
+      ).value,
     ).toBe("");
     textView.unmount();
   });

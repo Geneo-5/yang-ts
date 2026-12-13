@@ -229,21 +229,21 @@ describe("form values → RESTCONF bodies — edge arms", () => {
       },
     });
     // Boolean false as a real boolean takes the same arm.
-    expect(
-      formValuesToRestconfBody(model, { "/top/b": false }),
-    ).toEqual({ "probe:top": { b: false } });
+    expect(formValuesToRestconfBody(model, { "/top/b": false })).toEqual({
+      "probe:top": { b: false },
+    });
     // A non-numeric string for a number type keeps the text form.
-    expect(
-      formValuesToRestconfBody(model, { "/top/i8": "abc" }),
-    ).toEqual({ "probe:top": { i8: "abc" } });
+    expect(formValuesToRestconfBody(model, { "/top/i8": "abc" })).toEqual({
+      "probe:top": { i8: "abc" },
+    });
     // A value that is neither string, number nor boolean is omitted entirely.
-    expect(
-      formValuesToRestconfBody(model, { "/top/i8": { x: 1 } }),
-    ).toEqual({ "probe:top": {} });
+    expect(formValuesToRestconfBody(model, { "/top/i8": { x: 1 } })).toEqual({
+      "probe:top": {},
+    });
     // Any other text for a boolean keeps the text form.
-    expect(
-      formValuesToRestconfBody(model, { "/top/b": "yes" }),
-    ).toEqual({ "probe:top": { b: "yes" } });
+    expect(formValuesToRestconfBody(model, { "/top/b": "yes" })).toEqual({
+      "probe:top": { b: "yes" },
+    });
   });
 
   it("nests nested containers under their parent", async () => {
@@ -290,14 +290,16 @@ describe("form values → RESTCONF bodies — edge arms", () => {
 
   it("returns an empty body when the model carries no data fields", async () => {
     const model = await ovenModel();
-    expect(formValuesToRestconfBody(model, { "/insert-food/input/time": 1 })).toEqual({});
+    expect(
+      formValuesToRestconfBody(model, { "/insert-food/input/time": 1 }),
+    ).toEqual({});
   });
 
   it("qualifies with the model module when topModules is absent", async () => {
     const model = createFormModel(parseYang(PROBE), { module: "probe" });
-    expect(
-      formValuesToRestconfBody(model, { "/top/i8": 7 }),
-    ).toEqual({ "probe:top": { i8: 7 } });
+    expect(formValuesToRestconfBody(model, { "/top/i8": 7 })).toEqual({
+      "probe:top": { i8: 7 },
+    });
   });
 
   it("refuses malformed list values under a container", async () => {

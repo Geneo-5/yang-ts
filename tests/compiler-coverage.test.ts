@@ -642,9 +642,9 @@ describe("compiler coverage: node-builder arms", () => {
       `module whenmod { yang-version 1.1; namespace "urn:whenmod"; prefix wm; grouping g { leaf x { type string; } } container c { uses g { when "count(/wm:c/wm:x) > 0"; } } }`,
     );
     const leaf = findNode(schema.roots, "x");
-    expect(leaf?.whenConstraints.map((statement) => statement.argument)).toEqual([
-      "count(/wm:c/wm:x) > 0",
-    ]);
+    expect(
+      leaf?.whenConstraints.map((statement) => statement.argument),
+    ).toEqual(["count(/wm:c/wm:x) > 0"]);
     expect(leaf?.whenHolders).toEqual(["/c"]);
   });
 
@@ -656,9 +656,9 @@ describe("compiler coverage: node-builder arms", () => {
     const added = findNode(schema.roots, "inner")?.children.find(
       (node) => node.name === "y",
     );
-    expect(added?.whenConstraints.map((statement) => statement.argument)).toEqual([
-      "count(/aw:c/aw:inner/aw:x) > 0",
-    ]);
+    expect(
+      added?.whenConstraints.map((statement) => statement.argument),
+    ).toEqual(["count(/aw:c/aw:inner/aw:x) > 0"]);
     expect(added?.whenHolders).toEqual(["/c/inner"]);
     expect(added?.ifFeatures).toEqual(["adv"]);
   });
@@ -759,9 +759,9 @@ describe("compiler coverage: node-builder arms", () => {
       `module fresh { yang-version 1.1; namespace "urn:fresh"; prefix f; grouping g { leaf port { type uint16; } } container c { uses g { refine port { must ". > 0"; } } } }`,
     );
     const leaf = findNode(schema.roots, "c")?.children[0];
-    expect(leaf?.properties.must?.map((statement) => statement.argument)).toEqual([
-      ". > 0",
-    ]);
+    expect(
+      leaf?.properties.must?.map((statement) => statement.argument),
+    ).toEqual([". > 0"]);
   });
 
   it("expands a nested uses added by an augment", async () => {
@@ -777,9 +777,9 @@ describe("compiler coverage: node-builder arms", () => {
       `module replace { yang-version 1.1; namespace "urn:replace"; prefix r; grouping g { leaf port { type uint16; description "original"; } } container c { uses g { refine port { description "refined"; } } } }`,
     );
     const leaf = findNode(schema.roots, "c")?.children[0];
-    expect(leaf?.properties.description?.map((statement) => statement.argument)).toEqual([
-      "refined",
-    ]);
+    expect(
+      leaf?.properties.description?.map((statement) => statement.argument),
+    ).toEqual(["refined"]);
   });
 });
 
@@ -808,7 +808,9 @@ describe("compiler coverage: augment applier defensive arms", () => {
     const dev = topology.children.find((node) => node.name === "dev")!;
     expect(fast.children.map((node) => node.name)).toContain("case-added");
     expect(dev.children.map((node) => node.name)).toContain("list-added");
-    expect(mode.children.some((node) => node.name === "choice-added")).toBe(true);
+    expect(mode.children.some((node) => node.name === "choice-added")).toBe(
+      true,
+    );
   });
 
   it("consumes an augment targeting a notification as a data-scope operation augment", async () => {
@@ -819,7 +821,8 @@ describe("compiler coverage: augment applier defensive arms", () => {
     expect(schema.diagnostics).toEqual([]);
     expect(
       schema.operations?.some(
-        (operation) => operation.name === "alarm" && operation.kind === "notification",
+        (operation) =>
+          operation.name === "alarm" && operation.kind === "notification",
       ),
     ).toBe(true);
   });
@@ -847,7 +850,10 @@ describe("compiler coverage: augment applier defensive arms", () => {
       ),
     ).toBe(true);
     const topology = schema.roots.find((node) => node.name === "topology")!;
-    expect(topology.children.map((node) => node.name)).toEqual(["existing", "added"]);
+    expect(topology.children.map((node) => node.name)).toEqual([
+      "existing",
+      "added",
+    ]);
   });
 
   it("reports an augment targeting a leaf as an invalid target", async () => {
@@ -869,7 +875,9 @@ describe("compiler coverage: augment applier defensive arms", () => {
     );
     expect(
       schema.diagnostics.some((diagnostic) =>
-        diagnostic.message.includes("Statement 'action' cannot be added to a 'choice' node"),
+        diagnostic.message.includes(
+          "Statement 'action' cannot be added to a 'choice' node",
+        ),
       ),
     ).toBe(true);
     const topology = schema.roots.find((node) => node.name === "topology")!;
@@ -896,12 +904,16 @@ describe("compiler coverage: augment applier defensive arms", () => {
     );
     expect(
       schema.diagnostics.some((diagnostic) =>
-        diagnostic.message.includes("Statement 'anydata' cannot be added to a 'case' node"),
+        diagnostic.message.includes(
+          "Statement 'anydata' cannot be added to a 'case' node",
+        ),
       ),
     ).toBe(true);
     expect(
       schema.diagnostics.some((diagnostic) =>
-        diagnostic.message.includes("Statement 'notification' cannot be added to a 'case' node"),
+        diagnostic.message.includes(
+          "Statement 'notification' cannot be added to a 'case' node",
+        ),
       ),
     ).toBe(true);
   });

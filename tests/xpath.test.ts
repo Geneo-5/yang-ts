@@ -148,12 +148,12 @@ describe("public select and evaluateString", () => {
       `<root xmlns="urn:base"><value>1</value><value>2</value></root>`,
     );
     const expression = compileYangXPath("value", "urn:base");
-    expect(
-      expression.select({ node: document.documentElement }),
-    ).toHaveLength(2);
-    expect(
-      expression.evaluateString({ node: document.documentElement }),
-    ).toBe("1");
+    expect(expression.select({ node: document.documentElement })).toHaveLength(
+      2,
+    );
+    expect(expression.evaluateString({ node: document.documentElement })).toBe(
+      "1",
+    );
   });
 });
 
@@ -178,13 +178,13 @@ describe("virtualRoot transport wrapper arms", () => {
       "/interfaces/interface[enabled='true']/name",
       "urn:if",
     );
-    expect(
-      absolute.evaluateString({ node: jail, virtualRoot: wrapper }),
-    ).toBe("eth0");
+    expect(absolute.evaluateString({ node: jail, virtualRoot: wrapper })).toBe(
+      "eth0",
+    );
     const upward = compileYangXPath("../graft/interface/name", "urn:if");
-    expect(
-      upward.evaluateString({ node: jail, virtualRoot: wrapper }),
-    ).toBe("grafted");
+    expect(upward.evaluateString({ node: jail, virtualRoot: wrapper })).toBe(
+      "grafted",
+    );
   });
 
   it("treats the wrapper as the XPath root", () => {
@@ -260,7 +260,10 @@ describe("virtualRoot transport wrapper arms", () => {
   it("falls back to current() in the function form when the library declines", () => {
     const { wrapper, jail } = jailFixture();
     expect(
-      compileYangXPath("current()/interface/name = 'eth0'", "urn:if").evaluateBoolean({
+      compileYangXPath(
+        "current()/interface/name = 'eth0'",
+        "urn:if",
+      ).evaluateBoolean({
         node: jail,
         virtualRoot: wrapper,
         functions: () => undefined,
@@ -271,7 +274,10 @@ describe("virtualRoot transport wrapper arms", () => {
   it("falls back to current() and to built-ins inside the manual context", () => {
     const { wrapper, jail } = jailFixture();
     expect(
-      compileYangXPath("current()/interface/name = 'eth0'", "urn:if").evaluateBoolean({
+      compileYangXPath(
+        "current()/interface/name = 'eth0'",
+        "urn:if",
+      ).evaluateBoolean({
         node: jail,
         virtualRoot: wrapper,
         functions: {},
@@ -289,15 +295,18 @@ describe("virtualRoot transport wrapper arms", () => {
   it("passes library-typed custom-function results through unchanged", () => {
     const { wrapper, jail } = jailFixture();
     // Runtime-verified exports absent from the package typings — same cast as src/xpath/xpath.ts.
-    const { XNodeSet, XString, XBoolean, XNumber } = xpathRuntime as unknown as {
-      XNodeSet: new () => { addArray: (nodes: Node[]) => void };
-      XString: new (value: string) => unknown;
-      XBoolean: new (value: boolean) => unknown;
-      XNumber: new (value: number) => unknown;
-    };
+    const { XNodeSet, XString, XBoolean, XNumber } =
+      xpathRuntime as unknown as {
+        XNodeSet: new () => { addArray: (nodes: Node[]) => void };
+        XString: new (value: string) => unknown;
+        XBoolean: new (value: boolean) => unknown;
+        XNumber: new (value: number) => unknown;
+      };
     const nodeSet = new XNodeSet();
     nodeSet.addArray([jail]);
-    const cases: Array<[string, (_context: unknown, _value?: unknown) => unknown]> = [
+    const cases: Array<
+      [string, (_context: unknown, _value?: unknown) => unknown]
+    > = [
       ["ret() = 'x'", () => new XString("x")],
       ["ret()", () => new XBoolean(true)],
       ["ret() = 3", () => new XNumber(3)],
@@ -328,19 +337,23 @@ describe("virtualRoot transport wrapper arms", () => {
   });
 
   it("resolves imported prefixes from the merge and DOM prefixes from the node", () => {
-    const importedDocument = parseXml(`<data xmlns="urn:ietf:params:xml:ns:netconf:base:1.0">
+    const importedDocument =
+      parseXml(`<data xmlns="urn:ietf:params:xml:ns:netconf:base:1.0">
   <jail xmlns="urn:jail" xmlns:ext="urn:ext"><ext:g>b</ext:g></jail>
 </data>`);
     const importedWrapper = importedDocument.documentElement!;
     const importedJail = importedWrapper.children[0] as Element;
     expect(
-      compileYangXPath("ext:g = 'b'", "urn:jail", { ext: "urn:ext" }).evaluateBoolean({
+      compileYangXPath("ext:g = 'b'", "urn:jail", {
+        ext: "urn:ext",
+      }).evaluateBoolean({
         node: importedJail,
         virtualRoot: importedWrapper,
       }),
     ).toBe(true);
 
-    const domDocument = parseXml(`<data xmlns="urn:ietf:params:xml:ns:netconf:base:1.0">
+    const domDocument =
+      parseXml(`<data xmlns="urn:ietf:params:xml:ns:netconf:base:1.0">
   <jail xmlns="urn:jail" xmlns:f="urn:jail"><f:leaf>a</f:leaf></jail>
 </data>`);
     const domWrapper = domDocument.documentElement!;

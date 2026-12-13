@@ -665,7 +665,9 @@ describe("form model coverage: type-resolution arms (cont.)", () => {
     expect(options.find((option) => option.value === "a")?.description).toBe(
       "A desc",
     );
-    expect(options.find((option) => option.value === "b")?.description).toBeUndefined();
+    expect(
+      options.find((option) => option.value === "b")?.description,
+    ).toBeUndefined();
   });
 
   it("carries a must constraint with its error message", () => {
@@ -805,7 +807,10 @@ describe("form model coverage: type-resolution arms (cont.)", () => {
 /* Stage 14 coverage grind: canonical + operation arms. */
 import type { FormField } from "../src/forms/form-model.js";
 
-function handField(yangType: string, overrides: Partial<FormField> = {}): FormField {
+function handField(
+  yangType: string,
+  overrides: Partial<FormField> = {},
+): FormField {
   const module = parseYang(`module hand { yang-version 1.1;
     namespace "urn:hand"; prefix h;
     leaf f { type string; }
@@ -826,7 +831,13 @@ function handField(yangType: string, overrides: Partial<FormField> = {}): FormFi
     readOnly: false,
     multiple: false,
     options: [],
-    restrictions: { ranges: [], lengths: [], patterns: [], bases: [], bits: [] },
+    restrictions: {
+      ranges: [],
+      lengths: [],
+      patterns: [],
+      bases: [],
+      bits: [],
+    },
     constraints: [],
     source: leaf,
     unresolvedType: false,
@@ -846,7 +857,10 @@ describe("form model coverage: canonical + operation arms", () => {
 
   it("keeps an enumeration value only when it is a declared option", () => {
     const field = handField("enumeration", {
-      options: [{ value: "a", label: "A" }, { value: "b", label: "B" }],
+      options: [
+        { value: "a", label: "A" },
+        { value: "b", label: "B" },
+      ],
     });
     expect(canonicalFormOf(field, "a")).toBe("a");
     expect(canonicalFormOf(field, "zzz")).toBeUndefined();
@@ -854,7 +868,10 @@ describe("form model coverage: canonical + operation arms", () => {
 
   it("canonicalizes bits from arrays and strings, ordered by position", () => {
     const field = handField("bits", {
-      options: [{ value: "x", label: "X" }, { value: "y", label: "Y" }],
+      options: [
+        { value: "x", label: "X" },
+        { value: "y", label: "Y" },
+      ],
       restrictions: {
         ranges: [],
         lengths: [],
@@ -945,14 +962,16 @@ describe("form model coverage: canonical + operation arms", () => {
   });
 
   it("walks rpc operations with description into scoped fields", async () => {
-    const schema = await compile([`module rpcmod { yang-version 1.1;
+    const schema = await compile([
+      `module rpcmod { yang-version 1.1;
       namespace "urn:rpcmod"; prefix r;
       rpc do-thing {
         description "does a thing";
         input { leaf target { type string; } }
         output { leaf result { type uint8; } }
       }
-    }`]);
+    }`,
+    ]);
     const model = createFormModel(schema);
     const operation = model.operations.find((item) => item.name === "do-thing");
     expect(operation?.kind).toBe("rpc");
@@ -964,7 +983,8 @@ describe("form model coverage: canonical + operation arms", () => {
   });
 
   it("walks actions without a description and filters notifications out", async () => {
-    const schema = await compile([`module actmod { yang-version 1.1;
+    const schema = await compile([
+      `module actmod { yang-version 1.1;
       namespace "urn:actmod"; prefix a;
       container box {
         action kick {
@@ -974,7 +994,8 @@ describe("form model coverage: canonical + operation arms", () => {
       notification ping {
         leaf cause { type string; }
       }
-    }`]);
+    }`,
+    ]);
     const model = createFormModel(schema);
     expect(model.operations.map((item) => item.name)).toEqual(["kick"]);
     const operation = model.operations[0]!;
@@ -986,13 +1007,16 @@ describe("form model coverage: canonical + operation arms", () => {
   });
 
   it("omits topModules and filters roots when scoped to one module", async () => {
-    const schema = await compile([`module sco { yang-version 1.1;
+    const schema = await compile([
+      `module sco { yang-version 1.1;
       namespace "urn:sco"; prefix s;
       container alpha { leaf a { type string; } }
-    }`, `module sco2 { yang-version 1.1;
+    }`,
+      `module sco2 { yang-version 1.1;
       namespace "urn:sco2"; prefix s2;
       container beta { leaf b { type string; } }
-    }`]);
+    }`,
+    ]);
     const model = createFormModel(schema, { module: "sco" });
     expect(model.module).toBe("sco");
     expect(model.topModules).toBeUndefined();

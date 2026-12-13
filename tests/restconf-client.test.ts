@@ -525,9 +525,7 @@ describe("createRestconfClient — typed-identity and upgrade arms", () => {
   });
 
   it("builds a listing-unsupported error without optional details", async () => {
-    const { RestconfListingUnsupportedError } = await import(
-      "../src/index.js"
-    );
+    const { RestconfListingUnsupportedError } = await import("../src/index.js");
     const typed = new RestconfListingUnsupportedError(400, "fields");
     expect(typed.parameter).toBe("fields");
     expect(typed.subscriptionError).toBeUndefined();
@@ -605,9 +603,7 @@ describe("createRestconfClient — typed-identity and upgrade arms", () => {
       () => undefined,
       (failure: unknown) => failure,
     );
-    const { RestconfListingUnsupportedError } = await import(
-      "../src/index.js"
-    );
+    const { RestconfListingUnsupportedError } = await import("../src/index.js");
     expect(error).toBeInstanceOf(RestconfListingUnsupportedError);
     expect((error as { parameter?: string }).parameter).toBe("fields");
   });

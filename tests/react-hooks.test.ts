@@ -638,7 +638,10 @@ describe("option and transport arms (§208)", () => {
   it("useRestconfResource stays loading without a client", () => {
     const probe = probeOf(() => useRestconfResource(undefined, []));
     const view = mount(createElement(probe.Probe));
-    expect(probe.last()[0]).toMatchObject({ status: "loading", data: undefined });
+    expect(probe.last()[0]).toMatchObject({
+      status: "loading",
+      data: undefined,
+    });
     view.unmount();
   });
 

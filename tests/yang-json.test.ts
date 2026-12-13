@@ -522,7 +522,11 @@ describe("RFC 7951 adapter — defensive arms", () => {
   it("rejects a root container value that is not an object", async () => {
     const schema = await compile();
     expect(() =>
-      yangJsonToDocument(schema, { "probe:top": "nope" }, { document: emptyDoc() }),
+      yangJsonToDocument(
+        schema,
+        { "probe:top": "nope" },
+        { document: emptyDoc() },
+      ),
     ).toThrow(/expected an object for container 'top'/);
   });
 
@@ -538,7 +542,9 @@ describe("RFC 7951 adapter — defensive arms", () => {
     const schema = await compileRaw(ROOT_LEAF_LIST);
     expect(schema.diagnostics).toEqual([]);
     const xml = parseXml(`<tags xmlns="urn:rl"><tags>a</tags></tags>`);
-    expect(() => documentToYangJson(schema, xml)).toThrow(/carries no XML value/);
+    expect(() => documentToYangJson(schema, xml)).toThrow(
+      /carries no XML value/,
+    );
   });
 
   it("keeps an unprefixed identityref value verbatim", async () => {
@@ -550,7 +556,9 @@ describe("RFC 7951 adapter — defensive arms", () => {
     );
     const idref = doc.getElementsByTagNameNS("urn:probe", "idref")[0]!;
     expect(idref.textContent).toBe("x-sub");
-    expect(idref.getAttributeNS("http://www.w3.org/2000/xmlns/", "xmlns:p")).toBeNull();
+    expect(
+      idref.getAttributeNS("http://www.w3.org/2000/xmlns/", "xmlns:p"),
+    ).toBeNull();
   });
 
   it("keeps an instance-identifier token whose module is unknown verbatim", async () => {
@@ -613,7 +621,9 @@ describe("RFC 7951 adapter — defensive arms", () => {
 
   it("keeps a prefixed identityref whose prefix is undeclared verbatim", async () => {
     const schema = await compile();
-    const xml = parseXml(`<top xmlns="urn:probe"><idref>ghost:nope</idref></top>`);
+    const xml = parseXml(
+      `<top xmlns="urn:probe"><idref>ghost:nope</idref></top>`,
+    );
     const body = documentToYangJson(schema, xml);
     expect((body["probe:top"] as Record<string, unknown>).idref).toBe(
       "ghost:nope",

@@ -845,10 +845,9 @@ describe("useYangRestconfSchema — remaining run arms", () => {
     if (state.status !== "ready") {
       return;
     }
-    expect(state.schema.modules.map((module) => module.argument).sort()).toEqual([
-      "gated",
-      "grill",
-    ]);
+    expect(
+      state.schema.modules.map((module) => module.argument).sort(),
+    ).toEqual(["gated", "grill"]);
     view.unmount();
   });
 

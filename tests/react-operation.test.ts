@@ -464,9 +464,7 @@ describe("useRestconfOperation — remaining arms", () => {
         return new Promise((resolve) =>
           setTimeout(
             () =>
-              resolve(
-                response(200, { "probe:output": { accepted: true } }),
-              ),
+              resolve(response(200, { "probe:output": { accepted: true } })),
             20,
           ),
         );

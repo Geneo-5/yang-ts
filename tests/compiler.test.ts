@@ -974,7 +974,9 @@ describe("compiler coverage: deviation defensive arms", () => {
       `module dev { yang-version 1.1; namespace "urn:dev"; prefix d; import base { prefix b; } deviation /b:cont/b:act/b:input/b:param { deviate replace { mandatory true; } } }`,
     );
     expect(schema.diagnostics).toEqual([]);
-    const act = schema.operations?.find((operation) => operation.name === "act");
+    const act = schema.operations?.find(
+      (operation) => operation.name === "act",
+    );
     const param = act?.input.find((node) => node.name === "param");
     expect(param?.properties.mandatory?.[0]?.argument).toBe("true");
   });
@@ -985,7 +987,9 @@ describe("compiler coverage: deviation defensive arms", () => {
       `module dev { yang-version 1.1; namespace "urn:dev"; prefix d; import base { prefix b; } deviation /b:note/b:param { deviate replace { mandatory true; } } }`,
     );
     expect(schema.diagnostics).toEqual([]);
-    const note = schema.operations?.find((operation) => operation.name === "note");
+    const note = schema.operations?.find(
+      (operation) => operation.name === "note",
+    );
     const param = note?.data.find((node) => node.name === "param");
     expect(param?.properties.mandatory?.[0]?.argument).toBe("true");
   });
@@ -996,7 +1000,9 @@ describe("compiler coverage: deviation defensive arms", () => {
       `module dev { yang-version 1.1; namespace "urn:dev"; prefix d; import base { prefix b; } deviation /b:note { deviate not-supported; } }`,
     );
     expect(
-      schema.diagnostics.some((diagnostic) => diagnostic.code === "unresolved-deviation"),
+      schema.diagnostics.some(
+        (diagnostic) => diagnostic.code === "unresolved-deviation",
+      ),
     ).toBe(true);
   });
 
@@ -1006,7 +1012,9 @@ describe("compiler coverage: deviation defensive arms", () => {
       `module dev { yang-version 1.1; namespace "urn:dev"; prefix d; import base { prefix b; } deviation /b:cont/b:act/b:param { deviate not-supported; } }`,
     );
     expect(
-      schema.diagnostics.some((diagnostic) => diagnostic.code === "unresolved-deviation"),
+      schema.diagnostics.some(
+        (diagnostic) => diagnostic.code === "unresolved-deviation",
+      ),
     ).toBe(true);
   });
 
@@ -1017,7 +1025,9 @@ describe("compiler coverage: deviation defensive arms", () => {
     );
     expect(
       schema.diagnostics.some((diagnostic) =>
-        diagnostic.message.includes("Property 'description' cannot be changed by a deviation"),
+        diagnostic.message.includes(
+          "Property 'description' cannot be changed by a deviation",
+        ),
       ),
     ).toBe(true);
   });
@@ -1029,7 +1039,9 @@ describe("compiler coverage: deviation defensive arms", () => {
     );
     expect(
       schema.diagnostics.some((diagnostic) =>
-        diagnostic.message.includes("Cannot add 'units': the property already exists"),
+        diagnostic.message.includes(
+          "Cannot add 'units': the property already exists",
+        ),
       ),
     ).toBe(true);
   });
@@ -1053,7 +1065,9 @@ describe("compiler coverage: deviation defensive arms", () => {
     );
     expect(
       schema.diagnostics.some((diagnostic) =>
-        diagnostic.message.includes("Cannot replace 'mandatory': the property does not exist"),
+        diagnostic.message.includes(
+          "Cannot replace 'mandatory': the property does not exist",
+        ),
       ),
     ).toBe(true);
   });
@@ -1064,7 +1078,9 @@ describe("compiler coverage: deviation defensive arms", () => {
       `module dev { yang-version 1.1; namespace "urn:dev"; prefix d; import base { prefix b; } deviation /ghost:system/b:daylight { deviate not-supported; } }`,
     );
     expect(
-      schema.diagnostics.some((diagnostic) => diagnostic.code === "unresolved-deviation"),
+      schema.diagnostics.some(
+        (diagnostic) => diagnostic.code === "unresolved-deviation",
+      ),
     ).toBe(true);
   });
 
@@ -1075,7 +1091,9 @@ describe("compiler coverage: deviation defensive arms", () => {
     );
     expect(
       schema.diagnostics.some((diagnostic) =>
-        diagnostic.message.includes("Cannot add 'default': the property already exists"),
+        diagnostic.message.includes(
+          "Cannot add 'default': the property already exists",
+        ),
       ),
     ).toBe(true);
   });
@@ -1087,7 +1105,9 @@ describe("compiler coverage: deviation defensive arms", () => {
     );
     expect(
       schema.diagnostics.some((diagnostic) =>
-        diagnostic.message.includes("Replacement type 'ghost-type' could not be resolved"),
+        diagnostic.message.includes(
+          "Replacement type 'ghost-type' could not be resolved",
+        ),
       ),
     ).toBe(true);
   });

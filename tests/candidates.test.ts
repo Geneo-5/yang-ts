@@ -391,13 +391,21 @@ describe("candidate probing defensive arms", () => {
       }
     }`);
     const xml = `<fleet xmlns="urn:lists"><device><name>core</name><mode>auto</mode></device><device><name>edge</name><mode>manual</mode></device></fleet>`;
-    const single = evaluateCandidates(schema, instance(xml), "/fleet/device[name='core']/mode");
+    const single = evaluateCandidates(
+      schema,
+      instance(xml),
+      "/fleet/device[name='core']/mode",
+    );
     expect(single.domain).toBe("enum");
     expect(single.candidates.map((candidate) => candidate.status)).toEqual([
       "allowed",
       "allowed",
     ]);
-    const double = evaluateCandidates(schema, instance(xml), '/fleet/device[name="core"]/mode');
+    const double = evaluateCandidates(
+      schema,
+      instance(xml),
+      '/fleet/device[name="core"]/mode',
+    );
     expect(double.candidates.map((candidate) => candidate.status)).toEqual([
       "allowed",
       "allowed",
@@ -417,7 +425,9 @@ describe("candidate probing defensive arms", () => {
     }`);
     const result = evaluateCandidates(
       schema,
-      instance(`<fleet xmlns="urn:lists"><device><name>core</name><mode>auto</mode></device></fleet>`),
+      instance(
+        `<fleet xmlns="urn:lists"><device><name>core</name><mode>auto</mode></device></fleet>`,
+      ),
       "/fleet/device[bogus]/mode",
     );
     expect(result.domain).toBe("enum");
@@ -440,7 +450,9 @@ describe("candidate probing defensive arms", () => {
     }`);
     const result = evaluateCandidates(
       schema,
-      instance(`<fleet xmlns="urn:lists"><device><name>core</name><mode>auto</mode></device></fleet>`),
+      instance(
+        `<fleet xmlns="urn:lists"><device><name>core</name><mode>auto</mode></device></fleet>`,
+      ),
       "/fleet/device[name='nope']/mode",
     );
     expect(result.domain).toBe("enum");
@@ -448,7 +460,9 @@ describe("candidate probing defensive arms", () => {
       "indeterminate",
       "indeterminate",
     ]);
-    expect(result.candidates.every((candidate) => candidate.reasons.length === 0)).toBe(true);
+    expect(
+      result.candidates.every((candidate) => candidate.reasons.length === 0),
+    ).toBe(true);
   });
 
   it("reports indeterminate when a root-list key predicate misses", async () => {
@@ -461,13 +475,23 @@ describe("candidate probing defensive arms", () => {
       }
     }`);
     const xml = `<device xmlns="urn:rl"><name>core</name><mode>auto</mode></device>`;
-    const miss = evaluateCandidates(schema, instance(xml), "/device[name='nope']/mode");
+    const miss = evaluateCandidates(
+      schema,
+      instance(xml),
+      "/device[name='nope']/mode",
+    );
     expect(miss.candidates.map((candidate) => candidate.status)).toEqual([
       "indeterminate",
       "indeterminate",
     ]);
-    expect(miss.candidates.every((candidate) => candidate.reasons.length === 0)).toBe(true);
-    const hit = evaluateCandidates(schema, instance(xml), "/device[name='core']/mode");
+    expect(
+      miss.candidates.every((candidate) => candidate.reasons.length === 0),
+    ).toBe(true);
+    const hit = evaluateCandidates(
+      schema,
+      instance(xml),
+      "/device[name='core']/mode",
+    );
     expect(hit.candidates.map((candidate) => candidate.status)).toEqual([
       "allowed",
       "allowed",
@@ -493,7 +517,9 @@ describe("candidate probing defensive arms", () => {
       "indeterminate",
       "indeterminate",
     ]);
-    expect(result.candidates.every((candidate) => candidate.reasons.length === 0)).toBe(true);
+    expect(
+      result.candidates.every((candidate) => candidate.reasons.length === 0),
+    ).toBe(true);
   });
 
   it("probes through a transport wrapper element", async () => {
@@ -505,7 +531,9 @@ describe("candidate probing defensive arms", () => {
     }`);
     const result = evaluateCandidates(
       schema,
-      instance(`<data xmlns="urn:ietf:params:xml:ns:netconf:base:1.0"><gear xmlns="urn:wrap"><mode>auto</mode></gear></data>`),
+      instance(
+        `<data xmlns="urn:ietf:params:xml:ns:netconf:base:1.0"><gear xmlns="urn:wrap"><mode>auto</mode></gear></data>`,
+      ),
       "/gear/mode",
     );
     expect(result.domain).toBe("enum");
@@ -527,7 +555,9 @@ describe("candidate probing defensive arms", () => {
     controller.abort();
     const result = evaluateCandidates(
       schema,
-      instance(`<session xmlns="urn:cancel"><transport>tcp</transport><echo>ping</echo></session>`),
+      instance(
+        `<session xmlns="urn:cancel"><transport>tcp</transport><echo>ping</echo></session>`,
+      ),
       "/session/echo",
       { signal: controller.signal },
     );
@@ -548,7 +578,9 @@ describe("candidate probing defensive arms", () => {
     }`);
     const result = evaluateCandidates(
       schema,
-      instance(`<session xmlns="urn:cancel"><transport>tcp</transport><echo>ping</echo></session>`),
+      instance(
+        `<session xmlns="urn:cancel"><transport>tcp</transport><echo>ping</echo></session>`,
+      ),
       "/session/echo",
       { deadlineMs: 0 },
     );

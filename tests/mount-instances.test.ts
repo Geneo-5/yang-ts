@@ -247,7 +247,9 @@ describe("mount-point instance discovery defensive arms", () => {
         }
       }
     }`);
-    const document = parseXml(`<outer xmlns="urn:mounted"><mid><mp></mp></mid></outer>`);
+    const document = parseXml(
+      `<outer xmlns="urn:mounted"><mid><mp></mp></mid></outer>`,
+    );
     const found = discoverMountPointInstances(schema, document);
     expect(found).toHaveLength(1);
     expect(found[0]?.key).toBe("mounted:mp");

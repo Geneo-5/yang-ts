@@ -673,7 +673,9 @@ describe("library-loader — normalization arms", () => {
           "bogus",
           {
             module: ["bogus", { name: "oven", submodule: [{ name: "bread" }] }],
-            "import-only-module": [{ name: "types", "conformance-type": "implement" }],
+            "import-only-module": [
+              { name: "types", "conformance-type": "implement" },
+            ],
           },
         ],
       },
@@ -752,7 +754,8 @@ describe("library-loader — loader arms", () => {
       ok: status >= 200 && status < 300,
       status,
       json: async () => body,
-      text: async () => (typeof body === "string" ? body : JSON.stringify(body)),
+      text: async () =>
+        typeof body === "string" ? body : JSON.stringify(body),
     } as unknown as Response;
   }
 
@@ -846,7 +849,10 @@ describe("library-loader — loader arms", () => {
     const loader = createRestconfModuleLoader({
       baseUrl: "http://server",
       fetchImpl: (async () =>
-        ({ ok: false, status: 503 }) as unknown as Response) as unknown as typeof fetch,
+        ({
+          ok: false,
+          status: 503,
+        }) as unknown as Response) as unknown as typeof fetch,
     });
     await expect(loader.inventory()).rejects.toThrow(
       "YANG Library request failed: 503",
@@ -865,7 +871,9 @@ describe("library-loader — loader arms", () => {
     });
     const document = await loader.loadModule("oven");
     expect(document).toBe(OVEN);
-    expect(calls.some((url) => url.includes("yang?module=oven&revision=2020-01-01"))).toBe(true);
+    expect(
+      calls.some((url) => url.includes("yang?module=oven&revision=2020-01-01")),
+    ).toBe(true);
   });
 
   it("rides the host schemaSource result and captures revision and namespace", async () => {
@@ -948,7 +956,11 @@ describe("library-loader — loader arms", () => {
   it("sorts rows with missing revisions to pick the newest", async () => {
     const rows = [
       { name: "oven", location: "https://host/old.yang" },
-      { name: "oven", revision: "2021-06-01", location: "https://host/new.yang" },
+      {
+        name: "oven",
+        revision: "2021-06-01",
+        location: "https://host/new.yang",
+      },
     ];
     const calls: string[] = [];
     const loader = createRestconfModuleLoader({
@@ -998,7 +1010,9 @@ describe("library-loader — auto flavour detection", () => {
     const calls: Array<{ url: string; init?: { signal?: AbortSignal } }> = [];
     const impl = async (url: string | URL, init?: { signal?: AbortSignal }) => {
       const urlText = String(url);
-      calls.push(init === undefined ? { url: urlText } : { url: urlText, init });
+      calls.push(
+        init === undefined ? { url: urlText } : { url: urlText, init },
+      );
       return responder(urlText, init) as Response;
     };
     return { calls, impl: impl as unknown as typeof fetch };
@@ -1040,8 +1054,8 @@ describe("library-loader — auto flavour detection", () => {
   });
 
   it("throws on a non-OK detection response", async () => {
-    const { impl } = versionFetch(() =>
-      ({ ok: false, status: 500 }) as unknown as Response,
+    const { impl } = versionFetch(
+      () => ({ ok: false, status: 500 }) as unknown as Response,
     );
     const loader = createRestconfModuleLoader({
       baseUrl: "http://server",
@@ -1145,9 +1159,18 @@ describe("library-loader — get-schema arms", () => {
     };
   }
 
-  function postCapture(handler: (url: string, init?: { body?: string; signal?: AbortSignal }) => Response) {
-    const posts: Array<{ url: string; body?: string; signal?: AbortSignal }> = [];
-    const impl = async (url: string | URL, init?: { body?: string; signal?: AbortSignal }) => {
+  function postCapture(
+    handler: (
+      url: string,
+      init?: { body?: string; signal?: AbortSignal },
+    ) => Response,
+  ) {
+    const posts: Array<{ url: string; body?: string; signal?: AbortSignal }> =
+      [];
+    const impl = async (
+      url: string | URL,
+      init?: { body?: string; signal?: AbortSignal },
+    ) => {
       const urlText = String(url);
       if (urlText.includes("get-schema")) {
         posts.push({
@@ -1157,7 +1180,11 @@ describe("library-loader — get-schema arms", () => {
         });
         return handler(urlText, init);
       }
-      return jsonResponse(monitoringPayload([{ name: "oven", revision: "2020-01-01", namespace: "urn:oven" }]));
+      return jsonResponse(
+        monitoringPayload([
+          { name: "oven", revision: "2020-01-01", namespace: "urn:oven" },
+        ]),
+      );
     };
     return { posts, impl: impl as unknown as typeof fetch };
   }
@@ -1204,8 +1231,8 @@ describe("library-loader — get-schema arms", () => {
   });
 
   it("rejects on a non-OK POST", async () => {
-    const { impl } = postCapture(() =>
-      ({ ok: false, status: 404 }) as unknown as Response,
+    const { impl } = postCapture(
+      () => ({ ok: false, status: 404 }) as unknown as Response,
     );
     const loader = createRestconfModuleLoader({
       baseUrl: "http://server",

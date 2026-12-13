@@ -231,7 +231,9 @@ describe("binding — defensive arms", () => {
   });
 
   it("reports 'none' when the selected choice has no cases", async () => {
-    const model = createFormModel(await compile(EMPTY_CHOICE), { module: "ec" });
+    const model = createFormModel(await compile(EMPTY_CHOICE), {
+      module: "ec",
+    });
     expect(() =>
       activeCaseFields(model, new Map([["/conn/transport", "quic"]])),
     ).toThrow(/form model has: none/);
@@ -247,7 +249,9 @@ describe("binding — defensive arms", () => {
   it("accepts a list path that already ends with a slash", async () => {
     const model = createFormModel(await compile(SCHEMA), { module: "bind" });
     expect(
-      listEntryFields(model, "/conn/routes/route[*]/").map((field) => field.path),
+      listEntryFields(model, "/conn/routes/route[*]/").map(
+        (field) => field.path,
+      ),
     ).toEqual([
       "/conn/routes/route[*]/name",
       "/conn/routes/route[*]/target",
