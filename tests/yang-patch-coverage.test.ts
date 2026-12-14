@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   createRestconfYangPatchRequest,
   readYangPatchStatus,
+  type YangPatchOperation,
+  type YangPatchWhere,
 } from "../src/restconf/yang-patch.js";
 
 const OPTIONS = { patchId: "p1" };
@@ -21,14 +23,22 @@ describe("createRestconfYangPatchRequest — validation arms", () => {
       [{ editId: "e1", operation: "delete", target: "/a" }],
       OPTIONS,
     );
-    const wrapper = (req.body as any)["ietf-yang-patch:yang-patch"];
+    const wrapper = req.body["ietf-yang-patch:yang-patch"] as {
+      edit: Array<Record<string, unknown>>;
+    };
     expect(wrapper.edit[0]).not.toHaveProperty("value");
   });
 
   it("throws on an unknown operation", () => {
     expect(() =>
       createRestconfYangPatchRequest(
-        [{ editId: "e1", operation: "bogus" as any, target: "/a" }],
+        [
+          {
+            editId: "e1",
+            operation: "bogus" as YangPatchOperation,
+            target: "/a",
+          },
+        ],
         OPTIONS,
       ),
     ).toThrow(/not one of/);
@@ -59,7 +69,7 @@ describe("createRestconfYangPatchRequest — validation arms", () => {
             editId: "e1",
             operation: "insert",
             target: "/a",
-            where: "sideways" as any,
+            where: "sideways" as YangPatchWhere,
           },
         ],
         OPTIONS,
@@ -202,7 +212,7 @@ describe("remaining arms", () => {
     expect(() =>
       createRestconfYangPatchRequest(
         [{ editId: "e1", operation: "delete", target: "/a" }],
-        { patchId: "p", comment: 42 as any },
+        { patchId: "p", comment: 42 as unknown as string },
       ),
     ).toThrow(/comment must be a string/);
   });
