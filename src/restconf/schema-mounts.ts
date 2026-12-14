@@ -8,7 +8,9 @@
  */
 import { RestconfRequestError, type RestconfClient } from "./client.js";
 
-/** One /schema-mounts "mount-point" entry, keyed `module:label` in the result. */
+/** One /schema-mounts "mount-point" entry, keyed `module:label` in the result.
+ * @public
+ */
 export interface SchemaMountEntry {
   /** YANG identifier of the module that defines the mount point. */
   module: string;
@@ -22,15 +24,21 @@ export interface SchemaMountEntry {
   parentReferences?: readonly string[];
 }
 
-/** Parsed /schema-mounts payload: prefix map plus per-entry records. */
+/** Parsed /schema-mounts payload: prefix map plus per-entry records.
+ * @public
+ */
 export interface SchemaMountsResult {
   /** Prefix → URI from the /schema-mounts "namespace" list (complete pairs only). */
   namespaces: Readonly<Record<string, string>>;
-  /** Entries keyed `module:label` (the list's key). */
+  /** Entries keyed `module:label` (the list's key).
+   * @public
+   */
   entries: Readonly<Record<string, SchemaMountEntry>>;
 }
 
-/** Options for {@link readSchemaMounts}. */
+/** Options for {@link readSchemaMounts}.
+ * @public
+ */
 export interface ReadSchemaMountsOptions {
   /**
    * Resource path of the container; defaults to the RFC 8040 data subtree.
@@ -218,6 +226,7 @@ function parseMountPoint(row: unknown, index: number): SchemaMountEntry {
  * Read and type /schema-mounts through a RESTCONF client. A missing container
  * (404) answers with no mounts; any other failure propagates. Malformed
  * payloads throw — a helper must not invent entries.
+ * @public
  */
 export async function readSchemaMounts(
   client: RestconfClient,

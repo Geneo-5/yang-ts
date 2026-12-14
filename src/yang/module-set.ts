@@ -6,7 +6,9 @@ import {
   YangParseInterruptedError,
 } from "./parser.js";
 
-/** A root of the resolution: either a parsed module/submodule or its source text (loaded via the host's loader). */
+/** A root of the resolution: either a parsed module/submodule or its source text (loaded via the host's loader).
+ * @public
+ */
 export type YangDocument = YangModule | string;
 
 /** The host controls where sources come from (bundled text, IndexedDB, fetch, etc.). */
@@ -21,7 +23,9 @@ export interface YangModuleLoader {
   ): Promise<YangDocument | readonly YangDocument[] | undefined>;
 }
 
-/** A non-fatal resolution finding: machine-readable code, human message, declaring module and source location. */
+/** A non-fatal resolution finding: machine-readable code, human message, declaring module and source location.
+ * @public
+ */
 export interface ModuleSetDiagnostic {
   code:
     | "missing-module"
@@ -85,18 +89,26 @@ export interface ModuleSetBudget {
    * supplied as parsed ASTs cannot be measured before parsing and are not counted.
    */
   maxSourceCharacters?: number;
-  /** Wall-clock budget in milliseconds over the whole resolution. */
+  /** Wall-clock budget in milliseconds over the whole resolution.
+   * @public
+   */
   deadlineMs?: number;
 }
 
-/** Host-owned constraints for {@link resolveModuleSet} — a resource budget and a cancellation signal. */
+/** Host-owned constraints for {@link resolveModuleSet} — a resource budget and a cancellation signal.
+ * @public
+ */
 export interface ModuleSetConstraints {
   budget?: ModuleSetBudget;
-  /** Host-owned cancellation (AbortController.signal in the browser). */
+  /** Host-owned cancellation (AbortController.signal in the browser).
+   * @public
+   */
   signal?: AbortSignal;
 }
 
-/** The resolved closure: roots, modules, submodules and diagnostics — the input to {@link compileYangModules}. */
+/** The resolved closure: roots, modules, submodules and diagnostics — the input to {@link compileYangModules}.
+ * @public
+ */
 export interface YangModuleSet {
   roots: readonly YangModule[];
   modules: readonly YangModule[];
@@ -401,7 +413,9 @@ function finalDeadlineDiagnostic(
   };
 }
 
-/** Resolve a transitive module and submodule closure without depending on browser transport APIs. */
+/** Resolve a transitive module and submodule closure without depending on browser transport APIs.
+ * @public
+ */
 export async function resolveModuleSet(
   roots: readonly YangModule[],
   loader: YangModuleLoader,

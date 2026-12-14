@@ -22,6 +22,7 @@ import { matchSchemaChild } from "../xpath/accessible-tree.js";
  * encoded with namespace declarations derived from RFC 7951 module-name
  * prefixes; `anydata`/`anyxml` content converts
  * structurally, without schema knowledge (best effort).
+ * @public
  */
 
 export class YangJsonError extends Error {
@@ -34,7 +35,9 @@ export class YangJsonError extends Error {
   }
 }
 
-/** Options for {@link yangJsonToDocument}. */
+/** Options for {@link yangJsonToDocument}.
+ * @public
+ */
 export interface YangJsonToDocumentOptions {
   /** An almost-empty Document whose documentElement the adapter replaces. */
   document: Document;
@@ -106,6 +109,7 @@ function fail(message: string, path: string): never {
  * implementation (the engine ships without one); its documentElement is
  * replaced by the built root. Throws `YangJsonError` with the JSON path of
  * the offending member for unknown or malformed shapes.
+ * @public
  */
 export function yangJsonToDocument(
   schema: CompiledYangSchema,
@@ -656,6 +660,7 @@ function memberKey(
  * member for the document root (always module-qualified), the §4–§6 rules in
  * reverse. Elements without a schema node raise `YangJsonError` — encode
  * what the schema knows, never guess.
+ * @public
  */
 export function documentToYangJson(
   schema: CompiledYangSchema,

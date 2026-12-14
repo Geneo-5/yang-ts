@@ -15,7 +15,9 @@ import { XPathFunction } from "xpath";
 import { createYangFunctionLibrary } from "./yang-functions.js";
 
 export type ConstraintStatus = "met" | "unmet" | "indeterminate";
-/** Outcome of evaluating one `must`/`when` constraint against a node. */
+/** Outcome of evaluating one `must`/`when` constraint against a node.
+ * @public
+ */
 export interface ConstraintEvaluation {
   kind: "must" | "when";
   expression: string;
@@ -29,6 +31,7 @@ export interface ConstraintEvaluation {
  * RFC 7950 section 7.5.3: `must` context node is the data node itself;
  * section 7.21.5: `when` context node is the conditional data node itself
  * (augment whens were already attached at their target by the compiler).
+ * @public
  */
 export interface ConstraintEvaluator {
   /** Evaluate every must/when recorded on the element's compiled schema node. */
@@ -40,6 +43,7 @@ export interface ConstraintEvaluator {
  * a tree built with `buildAccessibleTree`). Expressions compile per declaring
  * module prefix map and evaluate with the RFC 7950 function library; failures
  * surface as `indeterminate`, never as silently satisfied constraints.
+ * @public
  */
 export function createConstraintEvaluator(
   schema: CompiledYangSchema,

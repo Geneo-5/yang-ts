@@ -27,6 +27,7 @@ function choicesOf(model: FormModel): Map<string, Map<string, string>> {
  * The fields to render for the current case selection: always-on fields plus
  * the fields of each selected case. An unknown choice path or case name is a
  * binding bug and throws (fail loudly instead of silently hiding fields).
+ * @public
  */
 export function activeCaseFields(
   model: FormModel,
@@ -59,6 +60,7 @@ export function activeCaseFields(
  * (mandatory, list keys) plus the mandatory leaves of the selected cases'
  * own `requiredFieldPaths` (RFC 7950 §7.9: only the active case's mandatory
  * leaves must be present).
+ * @public
  */
 export function activeRequiredValues(
   model: FormModel,
@@ -80,7 +82,9 @@ export function activeRequiredValues(
   return required;
 }
 
-/** The fields of every entry of one list, in path order (full paths, `[*]` included). */
+/** The fields of every entry of one list, in path order (full paths, `[*]` included).
+ * @public
+ */
 export function listEntryFields(
   model: FormModel,
   listPath: string,
@@ -95,7 +99,9 @@ export function listEntryFields(
   return fields;
 }
 
-/** The entry record at `index` (the values map's own contract); missing entry = `{}`. */
+/** The entry record at `index` (the values map's own contract); missing entry = `{}`.
+ * @public
+ */
 export function listEntryValues(
   values: FormValues,
   listPath: string,
@@ -117,6 +123,7 @@ export function listEntryValues(
  * Replace (or append, when `index === entries.length`) one entry record and
  * return a NEW values map — the input is never mutated, so React state can
  * treat the result as the next snapshot.
+ * @public
  */
 export function withListEntry(
   values: FormValues,

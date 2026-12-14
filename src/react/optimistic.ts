@@ -45,7 +45,9 @@ import {
   type FormValues,
 } from "../forms/restconf-body.js";
 
-/** One problem, projected to plain data (code + message + why it stays pending). */
+/** One problem, projected to plain data (code + message + why it stays pending).
+ * @public
+ */
 export interface OptimisticProblem {
   path: string;
   code: string;
@@ -54,7 +56,9 @@ export interface OptimisticProblem {
   pending: boolean;
 }
 
-/** Local pass verdict: valid / invalid / indeterminate plus its problems. */
+/** Local pass verdict: valid / invalid / indeterminate plus its problems.
+ * @public
+ */
 export interface OptimisticLocalVerdict {
   status: "valid" | "invalid" | "indeterminate";
   problems: readonly OptimisticProblem[];
@@ -65,6 +69,7 @@ export interface OptimisticLocalVerdict {
  * an absent value means "untouched" and is skipped entirely. List entries
  * (arrays of records at the `[*]` path) are validated entry by entry with the
  * entry number attached to the problems.
+ * @public
  */
 function pushFieldProblems(
   problems: OptimisticProblem[],
@@ -147,7 +152,9 @@ function visitScope(
   }
 }
 
-/** Validate submitted values against the model's fields (local pass). */
+/** Validate submitted values against the model's fields (local pass).
+ * @public
+ */
 export function validateOptimisticValues(
   fields: readonly FormField[],
   values: FormValues,
@@ -162,7 +169,9 @@ export function validateOptimisticValues(
   return { status: localStatus, problems };
 }
 
-/** Outcome of one submit — plain data throughout (§211's reconcile shape). */
+/** Outcome of one submit — plain data throughout (§211's reconcile shape).
+ * @public
+ */
 export type OptimisticEditOutcome =
   | {
       kind: "blocked";
@@ -183,7 +192,9 @@ export type OptimisticEditOutcome =
       server: OptimisticServerFailure;
     };
 
-/** Server-side failure projected to plain data. */
+/** Server-side failure projected to plain data.
+ * @public
+ */
 export interface OptimisticServerFailure {
   message: string;
   name: string;
@@ -192,11 +203,15 @@ export interface OptimisticServerFailure {
   errorTag: string | undefined;
   errorPath: string | undefined;
   errorMessages: readonly string[];
-  /** 10.1.5 resolution of the server's error-path against the model — omitted when it cannot be resolved, never guessed. */
+  /** 10.1.5 resolution of the server's error-path against the model — omitted when it cannot be resolved, never guessed.
+   * @public
+   */
   fieldErrors?: RestconfErrorFieldTarget | undefined;
 }
 
-/** Options for {@link useOptimisticEdit}. */
+/** Options for {@link useOptimisticEdit}.
+ * @public
+ */
 export interface OptimisticEditOptions {
   client: RestconfClient | undefined;
   /** The form model converts values to the RFC 7951 body (§195 contract). */
@@ -215,26 +230,35 @@ export interface OptimisticEditOptions {
   /**
    * `invalid` (default) and `empty-body` always block; `indeterminate` submits
    * with its pending reasons visible so the server stays the authority.
+   * @public
    */
   onIndeterminate?: "submit" | "block" | undefined;
 }
 
-/** The last read of the edit target — fills `If-Match` when its path IS the target. */
+/** The last read of the edit target — fills `If-Match` when its path IS the target.
+ * @public
+ */
 export interface OptimisticReadContext {
-  /** The data-resource path the host read (exactly what `useRestconfResource` was pointed at). */
+  /** The data-resource path the host read (exactly what `useRestconfResource` was pointed at).
+   * @public
+   */
   path: readonly YangPathSegment[];
   /** ETag of that read (from the ready state); undefined → no header. */
   etag: string | undefined;
 }
 
-/** Per-submit overrides (If-Match etag, extra headers, a signal). */
+/** Per-submit overrides (If-Match etag, extra headers, a signal).
+ * @public
+ */
 export interface OptimisticSubmitOptions {
   etag?: string;
   headers?: Record<string, string>;
   signal?: AbortSignal;
 }
 
-/** Lifecycle of the last optimistic submit. */
+/** Lifecycle of the last optimistic submit.
+ * @public
+ */
 export type OptimisticEditState = {
   status: "idle" | "blocked" | "sending" | "done" | "failed";
   outcome: OptimisticEditOutcome | undefined;
@@ -372,7 +396,9 @@ function locationFailure(
   };
 }
 
-/** Reconcile a 2xx answer into the done/failed outcome (POST additionally re-parses Location). */
+/** Reconcile a 2xx answer into the done/failed outcome (POST additionally re-parses Location).
+ * @public
+ */
 function reconcileResponse(
   response: { status: number; headers: { get(name: string): string | null } },
   method: "PATCH" | "PUT" | "POST" | "DELETE",
@@ -490,7 +516,9 @@ function errorOutcome(
   };
 }
 
-/** Submit form values optimistically with local validation and reconciliation. */
+/** Submit form values optimistically with local validation and reconciliation.
+ * @public
+ */
 export function useOptimisticEdit(options: OptimisticEditOptions) {
   const [state, setState] = useState<OptimisticEditState>({
     status: "idle",

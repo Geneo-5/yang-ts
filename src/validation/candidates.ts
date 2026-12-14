@@ -24,7 +24,9 @@ export interface CandidateReason {
   source: YangStatement;
 }
 
-/** The verdict for a single candidate value, with every reason attached. */
+/** The verdict for a single candidate value, with every reason attached.
+ * @public
+ */
 export interface CandidateEvaluation {
   value: string;
   status: CandidateStatus;
@@ -497,7 +499,9 @@ function evaluateOneCandidate(
   return { value, status, reasons };
 }
 
-/** Evaluate every candidate value of a node against must/when constraints — allowed, blocked or indeterminate, never silently passed. */
+/** Evaluate every candidate value of a node against must/when constraints — allowed, blocked or indeterminate, never silently passed.
+ * @public
+ */
 export function evaluateCandidates(
   schema: CompiledYangSchema,
   instance: Document,

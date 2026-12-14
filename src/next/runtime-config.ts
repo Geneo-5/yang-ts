@@ -8,7 +8,9 @@
  */
 import { yangAssetUrl } from "./asset-url.js";
 
-/** Typed error naming the offending runtime-config key. */
+/** Typed error naming the offending runtime-config key.
+ * @public
+ */
 export class YangRuntimeConfigError extends Error {
   constructor(message: string) {
     super(message);
@@ -16,19 +18,25 @@ export class YangRuntimeConfigError extends Error {
   }
 }
 
-/** Validated runtime configuration (origin / root / schema URL). */
+/** Validated runtime configuration (origin / root / schema URL).
+ * @public
+ */
 export interface YangRuntimeConfig {
   /** Canonical origin (scheme://host[:port]); absent = the page's own origin. */
   restconfOrigin?: string | undefined;
   /** Absolute path, trailing slash stripped; absent = `/restconf`. */
   restconfRoot?: string | undefined;
-  /** Relative → prefixed through `yangAssetUrl`; absolute → kept as-is (http(s) only). */
+  /** Relative → prefixed through `yangAssetUrl`; absolute → kept as-is (http(s) only).
+   * @public
+   */
   schemaUrl?: string | undefined;
 }
 
 const KNOWN_KEYS = ["restconfOrigin", "restconfRoot", "schemaUrl"] as const;
 
-/** Validate and normalize a raw runtime-config object. */
+/** Validate and normalize a raw runtime-config object.
+ * @public
+ */
 export function parseYangRuntimeConfig(value: unknown): YangRuntimeConfig {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     throw new YangRuntimeConfigError(
@@ -93,7 +101,9 @@ function parseRoot(value: unknown): string {
   return normalized;
 }
 
-/** RFC 3986 §5: a URL reference; relative routes through yangAssetUrl, absolute must be http(s). */
+/** RFC 3986 §5: a URL reference; relative routes through yangAssetUrl, absolute must be http(s).
+ * @public
+ */
 function parseSchemaUrl(value: unknown): string {
   if (typeof value !== "string") {
     throw new YangRuntimeConfigError("schemaUrl must be a string");
@@ -115,17 +125,23 @@ function parseSchemaUrl(value: unknown): string {
   return yangAssetUrl(value);
 }
 
-/** Options for {@link loadYangRuntimeConfig}. */
+/** Options for {@link loadYangRuntimeConfig}.
+ * @public
+ */
 export interface YangRuntimeConfigOptions {
   /** Injected fetch (tests, custom transports); defaults to the ambient one. */
   fetchImpl?: typeof fetch;
   /** Drives the default file URL; absent = the inlined `NEXT_PUBLIC_BASE_PATH`. */
   basePath?: string;
-  /** Explicit origin — wins over the file, which wins over `location.origin`. */
+  /** Explicit origin — wins over the file, which wins over `location.origin`.
+   * @public
+   */
   origin?: string;
 }
 
-/** Runtime configuration resolved against the defaults. */
+/** Runtime configuration resolved against the defaults.
+ * @public
+ */
 export interface ResolvedYangRuntimeConfig {
   restconfOrigin: string;
   restconfRoot: string;
@@ -153,7 +169,9 @@ async function fetchConfig(
   }
 }
 
-/** A 404 means "no runtime config" — yield the defaults, requiring an origin. */
+/** A 404 means "no runtime config" — yield the defaults, requiring an origin.
+ * @public
+ */
 function defaultsFor404(
   options: YangRuntimeConfigOptions | undefined,
 ): ResolvedYangRuntimeConfig {
@@ -198,7 +216,9 @@ async function parseAndResolve(
   return resolved;
 }
 
-/** Fetch and resolve the runtime config file against the defaults. */
+/** Fetch and resolve the runtime config file against the defaults.
+ * @public
+ */
 export async function loadYangRuntimeConfig(
   url?: string,
   options?: YangRuntimeConfigOptions,

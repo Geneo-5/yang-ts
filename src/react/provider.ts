@@ -15,13 +15,16 @@ import type { CompiledYangSchema } from "../yang/compiler.js";
 /**
  * Plain serializable state: the compiled schema renders fine, errors become
  * text (never Error objects) so `JSON.stringify`/debuggers show honest values.
+ * @public
  */
 export type YangSchemaState =
   | { status: "loading" }
   | { status: "ready"; schema: CompiledYangSchema }
   | { status: "error"; error: string };
 
-/** Props for {@link YangProvider}: an already-compiled schema or a compile factory. */
+/** Props for {@link YangProvider}: an already-compiled schema or a compile factory.
+ * @public
+ */
 export interface YangProviderProps {
   /**
    * An already-compiled schema: the provider exposes it from the first render
@@ -39,7 +42,9 @@ export interface YangProviderProps {
 
 const YangSchemaContext = createContext<YangSchemaState | undefined>(undefined);
 
-/** Exposes a compiled schema; initialization happens in an effect, never in render. */
+/** Exposes a compiled schema; initialization happens in an effect, never in render.
+ * @public
+ */
 export function YangProvider(props: YangProviderProps): ReactElement {
   const { schema, compile, children } = props;
   const [state, setState] = useState<YangSchemaState>(() =>
@@ -88,7 +93,9 @@ export function YangProvider(props: YangProviderProps): ReactElement {
   );
 }
 
-/** Current schema state; using hooks outside a provider reports an explicit error state. */
+/** Current schema state; using hooks outside a provider reports an explicit error state.
+ * @public
+ */
 export function useYangSchema(): YangSchemaState {
   const value = useContext(YangSchemaContext);
   return (

@@ -18,11 +18,15 @@
  */
 import type { RestconfDataRequest, RestconfRpcRequest } from "./paths.js";
 
-/** A request either builder produces (data CRUD/HEAD or RPC POST). */
+/** A request either builder produces (data CRUD/HEAD or RPC POST).
+ * @public
+ */
 export type RestconfExecutableRequest =
   RestconfDataRequest | RestconfRpcRequest;
 
-/** Extra headers: static record or a per-request provider callback. */
+/** Extra headers: static record or a per-request provider callback.
+ * @public
+ */
 export type RestconfHeaderSource =
   | Readonly<Record<string, string>>
   | ((request: {
@@ -53,27 +57,38 @@ export interface RestconfClientOptions {
    * the default) and applies to idempotent methods only (GET/HEAD), on
    * transport failures, per-call timeouts and 5xx responses; cancellation
    * and 4xx never retry. `backoffMs` doubles after each failed try.
+   * @public
    */
   retry?: RestconfRetryOptions;
 }
 
-/** Retry policy for sends: total tries and a doubling base wait. */
+/** Retry policy for sends: total tries and a doubling base wait.
+ * @public
+ */
 export interface RestconfRetryOptions {
   /** Total tries; default 1 (no retry). */
   attempts?: number;
-  /** Base wait between tries, doubling each time; default 0. */
+  /** Base wait between tries, doubling each time; default 0.
+   * @public
+   */
   backoffMs?: number;
 }
 
-/** Minimal header lookup the caller uses for `Location`/`ETag`/`Last-Modified`. */
+/** Minimal header lookup the caller uses for `Location`/`ETag`/`Last-Modified`.
+ * @public
+ */
 export interface RestconfClientResponse {
   readonly status: number;
   headers: { get(name: string): string | null };
-  /** Parsed JSON body; `undefined` for 204 (and bodies the server left empty). */
+  /** Parsed JSON body; `undefined` for 204 (and bodies the server left empty).
+   * @public
+   */
   json(): Promise<unknown>;
 }
 
-/** RFC 8650 §3.3 Table 1 — general subscription error identities (event streams, first cut). */
+/** RFC 8650 §3.3 Table 1 — general subscription error identities (event streams, first cut).
+ * @public
+ */
 export type SubscribedNotificationError =
   | "dscp-unavailable"
   | "encoding-unsupported"
@@ -91,7 +106,9 @@ const SUBSCRIPTION_ERROR_IDS: ReadonlySet<string> = new Set([
   "replay-unsupported",
 ]);
 
-/** Derive the typed identity from an RFC 8650 §3.3 `error-app-tag` (`<module>:<identity>`). */
+/** Derive the typed identity from an RFC 8650 §3.3 `error-app-tag` (`<module>:<identity>`).
+ * @public
+ */
 function subscriptionErrorOf(
   appTag: string | undefined,
 ): SubscribedNotificationError | undefined {
@@ -108,7 +125,9 @@ function subscriptionErrorOf(
     : undefined;
 }
 
-/** Per-call sending overrides: conditional headers (`If-Match`, …), a signal replacing the base one, and a timeout (§203). */
+/** Per-call sending overrides: conditional headers (`If-Match`, …), a signal replacing the base one, and a timeout (§203).
+ * @public
+ */
 export interface RestconfSendOptions {
   headers?: Readonly<Record<string, string>>;
   signal?: AbortSignal;
@@ -116,9 +135,13 @@ export interface RestconfSendOptions {
   timeoutMs?: number;
 }
 
-/** The RESTCONF client: execute builder-produced requests through an injected fetch. */
+/** The RESTCONF client: execute builder-produced requests through an injected fetch.
+ * @public
+ */
 export interface RestconfClient {
-  /** Execute one builder-produced request through the injected fetch. */
+  /** Execute one builder-produced request through the injected fetch.
+   * @public
+   */
   send(
     request: RestconfExecutableRequest,
     extras?: RestconfSendOptions,
@@ -130,6 +153,7 @@ export interface RestconfClient {
  * CORS, DNS, offline). Because browsers hide the status and headers of
  * blocked responses, the message carries the checklist hint instead of the
  * generic "Failed to fetch"; the original error stays reachable as `cause`.
+ * @public
  */
 export class RestconfNetworkError extends Error {
   constructor(cause: unknown) {
@@ -149,7 +173,9 @@ export class RestconfNetworkError extends Error {
  * `ietf-restconf:errors` payload, the first error entry's fields populate
  * `errorType`/`errorTag`/`errorPath` and `errorMessages` lists every entry's
  * message; other bodies keep only the status and the raw complaint.
- */
+ 
+ * @public
+*/
 export class RestconfRequestError extends Error {
   readonly status: number;
   readonly errorType: string | undefined;
@@ -189,6 +215,7 @@ export class RestconfRequestError extends Error {
  * (§5.1). Typed separately from the generic request error so the hook can
  * report "listing unsupported" instead of a request failure; `parameter`
  * names the rejected query parameter.
+ * @public
  */
 export class RestconfListingUnsupportedError extends RestconfRequestError {
   readonly parameter: string;
@@ -283,7 +310,9 @@ async function typedError(
   );
 }
 
-/** 10.4.9.6 — upgrade a tagged listing read's 400 invalid-value into the typed listing-unsupported error. */
+/** 10.4.9.6 — upgrade a tagged listing read's 400 invalid-value into the typed listing-unsupported error.
+ * @public
+ */
 function listingUnsupportedError(
   request: RestconfExecutableRequest,
   status: number,
@@ -306,7 +335,9 @@ function listingUnsupportedError(
  * Create the client. `baseUrl` is the server origin (or any base the
  * request-builder paths attach to); a request `path` must be usable as a
  * root-relative suffix.
- */
+ 
+ * @public
+*/
 export function createRestconfClient(
   options: RestconfClientOptions,
 ): RestconfClient {

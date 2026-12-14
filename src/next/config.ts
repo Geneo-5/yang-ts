@@ -14,7 +14,9 @@
  * and `new Worker(new URL(…))` are handled by the bundler — see doc/NEXTJS.md.
  */
 
-/** Next.js config shape accepted by {@link withYangEngine} (any key passes through). */
+/** Next.js config shape accepted by {@link withYangEngine} (any key passes through).
+ * @public
+ */
 export interface YangNextConfig {
   /** Any Next.js config key passes through unchanged. */
   [key: string]: unknown;
@@ -25,7 +27,9 @@ export interface YangNextConfig {
   env?: { [key: string]: unknown } | undefined;
 }
 
-/** Options for {@link withYangEngine}. */
+/** Options for {@link withYangEngine}.
+ * @public
+ */
 export interface WithYangEngineOptions {
   /**
    * The site is served under a sub-path (device or gateway): applied to
@@ -53,7 +57,9 @@ function imagesBlock(config: YangNextConfig): void {
   config.images = images;
 }
 
-/** One source feeds basePath, assetPrefix and the inlined constant the browser reads (yangAssetUrl). */
+/** One source feeds basePath, assetPrefix and the inlined constant the browser reads (yangAssetUrl).
+ * @public
+ */
 function applyBasePath(config: YangNextConfig, basePath: string): void {
   if (config.basePath === undefined) {
     config.basePath = basePath;
@@ -69,7 +75,9 @@ function applyBasePath(config: YangNextConfig, basePath: string): void {
   config.env = env;
 }
 
-/** Wire a static-export Next.js config for the engine (images unoptimized, basePath propagation). */
+/** Wire a static-export Next.js config for the engine (images unoptimized, basePath propagation).
+ * @public
+ */
 export function withYangEngine(
   nextConfig: YangNextConfig | undefined = undefined,
   options: WithYangEngineOptions = {},

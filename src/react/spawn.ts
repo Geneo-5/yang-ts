@@ -8,7 +8,9 @@
  */
 import type { YangRunnerOptions } from "./runner.js";
 
-/** Spawn the module worker next to its own chunk (bundler-recognized spelling). */
+/** Spawn the module worker next to its own chunk (bundler-recognized spelling).
+ * @public
+ */
 export function spawnYangWorker(options?: { name?: string }): Worker {
   // `type` must stay static (Vite/webpack parse this shape literally); any
   // dynamic spawn options come after it.

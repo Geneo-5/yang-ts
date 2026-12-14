@@ -8,6 +8,7 @@
  * Takes a path relative to `public/` and returns `<basePath>/<path>` with no
  * scheme or origin — no double slash; an empty basePath gives `/<path>`. An
  * absolute `http(s)://` or protocol-relative URL passes through untouched.
+ * @public
  */
 export function yangAssetUrl(
   path: string,

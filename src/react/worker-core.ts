@@ -22,14 +22,18 @@ import type {
   YangWorkerSchemaPayload,
 } from "./worker-protocol.js";
 
-/** The host supplies the DOM parser (browser `DOMParser`, xmldom in tests/SSR). */
+/** The host supplies the DOM parser (browser `DOMParser`, xmldom in tests/SSR).
+ * @public
+ */
 export interface YangTaskEnvironment {
   parseXml(text: string): Document;
   /** Optional cooperative cancellation for `validate` (checked at every element visit). */
   signal?: AbortSignal | undefined;
 }
 
-/** Compiled schema (incl. diagnostics) for a set of inline sources. */
+/** Compiled schema (incl. diagnostics) for a set of inline sources.
+ * @public
+ */
 export async function compileSources(
   request: YangCompileRequest,
 ): Promise<YangCompileResult> {
@@ -111,7 +115,9 @@ async function handleCandidates(
   );
 }
 
-/** Dispatch one request to the engine; throws on unknown kinds (protocol bugs are loud). */
+/** Dispatch one request to the engine; throws on unknown kinds (protocol bugs are loud).
+ * @public
+ */
 export async function handleYangTask(
   request: YangWorkerRequest,
   env: YangTaskEnvironment,
@@ -144,7 +150,9 @@ export async function handleYangTask(
   );
 }
 
-/** Error the runner recognizes as a cancelled task (maps to a `cancelled` reply). */
+/** Error the runner recognizes as a cancelled task (maps to a `cancelled` reply).
+ * @public
+ */
 export class YangTaskCancelledError extends Error {
   constructor() {
     super("YANG worker task cancelled");

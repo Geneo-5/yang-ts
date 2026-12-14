@@ -15,9 +15,13 @@ import {
 } from "./cross-reference.js";
 export type { FormCrossReference } from "./cross-reference.js";
 
-/** Verdict of a field value: valid, invalid, or indeterminate (unevaluable — never silently passed). */
+/** Verdict of a field value: valid, invalid, or indeterminate (unevaluable — never silently passed).
+ * @public
+ */
 export type FormValidationStatus = "valid" | "invalid" | "indeterminate";
-/** The native control a field maps to: text, number, boolean, enum, bits, or unsupported (free-form fallback). */
+/** The native control a field maps to: text, number, boolean, enum, bits, or unsupported (free-form fallback).
+ * @public
+ */
 export type FormControlKind =
   "text" | "number" | "boolean" | "enum" | "bits" | "unsupported";
 
@@ -61,7 +65,9 @@ export interface FormFieldRestrictions {
   bases: string[];
   /** bits with RFC 7950 §9.7.6 positions: explicit or declaration order in the base bits type. */
   bits: FormBitRestriction[];
-  /** union member descriptors when the field's type is a union. */
+  /** union member descriptors when the field's type is a union.
+   * @public
+   */
   unionMembers?: FormUnionMember[];
 }
 export interface FormError {
@@ -74,7 +80,9 @@ export interface FormValidationResult {
   errors: FormError[];
   pending: FormConstraint[];
 }
-/** One form field: its control, type restrictions, constraints and source link — the unit the React layer renders. */
+/** One form field: its control, type restrictions, constraints and source link — the unit the React layer renders.
+ * @public
+ */
 export interface FormField {
   name: string;
   path: string;
@@ -129,10 +137,14 @@ export interface FormModel {
   /** Per top-level node module map (`name` → module): qualifiers for RESTCONF JSON bodies of multi-module schemas. */
   topModules?: Readonly<Record<string, string>>;
   choices: readonly FormChoice[];
-  /** Module-level limitations are explicit; callers should not imply full YANG validation. */
+  /** Module-level limitations are explicit; callers should not imply full YANG validation.
+   * @public
+   */
   completeness: "type-validation-with-pending-yang-constraints";
 }
-/** One RPC or action exposed by the model: its label, input/output fields and source link. */
+/** One RPC or action exposed by the model: its label, input/output fields and source link.
+ * @public
+ */
 export interface FormRpcOperation {
   kind: "rpc" | "action";
   name: string;
@@ -162,6 +174,7 @@ export interface FormModelOptions {
  * compiler's feature knowledge (feature-gated enum/bit options are dropped);
  * feature-gated nodes survive as `if-feature` pending constraints unless the
  * schema was compiled with an `enabledFeatures` set.
+ * @public
  */
 export function createFormModel(
   input: CompiledYangSchema | YangModule,
@@ -209,7 +222,9 @@ function isCompiledSchema(
   );
 }
 
-/** Compile a raw module (with its import closure) so the form model walks compiled nodes (§87). */
+/** Compile a raw module (with its import closure) so the form model walks compiled nodes (§87).
+ * @public
+ */
 function schemaOfModule(
   module: YangModule,
   options: FormModelOptions,
@@ -232,7 +247,9 @@ function schemaOfModule(
   return compileYangModules(moduleSet, {});
 }
 
-/** Validate requiredness and the built-in type/restrictions we can evaluate safely. */
+/** Validate requiredness and the built-in type/restrictions we can evaluate safely.
+ * @public
+ */
 export function validateFormValue(
   field: FormField,
   value: unknown,
@@ -252,6 +269,7 @@ const valueValidator = createValueValidator({ validateCrossReference });
  * a valid lexical form for the type or the type has no canonical check here
  * (leafref needs its target context; identityref and instance-identifier
  * intentionally have no canonical form under RFC 7950 §§9.10.4/9.13.3).
+ * @public
  */
 
 function canonicalBoolean(value: unknown): string | undefined {
@@ -363,7 +381,9 @@ function canonicalIntegerLike(
   return integerCanonical(value, bounds);
 }
 
-/** Canonical string form of a field value — the exact form the RESTCONF body carries (or `undefined` when unevaluable). */
+/** Canonical string form of a field value — the exact form the RESTCONF body carries (or `undefined` when unevaluable).
+ * @public
+ */
 export function canonicalFormOf(
   field: FormField,
   value: unknown,

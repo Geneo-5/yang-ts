@@ -19,14 +19,18 @@ export const COMPILED_SCHEMA_FORMAT = "yang-browser-engine/compiled-schema";
 /** Bump when the CompiledYangSchema shape changes incompatibly. */
 export const COMPILED_SCHEMA_VERSION = 1;
 
-/** Versioned JSON envelope wrapping a compiled schema — the build-time artifact the browser loads. */
+/** Versioned JSON envelope wrapping a compiled schema — the build-time artifact the browser loads.
+ * @public
+ */
 export interface CompiledSchemaJson {
   format: string;
   version: number;
   schema: CompiledYangSchema;
 }
 
-/** Thrown when a serialized payload is not a well-formed compiled-schema envelope (bad format, version, structure or value). */
+/** Thrown when a serialized payload is not a well-formed compiled-schema envelope (bad format, version, structure or value).
+ * @public
+ */
 export class CompiledSchemaFormatError extends Error {
   constructor(
     readonly code: "format" | "version" | "structure" | "unsupported-value",
@@ -168,6 +172,7 @@ function cloneData(
  * `CompiledSchemaFormatError` with code `unsupported-value` when the schema
  * carries anything a JSON file cannot (functions, DOM nodes, symbols,
  * non-finite numbers) rather than silently dropping it.
+ * @public
  */
 export function serializeCompiledSchema(
   schema: CompiledYangSchema,
@@ -461,6 +466,7 @@ function revModule(value: unknown, where: string): YangModule {
  * `version` (older or newer payload — recompile with the matching release)
  * or `structure` (payload does not match the compiled schema shape) so
  * callers can distinguish a stale artifact from genuine corruption.
+ * @public
  */
 function requireArrayField(
   rawSchema: Record<string, unknown>,
@@ -515,7 +521,9 @@ function revMountPoints(raw: unknown): Record<string, CompiledSchemaNode[]> {
   }
   return mountPoints;
 }
-/** Reverse of {@link serializeCompiledSchema}: validates the envelope strictly and returns the compiled schema. Throws {@link CompiledSchemaFormatError} on any malformed input. */
+/** Reverse of {@link serializeCompiledSchema}: validates the envelope strictly and returns the compiled schema. Throws {@link CompiledSchemaFormatError} on any malformed input.
+ * @public
+ */
 export function deserializeCompiledSchema(
   payload: unknown,
 ): CompiledYangSchema {

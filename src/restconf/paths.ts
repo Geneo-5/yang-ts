@@ -6,14 +6,20 @@ import type {
   CompiledYangSchema,
 } from "../yang/compiler.js";
 
-/** A scalar value usable in a YANG path key — string, number, bigint or boolean. */
+/** A scalar value usable in a YANG path key — string, number, bigint or boolean.
+ * @public
+ */
 export type RestconfScalar = string | number | bigint | boolean;
-/** One list key: its YANG identifier and scalar value. */
+/** One list key: its YANG identifier and scalar value.
+ * @public
+ */
 export interface YangPathKey {
   name: string;
   value: RestconfScalar;
 }
-/** One segment of a YANG path: node name, declaring module, list keys and (for leaf-lists) the instance value. */
+/** One segment of a YANG path: node name, declaring module, list keys and (for leaf-lists) the instance value.
+ * @public
+ */
 export interface YangPathSegment {
   /** YANG identifier. */
   name: string;
@@ -21,11 +27,15 @@ export interface YangPathSegment {
   module: string;
   /** List keys in the order declared by the YANG key statement. */
   keys?: readonly YangPathKey[];
-  /** Leaf-list instance value, when this segment identifies one instance. */
+  /** Leaf-list instance value, when this segment identifies one instance.
+   * @public
+   */
   leafListValue?: RestconfScalar;
 }
 
-/** Standard NMDA datastores from ietf-datastores, or a module-qualified extension identity. */
+/** Standard NMDA datastores from ietf-datastores, or a module-qualified extension identity.
+ * @public
+ */
 export type RestconfDatastore =
   | "ietf-datastores:operational"
   | "ietf-datastores:running"
@@ -70,7 +80,9 @@ function xpathString(value: string): string {
   return `concat(${args.join(",")})`;
 }
 
-/** Convert a schema-node path to an absolute YANG XPath expression. */
+/** Convert a schema-node path to an absolute YANG XPath expression.
+ * @public
+ */
 export function nodeToXPath(
   contextModule: YangModule,
   path: readonly YangPathSegment[],
@@ -107,7 +119,9 @@ function encodeKeyValue(value: RestconfScalar): string {
 /**
  * Convert schema/data path segments to an RFC 8040 data resource URI path.
  * This is a RESTCONF URI, not an XPath expression.
- */
+ 
+ * @public
+*/
 export function nodeToRestconfDataPath(
   path: readonly YangPathSegment[],
   restconfRoot = "/restconf",
@@ -192,6 +206,7 @@ function schemaChild(
  * builtins become JS values, everything else stays a string. Output normalizes
  * like the builder — qualification on the first segment only, module carried
  * on every segment.
+ * @public
  */
 export function parseRestconfDataPath(
   url: string | URL,
@@ -308,7 +323,9 @@ function parseDataPathSegment(
   return { segment, children: node.children };
 }
 
-/** Parse a POST/PUT `Location` header back into path segments (RFC 8040 §4.4.1). */
+/** Parse a POST/PUT `Location` header back into path segments (RFC 8040 §4.4.1).
+ * @public
+ */
 export function parseLocationHeader(
   location: string,
   schema: CompiledYangSchema,
@@ -317,7 +334,9 @@ export function parseLocationHeader(
   return parseRestconfDataPath(location, schema, restconfRoot);
 }
 
-/** Build a RFC 8527 datastore resource path, optionally followed by a data-node path. */
+/** Build a RFC 8527 datastore resource path, optionally followed by a data-node path.
+ * @public
+ */
 export function nodeToRestconfDatastorePath(
   datastore: RestconfDatastore,
   path: readonly YangPathSegment[] = [],
@@ -336,7 +355,9 @@ export function nodeToRestconfDatastorePath(
   return `${root}${dataPath.slice(`${pathRoot(restconfRoot)}/data`.length)}`;
 }
 
-/** RFC 8040 operation resource for a YANG rpc statement. */
+/** RFC 8040 operation resource for a YANG rpc statement.
+ * @public
+ */
 export function restconfRpcPath(
   operation: Pick<FormRpcOperation, "module" | "name">,
   restconfRoot = "/restconf",
@@ -344,7 +365,9 @@ export function restconfRpcPath(
   return `${pathRoot(restconfRoot)}/operations/${operation.module}:${operation.name}`;
 }
 
-/** A built RFC 8040 JSON RPC request — POST, yang-data content type, optional body. */
+/** A built RFC 8040 JSON RPC request — POST, yang-data content type, optional body.
+ * @public
+ */
 export interface RestconfRpcRequest {
   method: "POST";
   path: string;
@@ -359,7 +382,9 @@ export interface RestconfRpcRequest {
  * RESTCONF query parameters (RFC 8040 §4.8), typed so a typo or a parameter on
  * the wrong method is refused client-side. Vendor parameters must carry an
  * `x-` prefix (RFC 8040 §4.8 recommends prefixing server extensions).
- */
+ 
+ * @public
+*/
 export interface RestconfQueryParameters {
   content?: "config" | "nonconfig" | "all";
   depth?: number | "unbounded";
@@ -410,7 +435,9 @@ function fieldsExprSubSelector(
   return innerEnd + 1;
 }
 
-/** End index of a fields expression at `pos`, or -1 (RFC 8040 §4.8.3 grammar, depth-capped). */
+/** End index of a fields expression at `pos`, or -1 (RFC 8040 §4.8.3 grammar, depth-capped).
+ * @public
+ */
 function fieldsExprEnd(expr: string, pos: number, depth: number): number {
   if (depth > 8) {
     return -1;
@@ -443,7 +470,9 @@ function isValidFieldsExpr(expr: string): boolean {
   return end === expr.length && end > 0;
 }
 
-/** Build a RFC 8040 §4.8.3 `fields` expression from a list of selections (paths or sub-selectors). */
+/** Build a RFC 8040 §4.8.3 `fields` expression from a list of selections (paths or sub-selectors).
+ * @public
+ */
 export function buildRestconfFields(selections: readonly string[]): string {
   if (selections.length === 0) {
     throw new Error("buildRestconfFields requires at least one selection");
@@ -655,7 +684,9 @@ function withQuery(
   encodeQueryEntries(entries, parameters);
   return parameters.length ? `${path}?${parameters.join("&")}` : path;
 }
-/** A built data CRUD/HEAD request — method, path, headers, optional body and listing marker. */
+/** A built data CRUD/HEAD request — method, path, headers, optional body and listing marker.
+ * @public
+ */
 export interface RestconfDataRequest {
   method: "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE";
   path: string;
@@ -668,7 +699,9 @@ export interface RestconfDataRequest {
   listing?: { parameter: string };
 }
 
-/** Prepare RFC 8527 datastore operations. HEAD is useful for NMDA capability probing. */
+/** Prepare RFC 8527 datastore operations. HEAD is useful for NMDA capability probing.
+ * @public
+ */
 export function createRestconfDatastoreRequest(
   method: RestconfDataRequest["method"],
   datastore: RestconfDatastore,
@@ -740,7 +773,9 @@ function validateDatastoreRequest(
   validateWithOrigin(method, query, datastore);
 }
 
-/** Probe whether a server exposes the mandatory NMDA operational datastore (RFC 8527 §2). */
+/** Probe whether a server exposes the mandatory NMDA operational datastore (RFC 8527 §2).
+ * @public
+ */
 export function createRestconfNmdaProbeRequest(
   restconfRoot = "/restconf",
 ): RestconfDataRequest {
@@ -779,6 +814,7 @@ function dataRequest(
  * container/list resources, a scalar (or an array of scalars) when a top-level
  * leaf or leaf-list is itself the resource (RFC 8040 PUT/PATCH targets any
  * data resource, not only containers).
+ * @public
  */
 export type RestconfResourceData =
   Record<string, unknown> | number | boolean | string | readonly unknown[];
@@ -797,7 +833,9 @@ function dataEnvelope(
   return { [`${module}:${name}`]: data };
 }
 
-/** Prepare a GET request for a data resource or collection. */
+/** Prepare a GET request for a data resource or collection.
+ * @public
+ */
 export function createRestconfGetRequest(
   path: readonly YangPathSegment[] = [],
   restconfRoot = "/restconf",
@@ -812,7 +850,9 @@ export function createRestconfGetRequest(
   );
 }
 
-/** Options for {@link createRestconfListingRequest} — root, content and host query parameters. */
+/** Options for {@link createRestconfListingRequest} — root, content and host query parameters.
+ * @public
+ */
 export interface RestconfListingRequestOptions {
   restconfRoot?: string;
   content?: "config" | "nonconfig" | "all";
@@ -853,6 +893,7 @@ function schemaNodeAt(
  * §4.8.2, §B.3.2/erratum 6473), so `fields` (§4.8.3) is what forces the keys
  * in. Identifiers are module-qualified where §3.5.3.1 requires it (a list
  * defined in a module other than its parent, or under the datastore).
+ * @public
  */
 function resolveListNode(
   schema: CompiledYangSchema,
@@ -887,7 +928,9 @@ function qualifiedKeyRefs(listNode: CompiledSchemaNode): string[] {
   });
 }
 
-/** Build an RFC 8040 listing-read request — fields expression owned by the read, depth rides the host query. */
+/** Build an RFC 8040 listing-read request — fields expression owned by the read, depth rides the host query.
+ * @public
+ */
 export function createRestconfListingRequest(
   parentPath: readonly YangPathSegment[],
   list: string,
@@ -929,7 +972,9 @@ export function createRestconfListingRequest(
  * the decoder never invents keys. An entry missing a key leaf is returned as
  * `incomplete` with `undefined` in its place, never repaired.
  */
-/** One entry of a listing read: its key values (aligned with the key order) and a complete/incomplete verdict — never repaired. */
+/** One entry of a listing read: its key values (aligned with the key order) and a complete/incomplete verdict — never repaired.
+ * @public
+ */
 export interface RestconfListEntry {
   /** Key values aligned with the list's key-statement order; `undefined` for a key leaf the entry omits. */
   keys: readonly unknown[];
@@ -974,7 +1019,9 @@ export function findSchemaListNode(
   return node;
 }
 
-/** Locate the list member: at the root (datastore shape) or one level down (parent shape). Throws on ambiguity. */
+/** Locate the list member: at the root (datastore shape) or one level down (parent shape). Throws on ambiguity.
+ * @public
+ */
 function locateListMember(
   body: Record<string, unknown>,
   list: string,
@@ -1006,7 +1053,9 @@ function locateListMember(
   return matches[0];
 }
 
-/** Read and decode a listing-read response into key-aligned entries — incomplete entries kept, never repaired. */
+/** Read and decode a listing-read response into key-aligned entries — incomplete entries kept, never repaired.
+ * @public
+ */
 export function readRestconfListEntries(
   body: unknown,
   list: string,
@@ -1044,7 +1093,9 @@ export function readRestconfListEntries(
   });
 }
 
-/** Create a child resource by POSTing it to its parent resource (RFC 8040 §4.4.1). */
+/** Create a child resource by POSTing it to its parent resource (RFC 8040 §4.4.1).
+ * @public
+ */
 export function createRestconfAddRequest(
   parentPath: readonly YangPathSegment[],
   resource: { module: string; name: string; data: RestconfResourceData },
@@ -1061,7 +1112,9 @@ export function createRestconfAddRequest(
   );
 }
 
-/** Delete the target data resource (RFC 8040 §4.7). */
+/** Delete the target data resource (RFC 8040 §4.7).
+ * @public
+ */
 export function createRestconfDeleteRequest(
   path: readonly YangPathSegment[],
   restconfRoot = "/restconf",
@@ -1079,7 +1132,9 @@ export function createRestconfDeleteRequest(
   );
 }
 
-/** Create or replace the target data resource using PUT (RFC 8040 §4.5). */
+/** Create or replace the target data resource using PUT (RFC 8040 §4.5).
+ * @public
+ */
 export function createRestconfSetRequest(
   path: readonly YangPathSegment[],
   resource: { module: string; name: string; data: RestconfResourceData },
@@ -1102,6 +1157,7 @@ export function createRestconfSetRequest(
 /**
  * Merge supplied nodes into an existing data resource using plain PATCH.
  * RESTCONF POST creates a child resource; PATCH is the partial update method.
+ * @public
  */
 export function createRestconfUpdateRequest(
   path: readonly YangPathSegment[],
@@ -1122,7 +1178,9 @@ export function createRestconfUpdateRequest(
   );
 }
 
-/** Extract one module-qualified node from a RESTCONF JSON response body. */
+/** Extract one module-qualified node from a RESTCONF JSON response body.
+ * @public
+ */
 export function readRestconfData(
   response: unknown,
   module: string,
@@ -1140,6 +1198,7 @@ export function readRestconfData(
  * list keys included. The input wrapper follows the action's own module.
  * The parent path must structurally match the action's schema ancestors; list
  * keys are caller-supplied per instance.
+ * @public
  */
 function validateActionParentPath(
   operation: FormRpcOperation,
@@ -1161,7 +1220,9 @@ function validateActionParentPath(
   }
 }
 
-/** Build an RFC 8040 action request — POST to the action resource, with the parent path folded in. */
+/** Build an RFC 8040 action request — POST to the action resource, with the parent path folded in.
+ * @public
+ */
 export function createRestconfActionRequest(
   operation: FormRpcOperation,
   parentPath: readonly YangPathSegment[],
@@ -1197,7 +1258,9 @@ export function createRestconfActionRequest(
   };
 }
 
-/** Prepare an RFC 8040 JSON RPC request body; it does not send the request. */
+/** Prepare an RFC 8040 JSON RPC request body; it does not send the request.
+ * @public
+ */
 export function createRestconfRpcRequest(
   operation: FormRpcOperation,
   input?: Record<string, unknown>,
@@ -1230,7 +1293,9 @@ export function createRestconfRpcRequest(
   };
 }
 
-/** Extract the RFC 8040 JSON output wrapper from a successful RPC response. */
+/** Extract the RFC 8040 JSON output wrapper from a successful RPC response.
+ * @public
+ */
 export function readRestconfRpcOutput(
   operation: FormRpcOperation,
   response: unknown,

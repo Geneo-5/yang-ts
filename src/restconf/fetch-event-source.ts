@@ -13,7 +13,9 @@ import type { RestconfReconnectOptions } from "./notifications.js";
 import { createSseLifecycle } from "./sse-lifecycle.js";
 import { createSseFrameParser } from "./sse-frames.js";
 
-/** One decoded SSE frame: the accumulated `data` and the persistent stream `id`. */
+/** One decoded SSE frame: the accumulated `data` and the persistent stream `id`.
+ * @public
+ */
 export interface FetchEventSourceMessage {
   /** The accumulated `data` of one frame (lines joined with a newline). */
   data: string;
@@ -21,7 +23,9 @@ export interface FetchEventSourceMessage {
   id?: string;
 }
 
-/** Options for {@link createFetchEventSource} — URL, headers, credentials, signal, fetch injection and reconnect pacing. */
+/** Options for {@link createFetchEventSource} — URL, headers, credentials, signal, fetch injection and reconnect pacing.
+ * @public
+ */
 export interface FetchEventSourceOptions {
   /** Stream URL (absolute). */
   url: string;
@@ -33,22 +37,30 @@ export interface FetchEventSourceOptions {
   signal?: AbortSignal;
   /** Fetch implementation; falls back to `globalThis.fetch` at call time. */
   fetchImpl?: typeof fetch;
-  /** Reconnect pacing (capped exponential, same shape as the stream wrapper). */
+  /** Reconnect pacing (capped exponential, same shape as the stream wrapper).
+   * @public
+   */
   reconnect?: RestconfReconnectOptions;
 }
 
-/** A fetch-based EventSource stand-in: `onopen`/`onmessage`/`onerror` handlers, `lastEventId` and an idempotent `close()`. */
+/** A fetch-based EventSource stand-in: `onopen`/`onmessage`/`onerror` handlers, `lastEventId` and an idempotent `close()`.
+ * @public
+ */
 export interface FetchEventSource {
   onopen: (() => void) | null;
   onmessage: ((message: FetchEventSourceMessage) => void) | null;
   onerror: (() => void) | null;
   /** The last `id` the server sent (persists across frames without one). */
   readonly lastEventId: string | undefined;
-  /** Stop the subscription (idempotent); later frames are ignored. */
+  /** Stop the subscription (idempotent); later frames are ignored.
+   * @public
+   */
   close(): void;
 }
 
-/** Create a fetch-based EventSource — works where the native `EventSource` cannot (custom headers, credentials, abort). */
+/** Create a fetch-based EventSource — works where the native `EventSource` cannot (custom headers, credentials, abort).
+ * @public
+ */
 export function createFetchEventSource(
   options: FetchEventSourceOptions,
 ): FetchEventSource {

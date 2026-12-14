@@ -1354,7 +1354,7 @@ export type YangWidget = "switch" | "presence" | "radio-group" | "select" | "che
 
 // Warnings were encountered during analysis:
 //
-// src/restconf/paths.ts:1050:45 - (ae-forgotten-export) The symbol "RestconfResourceData" needs to be exported by the entry point index.d.ts
+// src/restconf/paths.ts:1101:45 - (ae-forgotten-export) The symbol "RestconfResourceData" needs to be exported by the entry point index.d.ts
 
 // (No @packageDocumentation comment for this package)
 

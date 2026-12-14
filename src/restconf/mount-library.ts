@@ -21,20 +21,28 @@ import {
   type YangPathSegment,
 } from "./paths.js";
 
-/** Which resource answered: the RFC 8525 `content-id` (yang-library) or the RFC 7895 `module-set-id` (modules-state). */
+/** Which resource answered: the RFC 8525 `content-id` (yang-library) or the RFC 7895 `module-set-id` (modules-state).
+ * @public
+ */
 export type MountedLibraryFlavour = "yang-library" | "modules-state";
 
-/** YANG Library resolved for a mounted instance. */
+/** YANG Library resolved for a mounted instance.
+ * @public
+ */
 export interface MountedYangLibrary {
   /** Flattened modules/submodules of the instance's YANG Library. */
   inventory: YangLibraryInventory;
   /** `content-id` (RFC 8525) or `module-set-id` (RFC 7895); absent when the payload carries neither. */
   id?: string;
-  /** Which resource answered — the cache id's meaning depends on it. */
+  /** Which resource answered — the cache id's meaning depends on it.
+   * @public
+   */
   flavour: MountedLibraryFlavour;
 }
 
-/** Options for {@link readMountedYangLibrary}. */
+/** Options for {@link readMountedYangLibrary}.
+ * @public
+ */
 export interface ReadMountedYangLibraryOptions {
   /** Fixed YANG Library resource leaf to probe; overrides the (e) order. */
   libraryResource?: string;
@@ -101,6 +109,7 @@ function libraryId(
  * `undefined` when the instance carries no library data (every probe 404s —
  * including a fixed `libraryResource`); any other failure propagates, so the
  * preparation step can map it to `unavailable` with the reason.
+ * @public
  */
 export async function readMountedYangLibrary(
   client: RestconfClient,

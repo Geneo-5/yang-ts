@@ -285,7 +285,9 @@ function topListBody(
   return true;
 }
 
-/** Build the RESTCONF request body from a values map — full field paths to values (or list paths to entry records), grouped under the model's top nodes. */
+/** Build the RESTCONF request body from a values map — full field paths to values (or list paths to entry records), grouped under the model's top nodes.
+ * @public
+ */
 export function formValuesToRestconfBody(
   model: FormModel,
   values: FormValues,
@@ -315,6 +317,7 @@ export function formValuesToRestconfBody(
  * Build the RFC 7951 input object for one RPC/action operation (without the
  * `module:input` wrapper — `createRestconfRpcRequest` / `createRestconfActionRequest` add it).
  * The prefix follows the operation's full schema path, so nested actions work too.
+ * @public
  */
 export function formInputToRestconfBody(
   operation: FormRpcOperation,
@@ -340,6 +343,7 @@ export interface FormPathOptions {
  * Map a form path (`/top/items[*]/v`, the `FormField.path` shape) to
  * `YangPathSegment[]` for the RESTCONF request builders; every step is
  * module-qualified with the given module (form models are single-module).
+ * @public
  */
 export function formPathToYangPathSegments(
   path: string,

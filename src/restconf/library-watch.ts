@@ -15,20 +15,28 @@ import {
   type RestconfNotificationStream,
 } from "./notifications.js";
 
-/** Which resource answered: the RFC 8525 `content-id` (yang-library) or the RFC 7895 `module-set-id` (modules-state). */
+/** Which resource answered: the RFC 8525 `content-id` (yang-library) or the RFC 7895 `module-set-id` (modules-state).
+ * @public
+ */
 export type LibraryFlavour = "yang-library" | "modules-state";
 
-/** A device's YANG Library identity: the id leaf plus the flavour that produced it. */
+/** A device's YANG Library identity: the id leaf plus the flavour that produced it.
+ * @public
+ */
 export interface YangLibraryId {
   id: string;
   flavour: LibraryFlavour;
 }
 
-/** Options for {@link readYangLibraryId}. */
+/** Options for {@link readYangLibraryId}.
+ * @public
+ */
 export interface ReadYangLibraryIdOptions {
   /** `'auto'` (default) detects the flavour first; an explicit flavour skips detection. */
   libraryResource?: string;
-  /** RESTCONF root; default `/restconf`. */
+  /** RESTCONF root; default `/restconf`.
+   * @public
+   */
   restconfRoot?: string;
 }
 
@@ -150,7 +158,9 @@ async function leafFor(
   return { id, flavour };
 }
 
-/** Read the device's YANG Library id through the RESTCONF client. */
+/** Read the device's YANG Library id through the RESTCONF client.
+ * @public
+ */
 export async function readYangLibraryId(
   client: RestconfClient,
   options: ReadYangLibraryIdOptions = {},
@@ -164,7 +174,9 @@ export async function readYangLibraryId(
   return leafFor(client, root, flavour);
 }
 
-/** Options for {@link watchYangLibrary}. */
+/** Options for {@link watchYangLibrary}.
+ * @public
+ */
 export interface WatchYangLibraryOptions {
   /** Poll interval; default 60 000, clamped to at least 1 000. */
   intervalMs?: number;
@@ -194,6 +206,7 @@ export interface WatchYangLibraryOptions {
  * arrives. The payload is never trusted — every matching notification triggers a
  * fresh read and the usual compare runs. Discovery failure degrades to plain
  * polling silently; `false` disables the trigger explicitly.
+ * @public
  */
 export interface WatchYangLibraryTrigger {
   /** Origin of the server, e.g. `https://host`. */
@@ -206,11 +219,15 @@ export interface WatchYangLibraryTrigger {
   createEventSource?: (url: string) => EventSource;
   /** Requested encoding of the stream access entry; default `json`. */
   encoding?: "xml" | "json";
-  /** Bare notification names to react to; default both library notifications. */
+  /** Bare notification names to react to; default both library notifications.
+   * @public
+   */
   notifications?: readonly string[];
 }
 
-/** Start polling; returns a stop function (also bound to `signal`). */
+/** Start polling; returns a stop function (also bound to `signal`).
+ * @public
+ */
 export function watchYangLibrary(
   client: RestconfClient,
   options: WatchYangLibraryOptions,

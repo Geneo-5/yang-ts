@@ -26,7 +26,9 @@ import {
 } from "../restconf/client.js";
 import type { CompiledYangSchema } from "../yang/compiler.js";
 
-/** Per-entry expansion state (collapsed / loading / expanded / error / gone). */
+/** Per-entry expansion state (collapsed / loading / expanded / error / gone).
+ * @public
+ */
 export interface RestconfTreeExpansion {
   /** "collapsed" keeps the cached data; "loading" is an in-flight read; "expanded" carries it; "error"/"gone" retain the failure. */
   status: "collapsed" | "loading" | "expanded" | "error" | "gone";
@@ -39,7 +41,9 @@ export interface RestconfTreeExpansion {
   error?: unknown;
 }
 
-/** One enumerated list entry with its expansion state. */
+/** One enumerated list entry with its expansion state.
+ * @public
+ */
 export interface RestconfTreeEntry {
   /** Key values aligned with the list's key-statement order. */
   keys: readonly unknown[];
@@ -47,11 +51,15 @@ export interface RestconfTreeEntry {
   status: "complete" | "incomplete";
   /** Canonical entry URI (`<parent>/<list>=<key1>,<key2>`); undefined for an incomplete entry. */
   id: string | undefined;
-  /** Per-entry expansion state; defaults to `{ status: "collapsed" }`. */
+  /** Per-entry expansion state; defaults to `{ status: "collapsed" }`.
+   * @public
+   */
   expansion: RestconfTreeExpansion;
 }
 
-/** Options for {@link useRestconfTree}. */
+/** Options for {@link useRestconfTree}.
+ * @public
+ */
 export interface UseRestconfTreeOptions {
   client: RestconfClient;
   schema: CompiledYangSchema;
@@ -63,11 +71,15 @@ export interface UseRestconfTreeOptions {
   /** Host query parameters (depth rides here — the hook does not rely on it). `fields` is refused: the listing read owns it. */
   query?: RestconfQueryParameters;
   restconfRoot?: string;
-  /** Host cancellation signal; honored by cancelling the in-flight reads. */
+  /** Host cancellation signal; honored by cancelling the in-flight reads.
+   * @public
+   */
   signal?: AbortSignal;
 }
 
-/** Listing state plus the enumerated entries. */
+/** Listing state plus the enumerated entries.
+ * @public
+ */
 export interface UseRestconfTreeResult {
   status: "idle" | "loading" | "ready" | "error";
   error?: unknown;
@@ -89,7 +101,9 @@ interface TreeState {
 
 const COLLAPSED: RestconfTreeExpansion = { status: "collapsed" };
 
-/** Keep expansions whose entry survives; clear conditional-request headers; drop the rest. */
+/** Keep expansions whose entry survives; clear conditional-request headers; drop the rest.
+ * @public
+ */
 function reconcileExpansions(
   previous: Readonly<Record<string, RestconfTreeExpansion>>,
   entries: readonly RestconfTreeEntry[],
@@ -150,7 +164,9 @@ function goneExpansion(error: unknown): RestconfTreeExpansion {
   return { status: gone ? "gone" : "error", error };
 }
 
-/** Enumerate a RESTCONF list and expand entries on demand. */
+/** Enumerate a RESTCONF list and expand entries on demand.
+ * @public
+ */
 export function useRestconfTree(
   options: UseRestconfTreeOptions,
 ): UseRestconfTreeResult {

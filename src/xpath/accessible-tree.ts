@@ -190,7 +190,9 @@ function operationTree(
   return { document, contextNode: wrapper };
 }
 
-/** Build the accessible (config/state-filtered) XML tree for a context — datastore, RPC scope or operation — rooted at a synthetic wrapper. */
+/** Build the accessible (config/state-filtered) XML tree for a context — datastore, RPC scope or operation — rooted at a synthetic wrapper.
+ * @public
+ */
 export function buildAccessibleTree(
   schema: CompiledYangSchema,
   instance: Document,

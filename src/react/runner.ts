@@ -25,27 +25,38 @@ import type {
 } from "./worker-protocol.js";
 import { handleYangTask, YangTaskCancelledError } from "./worker-core.js";
 
-/** Minimal Worker-like surface (browser `Worker` satisfies it; tests emulate). */
+/** Minimal Worker-like surface (browser `Worker` satisfies it; tests emulate).
+ * @public
+ */
 export interface YangWorkerTransport {
   postMessage(message: YangWorkerRequest): void;
+  get onmessage(): ((event: { data: YangWorkerReply }) => void) | null;
   set onmessage(handler: ((event: { data: YangWorkerReply }) => void) | null);
   terminate(): void;
 }
 
-/** Options for {@link createYangRunner}. */
+/** Options for {@link createYangRunner}.
+ * @public
+ */
 export interface YangRunnerOptions {
   /** Worker to delegate to; absent → tasks run on the main thread (fallback). */
   worker?: YangWorkerTransport | undefined;
-  /** Parser for instance XML (main-thread fallback and worker host glue both need one). */
+  /** Parser for instance XML (main-thread fallback and worker host glue both need one).
+   * @public
+   */
   parseXml(text: string): Document;
 }
 
-/** A task promise that can be cancelled (settles as a `YangTaskCancelledError`). */
+/** A task promise that can be cancelled (settles as a `YangTaskCancelledError`).
+ * @public
+ */
 export interface YangRunnerTask<T> extends Promise<T> {
   cancel(): void;
 }
 
-/** One long-lived runner; reuse it across tasks. */
+/** One long-lived runner; reuse it across tasks.
+ * @public
+ */
 export interface YangRunner {
   compile(
     sources: readonly string[],
@@ -68,7 +79,9 @@ export interface YangRunner {
     json: unknown,
     options?: { includeState?: boolean; deadlineMs?: number },
   ): YangRunnerTask<InstanceValidationResult>;
-  /** Reject everything still pending (shutdown); the transport itself is left alone. */
+  /** Reject everything still pending (shutdown); the transport itself is left alone.
+   * @public
+   */
   cancelAll(): void;
 }
 
@@ -79,7 +92,9 @@ interface PendingTask {
   cancelRequested: boolean;
 }
 
-/** Create a long-lived task runner (worker or main-thread fallback). */
+/** Create a long-lived task runner (worker or main-thread fallback).
+ * @public
+ */
 export function createYangRunner(options: YangRunnerOptions): YangRunner {
   const pending = new Map<number, PendingTask>();
   let nextId = 1;

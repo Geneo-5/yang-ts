@@ -33,7 +33,9 @@ import {
 } from "../yang/compiler.js";
 import type { YangModule } from "../yang/ast.js";
 
-/** Options for {@link useYangRestconfSchema}. */
+/** Options for {@link useYangRestconfSchema}.
+ * @public
+ */
 export interface UseYangRestconfSchemaOptions {
   /** Server origin, e.g. `https://host`. */
   baseUrl: string;
@@ -71,7 +73,9 @@ export interface UseYangRestconfSchemaOptions {
   signal?: AbortSignal | undefined;
 }
 
-/** Lifecycle of the discovered + compiled schema. */
+/** Lifecycle of the discovered + compiled schema.
+ * @public
+ */
 export type YangRestconfSchemaState =
   | { status: "loading" }
   | {
@@ -79,7 +83,9 @@ export type YangRestconfSchemaState =
       schema: CompiledYangSchema;
       inventory: YangLibraryInventory;
       mismatches: SchemaRevisionMismatch[];
-      /** Resolution diagnostics (loader/parse problems) ride along — inspect them; compile diagnostics stay on `schema.diagnostics`. */
+      /** Resolution diagnostics (loader/parse problems) ride along — inspect them; compile diagnostics stay on `schema.diagnostics`.
+       * @public
+       */
       diagnostics: readonly ModuleSetDiagnostic[];
     }
   | { status: "error"; error: string };
@@ -214,7 +220,9 @@ function errorState(
   };
 }
 
-/** Discover the server, load its YANG Library and compile the root module. */
+/** Discover the server, load its YANG Library and compile the root module.
+ * @public
+ */
 export function useYangRestconfSchema(
   options: UseYangRestconfSchemaOptions,
 ): YangRestconfSchemaState {

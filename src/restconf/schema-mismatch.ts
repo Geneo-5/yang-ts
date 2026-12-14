@@ -6,7 +6,9 @@ import type {
   YangLibraryModuleEntry,
 } from "./library-loader.js";
 
-/** One module whose revision differs between the precompiled bundle and the device YANG Library. */
+/** One module whose revision differs between the precompiled bundle and the device YANG Library.
+ * @public
+ */
 export interface SchemaRevisionMismatch {
   name: string;
   kind: "different-revision" | "only-in-schema" | "only-in-library";
@@ -81,6 +83,7 @@ const revisionOf = (module: YangModule): string | undefined =>
  * decided what it needs, and imports constrain form building nothing.
  * The page decides what to do — switch to the discovered-schema loader
  * path, warn, or refuse.
+ * @public
  */
 export function findSchemaLibraryMismatches(
   schema: CompiledYangSchema,

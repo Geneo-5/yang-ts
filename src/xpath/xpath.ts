@@ -46,7 +46,9 @@ export interface YangXPathEvaluationOptions {
   virtualRoot?: Element;
 }
 
-/** A compiled RFC 7950 XPath expression bound to its qualification rules. */
+/** A compiled RFC 7950 XPath expression bound to its qualification rules.
+ * @public
+ */
 export interface CompiledYangXPath {
   readonly source: string;
   readonly qualifiedSource: string;

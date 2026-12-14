@@ -242,7 +242,9 @@ export type { SchemaRevisionMismatch } from "./restconf/schema-mismatch.js";
 export type { YangJsonToDocumentOptions } from "./restconf/yang-json.js";
 export type { CompiledYangXPath } from "./xpath/xpath.js";
 
-/** Feature-gated behavior of the shipped engine, kept honest with the docs. */
+/** Feature-gated behavior of the shipped engine, kept honest with the docs.
+ * @public
+ */
 export interface EngineCapabilities {
   parser: "implemented";
   moduleResolution: "implemented";
@@ -250,7 +252,9 @@ export interface EngineCapabilities {
   validation: "partial";
   browserOnlyRuntime: true;
 }
-/** Feature-gated behavior of the shipped engine, kept honest with the docs. */
+/** Feature-gated behavior of the shipped engine, kept honest with the docs.
+ * @public
+ */
 export const capabilities: EngineCapabilities = {
   parser: "implemented",
   moduleResolution: "implemented",

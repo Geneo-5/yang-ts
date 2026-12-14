@@ -9,7 +9,9 @@ import { applyGraft } from "./graft.js";
 import { createMountWalk } from "./mount-walk.js";
 import { createFinalResult } from "./final-result.js";
 
-/** Machine-readable reason for a validation issue. */
+/** Machine-readable reason for a validation issue.
+ * @public
+ */
 export type ValidationIssueCode =
   | "too-few-elements"
   | "too-many-elements"
@@ -29,15 +31,21 @@ export type ValidationIssueCode =
   | "pending.schema-mount-boundary"
   | "cancelled";
 
-/** One validation finding. */
+/** One validation finding.
+ * @public
+ */
 export interface ValidationIssue {
   code: ValidationIssueCode;
-  /** Schema path of the offending node. */
+  /** Schema path of the offending node.
+   * @public
+   */
   path: string;
   message: string;
 }
 
-/** Outcome of validating an instance tree against a compiled schema. */
+/** Outcome of validating an instance tree against a compiled schema.
+ * @public
+ */
 export interface InstanceValidationResult {
   status: "valid" | "invalid" | "indeterminate";
   issues: ValidationIssue[];
@@ -55,6 +63,7 @@ export interface InstanceValidationResult {
  * The `config` flag is the "config" leaf of the corresponding /schema-mounts
  * list entry; when it is false (or the mount point itself is config false),
  * every node in the mounted schema is forced read-only (config false).
+ * @public
  */
 export interface MountedSchemaResult {
   /** The compiled mounted schema. */
@@ -73,11 +82,14 @@ export interface MountedSchemaResult {
   /**
    * RFC 8528 §4: prefix → URI map from the "namespace" list under
    * /schema-mounts, used to evaluate the parent-reference expressions.
+   * @public
    */
   parentReferenceNamespaces?: Readonly<Record<string, string>>;
 }
 
-/** Host-injected provider that resolves the mounted schema for a mount point (RFC 8528 §3.3). */
+/** Host-injected provider that resolves the mounted schema for a mount point (RFC 8528 §3.3).
+ * @public
+ */
 export interface MountedSchemaProvider {
   /**
    * Resolve the mounted schema for a mount point. The `mountPoint` is the
@@ -140,6 +152,7 @@ export interface InstanceValidationOptions {
  * Elements outside the effective schema are invisible to the pass. Nodes
  * gated by a `when` whose condition cannot be proven for absent data make the
  * result indeterminate instead of false positives.
+ * @public
  */
 export function validateDataTree(
   schema: CompiledYangSchema,

@@ -59,10 +59,14 @@ import type {
   MountedSchemaResult,
 } from "../validation/validate-instance.js";
 
-/** What the jail did with one discovered mount-point instance: compiled, void (nothing to serve), or unavailable (honest reason). */
+/** What the jail did with one discovered mount-point instance: compiled, void (nothing to serve), or unavailable (honest reason).
+ * @public
+ */
 export type PreparedInstanceStatus = "compiled" | "void" | "unavailable";
 
-/** One discovered mount-point instance and what the jail will do with it. */
+/** One discovered mount-point instance and what the jail will do with it.
+ * @public
+ */
 export interface PreparedMountInstance {
   /** `module:label` — the /schema-mounts entry key. */
   key: string;
@@ -70,19 +74,27 @@ export interface PreparedMountInstance {
   mountPoint: CompiledSchemaNode;
   /** What the jail will do with this instance. */
   status: PreparedInstanceStatus;
-  /** Why the instance is not compiled (absent for compiled). */
+  /** Why the instance is not compiled (absent for compiled).
+   * @public
+   */
   reason?: string;
 }
 
-/** The synchronous provider plus the per-instance report — the result of {@link prepareSchemaMounts}. */
+/** The synchronous provider plus the per-instance report — the result of {@link prepareSchemaMounts}.
+ * @public
+ */
 export interface PreparedSchemaMounts {
   /** Synchronous provider for `validateDataTree`'s `mounts` option. */
   provider: MountedSchemaProvider;
-  /** Per-instance verdicts, in discovery order. */
+  /** Per-instance verdicts, in discovery order.
+   * @public
+   */
   report: readonly PreparedMountInstance[];
 }
 
-/** Options for {@link prepareSchemaMounts} — client, parent schema, operational document, optional NMDA datastore and signal. */
+/** Options for {@link prepareSchemaMounts} — client, parent schema, operational document, optional NMDA datastore and signal.
+ * @public
+ */
 export interface PrepareSchemaMountsOptions {
   /** RESTCONF client driving /schema-mounts and the per-instance libraries. */
   client: RestconfClient;
@@ -126,7 +138,9 @@ interface PreparationContext {
 /** The budget stopped a read before it happened — distinct from a library that is absent. */
 class BudgetExceededError extends Error {}
 
-/** A library probe failed — the reason travels on the outcome, not here. */
+/** A library probe failed — the reason travels on the outcome, not here.
+ * @public
+ */
 class LibraryReadError extends Error {}
 
 function checkOptions(options: PrepareSchemaMountsOptions): void {
@@ -386,7 +400,9 @@ function buildReport(
   });
 }
 
-/** Discover mount-point instances, compile their libraries and build a synchronous provider for `validateDataTree` — honest verdicts, never silent passes. */
+/** Discover mount-point instances, compile their libraries and build a synchronous provider for `validateDataTree` — honest verdicts, never silent passes.
+ * @public
+ */
 export async function prepareSchemaMounts(
   options: PrepareSchemaMountsOptions,
 ): Promise<PreparedSchemaMounts> {

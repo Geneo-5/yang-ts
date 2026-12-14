@@ -167,7 +167,9 @@ export type SchemaNodeKind =
   | "case"
   | "anydata"
   | "anyxml";
-/** A fully-resolved data node: type chain, constraints, deviations, metadata and children, all source-linked. */
+/** A fully-resolved data node: type chain, constraints, deviations, metadata and children, all source-linked.
+ * @public
+ */
 export interface CompiledSchemaNode {
   kind: SchemaNodeKind;
   name: string;
@@ -257,7 +259,9 @@ export interface CompilerDiagnostic {
   module: string;
   source: YangStatement;
 }
-/** The compiler output: roots, operations, identities, diagnostics, modules and the RFC 8528 mount-point index. */
+/** The compiler output: roots, operations, identities, diagnostics, modules and the RFC 8528 mount-point index.
+ * @public
+ */
 export interface CompiledYangSchema {
   roots: CompiledSchemaNode[];
   operations: CompiledOperation[];
@@ -705,7 +709,9 @@ function applyOperationAugment(
   checkDuplicates(targetNodes, augment.module);
 }
 
-/** Apply every operation-augment collected by the augment applier. */
+/** Apply every operation-augment collected by the augment applier.
+ * @public
+ */
 function applyOperationAugments(
   operationAugments: readonly OperationAugment[],
   operations: readonly CompiledOperation[],
@@ -732,7 +738,9 @@ function applyOperationAugments(
   }
 }
 
-/** Compile a resolved module set into a {@link CompiledYangSchema} — the single entry point of the YANG pipeline. */
+/** Compile a resolved module set into a {@link CompiledYangSchema} — the single entry point of the YANG pipeline.
+ * @public
+ */
 export function compileYangModules(
   moduleSet: YangModuleSet,
   options: YangCompilerOptions = {},

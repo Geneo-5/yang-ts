@@ -35,7 +35,9 @@ import type {
 } from "../restconf/client.js";
 import { useYangSchema } from "./provider.js";
 
-/** Form metadata of the current schema; `undefined` while loading/errored. */
+/** Form metadata of the current schema; `undefined` while loading/errored.
+ * @public
+ */
 export function useFormModel(
   options: FormModelOptions = {},
 ): FormModel | undefined {
@@ -53,7 +55,9 @@ export function useFormModel(
   );
 }
 
-/** Form-level validation of one field value; `undefined` without a field. */
+/** Form-level validation of one field value; `undefined` without a field.
+ * @public
+ */
 export function useFieldValidation(
   field: FormField | undefined,
   value: unknown,
@@ -65,7 +69,9 @@ export function useFieldValidation(
   );
 }
 
-/** Tree-level validation of an instance document against the provider's schema. */
+/** Tree-level validation of an instance document against the provider's schema.
+ * @public
+ */
 export function useDataValidation(
   instance: Document | undefined,
   options: InstanceValidationOptions = {},
@@ -86,7 +92,9 @@ export function useDataValidation(
   );
 }
 
-/** Contextual candidates for one node path (enum/bits/boolean domains). */
+/** Contextual candidates for one node path (enum/bits/boolean domains).
+ * @public
+ */
 export function useCandidates(
   instance: Document | undefined,
   path: string | undefined,
@@ -107,7 +115,9 @@ export function useCandidates(
   );
 }
 
-/** Plain serializable RESTCONF resource state (§208): data stays raw JSON. */
+/** Plain serializable RESTCONF resource state (§208): data stays raw JSON.
+ * @public
+ */
 export interface RestconfResourceState {
   status: "loading" | "ready" | "error";
   data: unknown;
@@ -117,11 +127,15 @@ export interface RestconfResourceState {
   httpStatus: number | undefined;
   /** ETag of the ready read (undefined while loading or on error). */
   etag: string | undefined;
-  /** Last-Modified of the ready read (undefined while loading or on error). */
+  /** Last-Modified of the ready read (undefined while loading or on error).
+   * @public
+   */
   lastModified: string | undefined;
 }
 
-/** Options for {@link useRestconfResource}. */
+/** Options for {@link useRestconfResource}.
+ * @public
+ */
 export interface RestconfResourceOptions {
   /** Extract the module-qualified node from the GET body (readRestconfData). */
   resource?: { module: string; name: string } | undefined;
@@ -139,6 +153,7 @@ export interface RestconfResourceOptions {
  * GET a RESTCONF data resource with loading/error state, cancellation on
  * unmount or path change, and an explicit `refetch`. Data is plain JSON —
  * structured-cloneable for workers and devtools (§208/§210).
+ * @public
  */
 interface RawRead {
   body: unknown;
@@ -147,7 +162,9 @@ interface RawRead {
   lastModified: string | undefined;
 }
 
-/** GET a RESTCONF data resource with loading/error state and an explicit `refetch`. */
+/** GET a RESTCONF data resource with loading/error state and an explicit `refetch`.
+ * @public
+ */
 export function useRestconfResource(
   client: RestconfClient | undefined,
   path: readonly YangPathSegment[],

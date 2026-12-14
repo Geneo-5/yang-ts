@@ -32,13 +32,17 @@ import {
 } from "./library-loader.js";
 import { nodeToRestconfDataPath, type YangPathSegment } from "./paths.js";
 
-/** Host-owned cache of compiled schemas, keyed by rule (c). */
+/** Host-owned cache of compiled schemas, keyed by rule (c).
+ * @public
+ */
 export interface MountedSchemaCache {
   get(key: string): CompiledYangSchema | undefined;
   set(key: string, schema: CompiledYangSchema): void;
 }
 
-/** Map-backed `MountedSchemaCache`; the host owns its lifetime. */
+/** Map-backed `MountedSchemaCache`; the host owns its lifetime.
+ * @public
+ */
 export function createMountedSchemaCache(): MountedSchemaCache {
   const entries = new Map<string, CompiledYangSchema>();
   return {
@@ -49,12 +53,16 @@ export function createMountedSchemaCache(): MountedSchemaCache {
   };
 }
 
-/** Outcome of compiling a mounted library: either the compiled schema, or an honest unavailable verdict with its reason. */
+/** Outcome of compiling a mounted library: either the compiled schema, or an honest unavailable verdict with its reason.
+ * @public
+ */
 export type MountedSchemaCompilation =
   | { status: "compiled"; schema: CompiledYangSchema }
   | { status: "unavailable"; reason: string };
 
-/** Options for {@link compileMountedSchema} — base URL, mount kind, honest cache id and fetch injection. */
+/** Options for {@link compileMountedSchema} — base URL, mount kind, honest cache id and fetch injection.
+ * @public
+ */
 export interface CompileMountedSchemaOptions {
   /** RESTCONF root the inventory was read from; part of the cache key. */
   baseUrl: string;
@@ -215,7 +223,9 @@ async function fetchRoot(
  * resolution problems — those answer `unavailable` with the reason; transport
  * failures of the root fetch propagate (the preparation step maps them).
  */
-/** Deviation modules the bundle must pull in as roots; missing ones answer unavailable. */
+/** Deviation modules the bundle must pull in as roots; missing ones answer unavailable.
+ * @public
+ */
 function deviationRoots(
   inventory: YangLibraryInventory,
   deviationModules: readonly string[],
@@ -300,7 +310,9 @@ function compileAndCache(
   return schema;
 }
 
-/** Fetch and compile a mounted YANG library — inline or shared-schema — with an honest cache keyed by rule (c). */
+/** Fetch and compile a mounted YANG library — inline or shared-schema — with an honest cache keyed by rule (c).
+ * @public
+ */
 export async function compileMountedSchema(
   inventory: YangLibraryInventory,
   options: CompileMountedSchemaOptions,

@@ -1,7 +1,9 @@
 /** §210 — messages between the UI thread and the YANG worker. Plain data only: every field survives `postMessage` structured cloning. */
 import type { CompilerDiagnostic } from "../yang/compiler.js";
 
-/** Compile raw module/submodule sources into one compiled schema. */
+/** Compile raw module/submodule sources into one compiled schema.
+ * @public
+ */
 export interface YangCompileRequest {
   kind: "compile";
   id: number;
@@ -25,7 +27,9 @@ export interface YangValidateJsonRequest {
   deadlineMs?: number;
 }
 
-/** Schema-carrying request payload (validate / candidates / form-model). */
+/** Schema-carrying request payload (validate / candidates / form-model).
+ * @public
+ */
 export interface YangWorkerSchemaPayload {
   id: number;
   kind: "validate" | "candidates" | "form-model";
@@ -35,12 +39,16 @@ export interface YangWorkerSchemaPayload {
   instance?: string;
   /** Candidate path (schema-node path, e.g. `/interfaces/interface/speed`). */
   path?: string;
-  /** validateDataTree options (plain subset: includeState, deadlineMs). */
+  /** validateDataTree options (plain subset: includeState, deadlineMs).
+   * @public
+   */
   includeState?: boolean;
   deadlineMs?: number;
 }
 
-/** Every message the engine worker understands. */
+/** Every message the engine worker understands.
+ * @public
+ */
 export type YangWorkerRequest =
   | YangCompileRequest
   | YangWorkerSchemaPayload
@@ -60,22 +68,30 @@ export interface YangWorkerErrorReply {
   name: string;
   message: string;
 }
-/** The task was cancelled before completion (or after a `cancel`). */
+/** The task was cancelled before completion (or after a `cancel`).
+ * @public
+ */
 export interface YangWorkerCancelledReply {
   id: number;
   type: "cancelled";
 }
-/** Reply to a {@link YangWorkerRequest}: result, error or cancelled. */
+/** Reply to a {@link YangWorkerRequest}: result, error or cancelled.
+ * @public
+ */
 export type YangWorkerReply =
   YangWorkerResultReply | YangWorkerErrorReply | YangWorkerCancelledReply;
 
-/** Compile diagnostics surface as a result, never an error: they are data. */
+/** Compile diagnostics surface as a result, never an error: they are data.
+ * @public
+ */
 export interface YangCompileResult {
   schema: unknown;
   diagnostics: readonly CompilerDiagnostic[];
 }
 
-/** Names the engine worker understands — check with `isYangWorkerRequest` in custom hosts. */
+/** Names the engine worker understands — check with `isYangWorkerRequest` in custom hosts.
+ * @public
+ */
 export const YANG_WORKER_REQUEST_KINDS = [
   "compile",
   "validate",

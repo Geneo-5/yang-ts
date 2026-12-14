@@ -1,6 +1,8 @@
 import { YangDocument, YangModuleLoader } from "../yang/module-set.js";
 
-/** One module row of an ietf-yang-library payload (RFC 7895 / RFC 8525). */
+/** One module row of an ietf-yang-library payload (RFC 7895 / RFC 8525).
+ * @public
+ */
 export interface YangLibraryModuleEntry {
   name: string;
   revision?: string;
@@ -162,7 +164,9 @@ function rowsToEntries(rows: unknown): YangLibraryModuleEntry[] {
     .filter((entry): entry is YangLibraryModuleEntry => entry !== undefined);
 }
 
-/** Modules and submodules of an ietf-yang-library payload (RFC 7895 / RFC 8525). */
+/** Modules and submodules of an ietf-yang-library payload (RFC 7895 / RFC 8525).
+ * @public
+ */
 export interface YangLibraryInventory {
   modules: YangLibraryModuleEntry[];
   /** RFC 8525 nested `submodule` lists; empty for RFC 7895 payloads. */
@@ -179,6 +183,7 @@ export interface YangLibraryInventory {
  * inside each `module` — and RFC 8525 also inside each `import-only-module`
  * — row, and RFC 8525 lists import-only modules under their own
  * `import-only-module` list; both are flattened into the inventory.
+ * @public
  */
 export function yangLibraryInventory(payload: unknown): YangLibraryInventory {
   const object = asRecord(payload);
@@ -257,12 +262,16 @@ function submodulesOfRows(rows: unknown): YangLibraryModuleEntry[] {
   });
 }
 
-/** Module rows whose nested `submodule` lists become inventory submodules. */
+/** Module rows whose nested `submodule` lists become inventory submodules.
+ * @public
+ */
 function inventoryOfModuleRows(rows: unknown): YangLibraryInventory {
   return { modules: rowsToEntries(rows), submodules: submodulesOfRows(rows) };
 }
 
-/** Compiler inputs derived from a YANG Library inventory. */
+/** Compiler inputs derived from a YANG Library inventory.
+ * @public
+ */
 export interface InventoryCompileInputs {
   /** Flat `module:feature` set for `compileYangModules` — implement entries only (import-only carries none). */
   enabledFeatures: ReadonlySet<string>;
@@ -277,6 +286,7 @@ export interface InventoryCompileInputs {
  * feature defined in an included submodule is keyed by the parent module)
  * and the deviation module names to load alongside the implement modules.
  * Loading itself is the host's job: the names are answered, never fetched.
+ * @public
  */
 export function compileInputsFromInventory(
   inventory: YangLibraryInventory,
@@ -307,12 +317,15 @@ export function compileInputsFromInventory(
  * `modules-state` shape and the RFC 8525 `yang-library`/`module-set` shape,
  * with or without the `ietf-yang-library` prefix, or an already-unwrapped
  * module list.
+ * @public
  */
 export function yangLibraryEntries(payload: unknown): YangLibraryModuleEntry[] {
   return yangLibraryInventory(payload).modules;
 }
 
-/** Options for {@link createRestconfModuleLoader}. */
+/** Options for {@link createRestconfModuleLoader}.
+ * @public
+ */
 export interface RestconfLoaderOptions {
   /**
    * Server origin, e.g. `https://host`. A value that already ends with the
@@ -331,7 +344,7 @@ export interface RestconfLoaderOptions {
    * URL is used unchanged. Pass `ietf-yang-library:yang-library` for servers
    * exposing the RFC 8525 datastore only. Pass `'auto'` to detect the flavour
    * first: read `{root}/yang-library-version` (RFC 8040 §3.3.3) and choose
-   * `yang-library` (revision >= 2019-01-04, RFC 8525) or `modules-state`
+   * `yang-library` (revision \>= 2019-01-04, RFC 8525) or `modules-state`
    * (anything older, RFC 7895); a 404 falls back to `modules-state`, other
    * detection failures throw.
    */
@@ -505,6 +518,7 @@ async function detectLibraryFlavour(
  * `loadModule` uses — so hosts that need features, deviations or revision
  * mismatches (10.2.1, 10.2.2) share one request instead of fetching the
  * library a second time.
+ * @public
  */
 export function createRestconfModuleLoader(
   options: RestconfLoaderOptions,

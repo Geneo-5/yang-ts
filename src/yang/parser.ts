@@ -11,7 +11,9 @@ type Token = {
 
 const MAX_STATEMENT_DEPTH = 200;
 
-/** Thrown when a cooperative budget fires mid-parse; distinct from a syntax error. */
+/** Thrown when a cooperative budget fires mid-parse; distinct from a syntax error.
+ * @public
+ */
 export class YangParseInterruptedError extends Error {
   constructor(
     readonly reason: "cancelled" | "deadline",
@@ -350,7 +352,9 @@ function assembleArgument(argumentParts: Token[]): {
   return { argument, hasArgument };
 }
 
-/** Parses the YANG statement grammar into a source-located generic AST. */
+/** Parses the YANG statement grammar into a source-located generic AST.
+ * @public
+ */
 export function parseYang(
   source: string,
   options: ParseYangOptions = {},

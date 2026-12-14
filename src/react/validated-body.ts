@@ -22,7 +22,9 @@ import {
 } from "./runner.js";
 import { YangTaskCancelledError } from "./worker-core.js";
 
-/** Options for {@link useValidatedGetBody}. */
+/** Options for {@link useValidatedGetBody}.
+ * @public
+ */
 export interface UseValidatedGetBodyOptions {
   /** Compiled schema to validate against (identity — keep stable). */
   schema: CompiledYangSchema;
@@ -40,17 +42,23 @@ export interface UseValidatedGetBodyOptions {
   signal?: AbortSignal | undefined;
 }
 
-/** Lifecycle of the validation task plus its verdict. */
+/** Lifecycle of the validation task plus its verdict.
+ * @public
+ */
 export interface ValidatedGetBodyState {
   /** idle (no body) → running → done (verdict rides in `result`) | error | cancelled. */
   status: "idle" | "running" | "done" | "error" | "cancelled";
   /** The validation verdict; undefined while idle/running/cancelled and on error. */
   result: InstanceValidationResult | undefined;
-  /** Failure as text (missing parser, adapter locator, runner error); undefined while healthy. */
+  /** Failure as text (missing parser, adapter locator, runner error); undefined while healthy.
+   * @public
+   */
   error: string | undefined;
 }
 
-/** Validate an RFC 7951 body against a compiled schema (main thread or worker). */
+/** Validate an RFC 7951 body against a compiled schema (main thread or worker).
+ * @public
+ */
 export function useValidatedGetBody(
   options: UseValidatedGetBodyOptions,
 ): ValidatedGetBodyState & { cancel: () => void } {

@@ -18,7 +18,9 @@ import type {
 import { documentNamespacePrefixes } from "../yang/compiler.js";
 import type { YangPathSegment, YangPathKey } from "./paths.js";
 
-/** One discovered mount-point instance and its honest path (or why none can be built). */
+/** One discovered mount-point instance and its honest path (or why none can be built).
+ * @public
+ */
 export interface DiscoveredMountInstance {
   /** `module:label` — the /schema-mounts entry key. */
   key: string;
@@ -126,6 +128,7 @@ function segmentOf(
  * `segments` is `undefined` once an ancestor's keys could not be read: every
  * descendant is still discovered, but its path stays undefined with the
  * ancestor's reason — never a guessed one.
+ * @public
  */
 export function discoverMountPointInstances(
   schema: CompiledYangSchema,

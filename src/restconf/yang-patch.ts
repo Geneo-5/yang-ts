@@ -17,13 +17,19 @@
  */
 import { nodeToRestconfDataPath, type YangPathSegment } from "./paths.js";
 
-/** RFC 8072 §3 patch operations. */
+/** RFC 8072 §3 patch operations.
+ * @public
+ */
 export type YangPatchOperation =
   "create" | "delete" | "insert" | "merge" | "move" | "replace" | "remove";
-/** Anchor point for insert|move edits (RFC 8072 §3). */
+/** Anchor point for insert|move edits (RFC 8072 §3).
+ * @public
+ */
 export type YangPatchWhere = "before" | "after" | "first" | "last";
 
-/** One RFC 8072 §3 edit. */
+/** One RFC 8072 §3 edit.
+ * @public
+ */
 export interface YangPatchEdit {
   /** Unique within the patch (RFC 8072 §3). */
   editId: string;
@@ -34,21 +40,29 @@ export interface YangPatchEdit {
   point?: string;
   /** Only for insert|move; defaults to last on the wire when omitted. */
   where?: YangPatchWhere;
-  /** Required for create|merge|replace|insert; refused for delete|move|remove. */
+  /** Required for create|merge|replace|insert; refused for delete|move|remove.
+   * @public
+   */
   value?: Record<string, unknown>;
 }
 
-/** Options for {@link createRestconfYangPatchRequest}. */
+/** Options for {@link createRestconfYangPatchRequest}.
+ * @public
+ */
 export interface YangPatchOptions {
   /** Audit identifier echoed back in the status (RFC 8072 §3); required. */
   patchId: string;
   comment?: string;
-  /** Configuration-resource path; empty (default) targets the datastore root. */
+  /** Configuration-resource path; empty (default) targets the datastore root.
+   * @public
+   */
   targetPath?: readonly YangPathSegment[];
   restconfRoot?: string;
 }
 
-/** A fully-formed yang-patch request ready to hand to the RESTCONF client. */
+/** A fully-formed yang-patch request ready to hand to the RESTCONF client.
+ * @public
+ */
 export interface YangPatchRequest {
   method: "PATCH";
   path: string;
@@ -181,7 +195,9 @@ function validatePatchOptions(
   }
 }
 
-/** Build an RFC 8072 yang-patch request from validated edits. */
+/** Build an RFC 8072 yang-patch request from validated edits.
+ * @public
+ */
 export function createRestconfYangPatchRequest(
   edits: readonly YangPatchEdit[],
   options: YangPatchOptions,
@@ -280,7 +296,9 @@ function errorsOf(raw: unknown): readonly YangPatchStatusError[] {
     .filter((error): error is YangPatchStatusError => error !== undefined);
 }
 
-/** One error reported by a yang-patch-status reply. */
+/** One error reported by a yang-patch-status reply.
+ * @public
+ */
 export interface YangPatchStatusError {
   errorType?: string;
   errorTag?: string;
@@ -288,14 +306,18 @@ export interface YangPatchStatusError {
   errorMessage?: string;
 }
 
-/** Per-edit outcome from a yang-patch-status reply. */
+/** Per-edit outcome from a yang-patch-status reply.
+ * @public
+ */
 export interface YangPatchStatusEdit {
   editId: string;
   ok: boolean;
   errors: readonly YangPatchStatusError[];
 }
 
-/** Parsed RFC 8072 yang-patch-status reply. */
+/** Parsed RFC 8072 yang-patch-status reply.
+ * @public
+ */
 export interface YangPatchStatus {
   patchId: string | undefined;
   ok: boolean;
@@ -361,7 +383,9 @@ function globalErrorsOf(
   return global.length > 0 ? global : errorsOf(record.errors);
 }
 
-/** Unwrap the yang-patch-status envelope; undefined when either shape is absent. */
+/** Unwrap the yang-patch-status envelope; undefined when either shape is absent.
+ * @public
+ */
 function statusWrapper(body: unknown): Record<string, unknown> | undefined {
   if (
     body === undefined ||
@@ -385,7 +409,9 @@ function statusWrapper(body: unknown): Record<string, unknown> | undefined {
   return wrapper as Record<string, unknown>;
 }
 
-/** Read a yang-patch-status reply; undefined when the wrapper is absent. */
+/** Read a yang-patch-status reply; undefined when the wrapper is absent.
+ * @public
+ */
 export function readYangPatchStatus(
   body: unknown,
 ): YangPatchStatus | undefined {

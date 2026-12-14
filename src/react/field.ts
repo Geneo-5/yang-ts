@@ -22,11 +22,15 @@ import {
 } from "../forms/widget-spec.js";
 import type { FormModel } from "../forms/form-model.js";
 
-/** §212 value contract: switch boolean; presence [null] | undefined; radio/select string; checkbox-group bit-name array; number number | undefined; text string. */
+/** §212 value contract: switch boolean; presence [null] | undefined; radio/select string; checkbox-group bit-name array; number number | undefined; text string.
+ * @public
+ */
 export type YangFieldValue =
   boolean | string | readonly string[] | number | readonly [null] | undefined;
 
-/** Props for {@link YangField}: model + addressed path + value contract. */
+/** Props for {@link YangField}: model + addressed path + value contract.
+ * @public
+ */
 export interface YangFieldProps {
   model: FormModel | undefined;
   path: string | undefined;
@@ -34,12 +38,16 @@ export interface YangFieldProps {
   onChange: (value: YangFieldValue) => void;
   /** Radio/fieldset name; defaults to the addressed path (leaf-list entries pass their own discriminator). */
   name?: string;
-  /** Single styling passthrough: applied to the emitted control (input/select), or to the fieldset for group widgets. */
+  /** Single styling passthrough: applied to the emitted control (input/select), or to the fieldset for group widgets.
+   * @public
+   */
   className?: string;
   options?: YangFieldSpecOptions;
 }
 
-/** The auto-widget decision as a hook: memoized over (model, path, radioThreshold) so a fresh options literal does not recompile. */
+/** The auto-widget decision as a hook: memoized over (model, path, radioThreshold) so a fresh options literal does not recompile.
+ * @public
+ */
 export function useYangField(
   model: FormModel | undefined,
   path: string | undefined,
@@ -376,6 +384,7 @@ function fieldControl(
 /**
  * The balise: renders the widget `yangFieldSpec` picks for `path`, controlled
  * over §212. Renders `null` on an unknown path — never a guessed verdict.
+ * @public
  */
 export function YangField(props: YangFieldProps): ReactElement | null {
   const { model, path, name, options } = props;

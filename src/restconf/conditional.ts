@@ -2,6 +2,7 @@
  * 10.1.6 — turn a GET response's ETag/Last-Modified into the conditional
  * edit headers (If-Match / If-Unmodified-Since) that make an edit fail
  * loudly (412) when the resource moved underneath the reader.
+ * @public
  */
 export function conditionalHeaders(response: {
   headers: { get(name: string): string | null };

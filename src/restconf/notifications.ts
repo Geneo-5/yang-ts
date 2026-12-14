@@ -19,6 +19,7 @@ import {
  * capped exponential reconnect running until `close()` (or the signal)
  * releases it. SSE payload decoding stays with the host: notifications are
  * handed over raw (`{ data }`).
+ * @public
  */
 export type RestconfStreamState =
   "connecting" | "open" | "reconnecting" | "closed";
@@ -30,7 +31,9 @@ export interface RestconfReconnectOptions {
   maxDelayMs?: number;
 }
 
-/** Stream query parameters (RFC 8040 §4.8, §6.3.1 — MAY-supported by the server). */
+/** Stream query parameters (RFC 8040 §4.8, §6.3.1 — MAY-supported by the server).
+ * @public
+ */
 export interface RestconfStreamQuery {
   /** Replay buffer start time (RFC 3339-ish; must parse). */
   startTime?: string;
@@ -93,7 +96,9 @@ function buildStreamQuery(query: RestconfStreamQuery | undefined): string {
   return parts.join("&");
 }
 
-/** Machine-readable identities of notification-parse failures — invalid JSON, missing/ambiguous wrapper, bad event time or body, unknown notification. */
+/** Machine-readable identities of notification-parse failures — invalid JSON, missing/ambiguous wrapper, bad event time or body, unknown notification.
+ * @public
+ */
 export type RestconfNotificationErrorCode =
   | "invalid-json"
   | "missing-wrapper"
@@ -107,7 +112,9 @@ export type RestconfNotificationErrorCode =
   | "unknown-notification"
   | "invalid-body";
 
-/** Thrown by {@link parseRestconfNotification} when the payload cannot be decoded into a notification — carries the machine-readable code and, for schema failures, the validation issues. */
+/** Thrown by {@link parseRestconfNotification} when the payload cannot be decoded into a notification — carries the machine-readable code and, for schema failures, the validation issues.
+ * @public
+ */
 export class RestconfNotificationError extends Error {
   constructor(
     message: string,
@@ -119,17 +126,23 @@ export class RestconfNotificationError extends Error {
   }
 }
 
-/** A decoded notification: its event time, module-qualified name and payload. */
+/** A decoded notification: its event time, module-qualified name and payload.
+ * @public
+ */
 export interface RestconfNotification {
   /** The event time carried by the wrapper (RFC 8040 §6.4). */
   eventTime: string;
   /** Module-qualified notification name, e.g. "example-mod:event". */
   notification: string;
-  /** The decoded payload (RFC 7951 member values, bare member names). */
+  /** The decoded payload (RFC 7951 member values, bare member names).
+   * @public
+   */
   data: Record<string, unknown>;
 }
 
-/** Options for {@link parseRestconfNotification} — an optional compiled schema to validate the body against. */
+/** Options for {@link parseRestconfNotification} — an optional compiled schema to validate the body against.
+ * @public
+ */
 export interface ParseRestconfNotificationOptions {
   /** Compiled schema; when given, the body is validated against the matching notification. */
   schema?: CompiledYangSchema;
@@ -186,6 +199,7 @@ function syntheticNotificationRoot(
  * throws `RestconfNotificationError` with code `invalid-body` and the engine's
  * issues attached. Decode alone never throws for unknown shapes beyond the
  * structural checks above.
+ * @public
  */
 function parsePayload(
   data: string | Record<string, unknown>,
@@ -338,7 +352,9 @@ function validateBody(
   }
 }
 
-/** Decode a raw notification payload into its event time, qualified name and payload — validating against the schema when one is supplied. Throws {@link RestconfNotificationError}. */
+/** Decode a raw notification payload into its event time, qualified name and payload — validating against the schema when one is supplied. Throws {@link RestconfNotificationError}.
+ * @public
+ */
 export function parseRestconfNotification(
   data: string | Record<string, unknown>,
   options: ParseRestconfNotificationOptions = {},
@@ -380,7 +396,9 @@ export interface RestconfNotificationStream {
   readonly ready: Promise<void>;
   /** The discovered stream URL; undefined until discovery completed. */
   readonly streamUrl: string | undefined;
-  /** Stop the subscription (idempotent); later errors/messages are ignored. */
+  /** Stop the subscription (idempotent); later errors/messages are ignored.
+   * @public
+   */
   close(): void;
 }
 
@@ -502,7 +520,9 @@ function defaultMakeSource(
 const joinUrl = (base: string, path: string): string =>
   `${base.replace(/\/+$/, "")}/${path.replace(/^\/+/, "")}`;
 
-/** Open an SSE notification stream against a RESTCONF server — discovery, connection and teardown, with reconnect and query support. */
+/** Open an SSE notification stream against a RESTCONF server — discovery, connection and teardown, with reconnect and query support.
+ * @public
+ */
 export function createRestconfNotificationStream(
   options: RestconfNotificationStreamOptions,
 ): RestconfNotificationStream {

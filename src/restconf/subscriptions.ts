@@ -7,7 +7,9 @@
  * subscription is a separate RPC (10.3.4.3).
  */
 
-/** One stream offered by the server (RFC 8639 §4 — leaves of the `stream` list). */
+/** One stream offered by the server (RFC 8639 §4 — leaves of the `stream` list).
+ * @public
+ */
 export interface SubscribedNotificationStream {
   /** Stream name (list key). */
   name: string;
@@ -21,7 +23,9 @@ export interface SubscribedNotificationStream {
   replayLogAgedTime?: string;
 }
 
-/** Options for {@link discoverSubscribedNotificationStreams} — origin, RESTCONF root, fetch and XML parser. */
+/** Options for {@link discoverSubscribedNotificationStreams} — origin, RESTCONF root, fetch and XML parser.
+ * @public
+ */
 export interface DiscoverSubscribedNotificationStreamsOptions {
   /** Server origin, e.g. `https://host`. */
   baseUrl: string;
@@ -76,6 +80,7 @@ function rowsOf(payload: unknown): Record<string, unknown>[] {
  * the typed stream rows. A 404 answers `[]` (the server offers no streams);
  * any other non-OK response or an unreadable body throws. Rows without a
  * string `name` are skipped.
+ * @public
  */
 function streamRowFor(
   row: Record<string, unknown>,
@@ -103,7 +108,9 @@ function streamRowFor(
   return out;
 }
 
-/** Discover the event streams a server offers (RFC 8639 §4) — leaves of the `stream` list, with honest empty verdicts. */
+/** Discover the event streams a server offers (RFC 8639 §4) — leaves of the `stream` list, with honest empty verdicts.
+ * @public
+ */
 export async function discoverSubscribedNotificationStreams(
   options: DiscoverSubscribedNotificationStreamsOptions,
 ): Promise<SubscribedNotificationStream[]> {
@@ -141,13 +148,17 @@ export async function discoverSubscribedNotificationStreams(
   return rows;
 }
 
-/** Filter forms of RFC 8639 §2.4.2 (within-subscription or by reference). */
+/** Filter forms of RFC 8639 §2.4.2 (within-subscription or by reference).
+ * @public
+ */
 export type EstablishSubscriptionFilter =
   | { kind: "xpath"; expression: string }
   | { kind: "subtree"; spec: unknown }
   | { kind: "reference"; name: string };
 
-/** Options for {@link establishRestconfSubscription} — stream, filter, replay/stop times, encoding and RESTCONF root. */
+/** Options for {@link establishRestconfSubscription} — stream, filter, replay/stop times, encoding and RESTCONF root.
+ * @public
+ */
 export interface EstablishSubscriptionOptions {
   /** Event stream to subscribe against (leafref to `/sn:streams/sn:stream/sn:name`). */
   stream: string;
@@ -159,11 +170,15 @@ export interface EstablishSubscriptionOptions {
   stopTime?: string;
   /** Requested encoding identityref (e.g. `encode-json`); absent = the RPC's own encoding. */
   encoding?: string;
-  /** RESTCONF root appended to the client's origin; default `/restconf`. */
+  /** RESTCONF root appended to the client's origin; default `/restconf`.
+   * @public
+   */
   restconfRoot?: string;
 }
 
-/** The publisher's answer to establish-subscription: id, URI and any revised replay start time. */
+/** The publisher's answer to establish-subscription: id, URI and any revised replay start time.
+ * @public
+ */
 export interface EstablishedSubscription {
   /** Subscription identifier (subscription-id, uint32). */
   id: number;
@@ -218,6 +233,7 @@ function outputOf(payload: unknown): Record<string, unknown> | undefined {
  * `stop-time`, `encoding` inside `ietf-subscribed-notifications:input`). The
  * output is tolerated bare (`{ id, uri }`, as in RFC 8650 A.1.1) or wrapped in
  * `ietf-subscribed-notifications:output`. A missing `id` or `uri` throws.
+ * @public
  */
 function subscriptionInput(
   options: EstablishSubscriptionOptions,
@@ -262,7 +278,9 @@ function establishedFromOutput(
     : { id, uri };
 }
 
-/** Establish a subscription against a stream (RFC 8639 §2.4) — filter, replay and stop-time honored, typed errors propagated unchanged. */
+/** Establish a subscription against a stream (RFC 8639 §2.4) — filter, replay and stop-time honored, typed errors propagated unchanged.
+ * @public
+ */
 export async function establishRestconfSubscription(
   client: {
     send(
@@ -294,18 +312,24 @@ export async function establishRestconfSubscription(
   return establishedFromOutput(output);
 }
 
-/** Structural client used by the subscription RPCs (establish/modify/delete). */
+/** Structural client used by the subscription RPCs (establish/modify/delete).
+ * @public
+ */
 type SubscriptionRpcClient = {
   send(
     request: import("./client.js").RestconfExecutableRequest,
   ): Promise<{ status: number; json(): Promise<unknown> }>;
 };
 
-/** Options for {@link modifyRestconfSubscription} — subscription id, filter and stop time. */
+/** Options for {@link modifyRestconfSubscription} — subscription id, filter and stop time.
+ * @public
+ */
 export interface ModifySubscriptionOptions {
   /** Subscription identifier to modify (subscription-id, uint32). */
   id: number;
-  /** Filter applied to the stream; absent = left unchanged by the publisher. */
+  /** Filter applied to the stream; absent = left unchanged by the publisher.
+   * @public
+   */
   filter?: EstablishSubscriptionFilter;
   /** New stop time; absent = unchanged. */
   stopTime?: string;
@@ -313,11 +337,15 @@ export interface ModifySubscriptionOptions {
   restconfRoot?: string;
 }
 
-/** Options for {@link deleteRestconfSubscription} — subscription id and RESTCONF root. */
+/** Options for {@link deleteRestconfSubscription} — subscription id and RESTCONF root.
+ * @public
+ */
 export interface DeleteSubscriptionOptions {
   /** Subscription identifier to delete (subscription-id, uint32). */
   id: number;
-  /** RESTCONF root appended to the client's origin; default `/restconf`. */
+  /** RESTCONF root appended to the client's origin; default `/restconf`.
+   * @public
+   */
   restconfRoot?: string;
 }
 
@@ -337,6 +365,7 @@ function requireSubscriptionId(caller: string, id: number): void {
  * optional filter leaf and `stop-time` directly inside `ietf-subscribed-notifications:input`,
  * no target wrapper — modify carries no stream leaf). There is no output statement; a
  * rejection leaves the subscription unchanged and propagates the typed RPC error unchanged.
+ * @public
  */
 export async function modifyRestconfSubscription(
   client: SubscriptionRpcClient,
@@ -370,7 +399,9 @@ export async function modifyRestconfSubscription(
  * (RFC 8639 §4). The input carries only the mandatory `id` leaf; there is no output
  * statement. Errors propagate unchanged — the caller decides (`close()` swallows only
  * an idempotent `no-such-subscription`).
- */
+ 
+ * @public
+*/
 export async function deleteRestconfSubscription(
   client: SubscriptionRpcClient,
   options: DeleteSubscriptionOptions,
@@ -388,7 +419,9 @@ export async function deleteRestconfSubscription(
   });
 }
 
-/** Application state-change notification names of RFC 8639 §2.7 (delivered in their own SSE messages). */
+/** Application state-change notification names of RFC 8639 §2.7 (delivered in their own SSE messages).
+ * @public
+ */
 export const SUBSCRIPTION_STATE_CHANGE_TYPES = [
   "subscription-started",
   "subscription-modified",
@@ -399,17 +432,23 @@ export const SUBSCRIPTION_STATE_CHANGE_TYPES = [
   "replay-completed",
 ] as const;
 
-/** Application state-change notification identities of RFC 8639 §2.7 — delivered in their own SSE messages. */
+/** Application state-change notification identities of RFC 8639 §2.7 — delivered in their own SSE messages.
+ * @public
+ */
 export type SubscriptionStateChangeType =
   (typeof SUBSCRIPTION_STATE_CHANGE_TYPES)[number];
 
-/** An application state-change notification surfaced by `createRestconfSubscription`. */
+/** An application state-change notification surfaced by `createRestconfSubscription`.
+ * @public
+ */
 export interface SubscriptionStateChangeNotification {
   /** The state-change kind, derived from the module-qualified payload member. */
   type: SubscriptionStateChangeType;
   /** Event time carried by the wrapper. */
   eventTime: string;
-  /** The decoded payload (bare member names). */
+  /** The decoded payload (bare member names).
+   * @public
+   */
   data: Record<string, unknown>;
 }
 
@@ -426,11 +465,15 @@ function stateChangeTypeOf(
     : undefined;
 }
 
-/** Lifecycle states of a subscription GET (same vocabulary as the notification stream). */
+/** Lifecycle states of a subscription GET (same vocabulary as the notification stream).
+ * @public
+ */
 export type RestconfSubscriptionState =
   "connecting" | "open" | "reconnecting" | "closed";
 
-/** Thrown/surfaced when the publisher answers a subscription GET with 409 (RFC 8650 §3.4: another GET is active on the same URI). Never retried. */
+/** Thrown/surfaced when the publisher answers a subscription GET with 409 (RFC 8650 §3.4: another GET is active on the same URI). Never retried.
+ * @public
+ */
 export class SubscriptionUriInUseError extends Error {
   constructor(readonly uri: string) {
     super(`Subscription URI is already in use: ${uri}`);
@@ -438,7 +481,9 @@ export class SubscriptionUriInUseError extends Error {
   }
 }
 
-/** Options for {@link createRestconfSubscription} — client, stream, filter, replay/stop times, encoding and handlers. */
+/** Options for {@link createRestconfSubscription} — client, stream, filter, replay/stop times, encoding and handlers.
+ * @public
+ */
 export interface RestconfSubscriptionOptions {
   /** Client used for establish-subscription and delete-subscription. */
   client: import("./client.js").RestconfClient;
@@ -462,7 +507,9 @@ export interface RestconfSubscriptionOptions {
   fetchImpl?: typeof fetch;
   /** One callback per SSE frame; the payload stays the raw `data` text. */
   onNotification?: (notification: { data: string }) => void;
-  /** Application state-change notifications (RFC 8639 §2.7) surfaced separately from raw event records; never delivered via `onNotification`. */
+  /** Application state-change notifications (RFC 8639 §2.7) surfaced separately from raw event records; never delivered via `onNotification`.
+   * @public
+   */
   onStateChangeNotification?: (
     notification: SubscriptionStateChangeNotification,
   ) => void;
@@ -476,7 +523,9 @@ export interface RestconfSubscriptionOptions {
   reconnect?: { delayMs?: number; maxDelayMs?: number };
 }
 
-/** A live subscription: `ready`, current id/URI and an idempotent `close()`. */
+/** A live subscription: `ready`, current id/URI and an idempotent `close()`.
+ * @public
+ */
 export interface RestconfSubscription {
   /** Resolves on the first open; rejects on an establish/GET failure of the first attempt; resolves on close before the first open. */
   readonly ready: Promise<void>;
@@ -484,7 +533,9 @@ export interface RestconfSubscription {
   readonly subscriptionId: number | undefined;
   /** Current subscription URI; undefined before the first establish. */
   readonly uri: string | undefined;
-  /** Stop the subscription (idempotent): aborts the GET and calls delete-subscription. */
+  /** Stop the subscription (idempotent): aborts the GET and calls delete-subscription.
+   * @public
+   */
   close(): void;
 }
 
@@ -498,7 +549,9 @@ export interface RestconfSubscription {
  * `close()` aborts the GET and calls delete-subscription; a `no-such-subscription`
  * answer counts as success (the publisher may already have dropped it), any
  * other delete error goes to `onError`.
- */
+ 
+ * @public
+*/
 export function createRestconfSubscription(
   options: RestconfSubscriptionOptions,
 ): RestconfSubscription {

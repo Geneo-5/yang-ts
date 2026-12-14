@@ -588,6 +588,9 @@ export interface YangWorkerSchemaPayload {
 // @public
 export interface YangWorkerTransport {
     // (undocumented)
+    get onmessage(): ((event: {
+        data: YangWorkerReply;
+    }) => void) | null;
     set onmessage(handler: ((event: {
         data: YangWorkerReply;
     }) => void) | null);
@@ -599,10 +602,10 @@ export interface YangWorkerTransport {
 
 // Warnings were encountered during analysis:
 //
-// src/react/optimistic.ts:494:65 - (ae-forgotten-export) The symbol "FormValues" needs to be exported by the entry point index.d.ts
-// src/react/yang-schema.ts:80:7 - (ae-forgotten-export) The symbol "YangLibraryInventory" needs to be exported by the entry point index.d.ts
-// src/react/yang-schema.ts:81:7 - (ae-forgotten-export) The symbol "SchemaRevisionMismatch" needs to be exported by the entry point index.d.ts
-// src/react/yang-schema.ts:83:7 - (ae-forgotten-export) The symbol "ModuleSetDiagnostic" needs to be exported by the entry point index.d.ts
+// src/react/optimistic.ts:522:65 - (ae-forgotten-export) The symbol "FormValues" needs to be exported by the entry point index.d.ts
+// src/react/yang-schema.ts:84:7 - (ae-forgotten-export) The symbol "YangLibraryInventory" needs to be exported by the entry point index.d.ts
+// src/react/yang-schema.ts:85:7 - (ae-forgotten-export) The symbol "SchemaRevisionMismatch" needs to be exported by the entry point index.d.ts
+// src/react/yang-schema.ts:89:7 - (ae-forgotten-export) The symbol "ModuleSetDiagnostic" needs to be exported by the entry point index.d.ts
 
 // (No @packageDocumentation comment for this package)
 
