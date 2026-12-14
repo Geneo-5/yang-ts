@@ -423,6 +423,12 @@ function finalDeadlineDiagnostic(
 
 /** Resolve a transitive module and submodule closure without depending on browser transport APIs.
  * @public
+ * @remarks
+ * Resolves the transitive closure of `roots`: every module referenced by a root is loaded through `loader` until no new module appears. Enforces the node budget via `constraints.budget`.
+ *
+ * ```ts
+ * const set = await resolveModuleSet([module], async (name) => loadYang(name));
+ * ```
  */
 export async function resolveModuleSet(
   roots: readonly YangModule[],

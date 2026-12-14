@@ -290,6 +290,12 @@ function topListBody(
 
 /** Build the RESTCONF request body from a values map — full field paths to values (or list paths to entry records), grouped under the model's top nodes.
  * @public
+ * @remarks
+ * Serializes form values into the RESTCONF request body (nested object).
+ *
+ * ```ts
+ * const body = formValuesToRestconfBody(model, values);
+ * ```
  */
 export function formValuesToRestconfBody(
   model: FormModel,

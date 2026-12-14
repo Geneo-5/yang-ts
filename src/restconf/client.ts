@@ -342,6 +342,12 @@ function listingUnsupportedError(
  * root-relative suffix.
  
  * @public
+ * @remarks
+ * Creates a RESTCONF client bound to a base URL. Pass `fetchImpl` for tests.
+ *
+ * ```ts
+ * const client = createRestconfClient({ baseUrl: 'http://127.0.0.1:8081/restconf' });
+ * ```
 */
 export function createRestconfClient(
   options: RestconfClientOptions,

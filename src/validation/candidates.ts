@@ -520,6 +520,12 @@ function evaluateOneCandidate(
 
 /** Evaluate every candidate value of a node against must/when constraints — allowed, blocked or indeterminate, never silently passed.
  * @public
+ * @remarks
+ * Evaluates which choice/case candidates apply at `path` in `instance`.
+ *
+ * ```ts
+ * const result = evaluateCandidates(schema, xmlDocument, '/top/gate');
+ * ```
  */
 export function evaluateCandidates(
   schema: CompiledYangSchema,

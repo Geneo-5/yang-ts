@@ -373,6 +373,12 @@ function fieldSpec(field: FormField, radioThreshold: number): YangFieldSpec {
  * `FormField` yields the field spec; anything else returns `undefined` —
  * never a guessed verdict.
  * @public
+ * @remarks
+ * Picks the widget spec (text, number, select, radio, ...) for a field, applying thresholds such as `radioThreshold`.
+ *
+ * ```ts
+ * const spec = yangFieldSpec(model, '/top/temperature');
+ * ```
  */
 export function yangFieldSpec(
   model: FormModel,

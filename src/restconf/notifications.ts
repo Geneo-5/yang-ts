@@ -538,6 +538,12 @@ const joinUrl = (base: string, path: string): string =>
 
 /** Open an SSE notification stream against a RESTCONF server — discovery, connection and teardown, with reconnect and query support.
  * @public
+ * @remarks
+ * Opens a subscribed-notifications stream against a RESTCONF endpoint.
+ *
+ * ```ts
+ * const stream = createRestconfNotificationStream({ baseUrl: 'http://127.0.0.1:8081' });
+ * ```
  */
 export function createRestconfNotificationStream(
   options: RestconfNotificationStreamOptions,

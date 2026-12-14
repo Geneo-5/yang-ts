@@ -227,6 +227,12 @@ export interface FormModelOptions {
  * feature-gated nodes survive as `if-feature` pending constraints unless the
  * schema was compiled with an `enabledFeatures` set.
  * @public
+ * @remarks
+ * Builds a flat form model (fields, choices, constraints) from a compiled schema or a parsed module — the entry point for generated forms.
+ *
+ * ```ts
+ * const model = createFormModel(schema);
+ * ```
  */
 export function createFormModel(
   input: CompiledYangSchema | YangModule,
@@ -301,6 +307,12 @@ function schemaOfModule(
 
 /** Validate requiredness and the built-in type/restrictions we can evaluate safely.
  * @public
+ * @remarks
+ * Validates a single field value against its constraints. Pure — no I/O.
+ *
+ * ```ts
+ * const verdict = validateFormValue(field, value);
+ * ```
  */
 export function validateFormValue(
   field: FormField,
@@ -435,6 +447,12 @@ function canonicalIntegerLike(
 
 /** Canonical string form of a field value — the exact form the RESTCONF body carries (or `undefined` when unevaluable).
  * @public
+ * @remarks
+ * Renders a value in the canonical on-the-wire form for `field` (e.g. bits as a space-separated list).
+ *
+ * ```ts
+ * const wire = canonicalFormOf(field, value);
+ * ```
  */
 export function canonicalFormOf(
   field: FormField,

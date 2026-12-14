@@ -757,6 +757,13 @@ function applyOperationAugments(
 
 /** Compile a resolved module set into a {@link CompiledYangSchema} — the single entry point of the YANG pipeline.
  * @public
+ * @remarks
+ * Compiles a resolved module set into a `CompiledYangSchema` ready for validation and forms. Inspect `schema.diagnostics` before relying on it.
+ *
+ * ```ts
+ * const schema = compileYangModules(moduleSet);
+ * // inspect schema.diagnostics before relying on the schema
+ * ```
  */
 export function compileYangModules(
   moduleSet: YangModuleSet,

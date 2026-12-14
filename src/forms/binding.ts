@@ -31,6 +31,12 @@ function choicesOf(model: FormModel): Map<string, Map<string, string>> {
  * the fields of each selected case. An unknown choice path or case name is a
  * binding bug and throws (fail loudly instead of silently hiding fields).
  * @public
+ * @remarks
+ * Returns the fields active under the given case selections.
+ *
+ * ```ts
+ * const active = activeCaseFields(model, new Map([['gate', 'open']]));
+ * ```
  */
 export function activeCaseFields(
   model: FormModel,

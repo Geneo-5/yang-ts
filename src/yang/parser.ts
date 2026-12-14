@@ -357,6 +357,12 @@ function assembleArgument(argumentParts: Token[]): {
 
 /** Parses the YANG statement grammar into a source-located generic AST.
  * @public
+ * @remarks
+ * Parses a single YANG source into a `YangModule`. Resolution and compilation happen separately (see `resolveModuleSet` and `compileYangModules`).
+ *
+ * ```ts
+ * const module = parseYang('module demo { namespace "urn:demo"; prefix "dm"; }');
+ * ```
  */
 export function parseYang(
   source: string,

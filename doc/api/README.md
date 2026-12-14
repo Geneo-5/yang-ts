@@ -9,14 +9,13 @@ report (signature-level, do not edit — regenerate with `npm run docs:api`):
 | `yang-browser-engine/react` | [react.md](./react.md) | [yang-browser-engine-react.api.md](./yang-browser-engine-react.api.md) |
 | `yang-browser-engine/next` | [next.md](./next.md) | [yang-browser-engine-next.api.md](./yang-browser-engine-next.api.md) |
 
-The contract reports are signature-level and intentionally terse — they pin
-the public surface, they are not a tutorial. The narratives explain what each
-surface is for, where to start, and what is **not** there. For conformance
-status per RFC area, see [`../CONFORMANCE.md`](../CONFORMANCE.md) — it is the
-authority, not these pages.
+The contract reports pin the public surface — they are signature-level and
+intentionally terse, not a tutorial. The narratives teach how to **use** the
+system end to end: install, compile, validate, build forms, talk RESTCONF,
+and wire it into React or a static Next.js export. For conformance status per
+RFC area, see [`../CONFORMANCE.md`](../CONFORMANCE.md) — it is the authority,
+not these pages.
 
-Known hygiene note (same as the previous TypeDoc setup): public signatures
-reference helper types that are not re-exported by the barrels (e.g.
-`FormModel`, `AccessibleTree`, `CandidateReason`), so the contract reports
-carry `ae-forgotten-export` warnings. Re-exporting them would change the
-pinned public surface — left for the maintainer, not done unilaterally.
+Both reports carry zero API Extractor warnings as of the last regeneration;
+if yours shows any, regenerate with `npm run docs:api` and check the console
+output before trusting the surface.

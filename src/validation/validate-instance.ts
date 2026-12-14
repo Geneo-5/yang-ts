@@ -158,6 +158,12 @@ export interface InstanceValidationOptions {
  * gated by a `when` whose condition cannot be proven for absent data make the
  * result indeterminate instead of false positives.
  * @public
+ * @remarks
+ * Validates an XML `Document` against a compiled schema. Never throws for invalid data — inspect `result.status` and `result.issues` instead.
+ *
+ * ```ts
+ * const result = validateDataTree(schema, xmlDocument);
+ * ```
  */
 export function validateDataTree(
   schema: CompiledYangSchema,
