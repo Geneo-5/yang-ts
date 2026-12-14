@@ -1920,3 +1920,275 @@ describe("schema-mount remaining honest arms (RFC 8528)", () => {
     expect(result.issues.map((issue) => issue.code)).toContain("must-unmet");
   });
 });
+
+describe("schema-mount remaining coverage arms (RFC 8528)", () => {
+  async function compileWithMountPoint(source: string) {
+    const module = parseYang(source);
+    const moduleSet = await resolveModuleSet([module], {
+      async loadModule() {
+        return undefined;
+      },
+    });
+    return compileYangModules(moduleSet);
+  }
+
+  const deviceSchema = `module parent {
+    yang-version 1.1;
+    namespace "urn:mounted"; prefix p;
+    container device {
+      container interfaces {
+        list interface {
+          key "name";
+          leaf name { type string; }
+          leaf bind-network-instance-name { type string; }
+        }
+      }
+      container network-instances {
+        list network-instance {
+          key "name";
+          leaf name { type string; }
+          container root {
+            mount-point "root";
+          }
+        }
+      }
+    }
+  }`;
+
+  const mountedSchema = `module mounted {
+    yang-version 1.1;
+    namespace "urn:mounted"; prefix m;
+    container root {
+      leaf extra { type string; }
+      must "../interfaces/interface[name = 'eth0']/bind-network-instance-name = 'ni1'";
+    }
+  }`;
+
+  const deviceInstance = `<device xmlns="urn:mounted">
+    <interfaces>
+      <interface>
+        <name>eth0</name>
+        <bind-network-instance-name>ni1</bind-network-instance-name>
+      </interface>
+    </interfaces>
+    <network-instances>
+      <network-instance>
+        <name>ni1</name>
+        <root><extra>b</extra></root>
+      </network-instance>
+    </network-instances>
+  </device>`;
+
+  const interfaceExpression =
+    "/p:device/p:interfaces/p:interface[p:bind-network-instance-name = current()/../p:name]";
+
+  it("strips mount-point subtrees through a choice with a direct leaf member (RFC 8528 §4)", async () => {
+    const { validateDataTree } = await import("../src/index.js");
+    const { parseXml } = await import("./dom.js");
+    const schema = await compileWithMountPoint(`module parent {
+      yang-version 1.1;
+      namespace "urn:mounted"; prefix p;
+      container device {
+        choice flavor {
+          leaf flag { type boolean; }
+          container network-instances {
+            list network-instance {
+              key "name";
+              leaf name { type string; }
+              container root {
+                mount-point "root";
+              }
+            }
+          }
+        }
+      }
+    }`);
+    const mounted = await compileWithMountPoint(`module mounted {
+      yang-version 1.1;
+      namespace "urn:mounted"; prefix m;
+      container root {
+        leaf extra { type string; }
+      }
+    }`);
+    const result = validateDataTree(
+      schema,
+      parseXml(`<device xmlns="urn:mounted">
+      <network-instances>
+        <network-instance>
+          <name>ni1</name>
+          <root><extra>b</extra></root>
+        </network-instance>
+      </network-instances>
+    </device>`),
+      {
+        mounts: {
+          resolveMountedSchema: () => ({
+            schema: mounted,
+            parentReferences: [interfaceExpression],
+            parentReferenceNamespaces: { p: "urn:mounted" },
+          }),
+        },
+      },
+    );
+    expect(result.status).toBe("valid");
+  });
+
+  it("reuses a shared shell across selected nodes (RFC 8528 §4)", async () => {
+    const { validateDataTree } = await import("../src/index.js");
+    const { parseXml } = await import("./dom.js");
+    const schema = await compileWithMountPoint(deviceSchema);
+    const mounted = await compileWithMountPoint(mountedSchema);
+    const instance = parseXml(`<device xmlns="urn:mounted">
+      <interfaces>
+        <interface>
+          <name>eth0</name>
+          <bind-network-instance-name>ni1</bind-network-instance-name>
+        </interface>
+        <interface>
+          <name>eth1</name>
+          <bind-network-instance-name>ni2</bind-network-instance-name>
+        </interface>
+      </interfaces>
+      <network-instances>
+        <network-instance>
+          <name>ni1</name>
+          <root><extra>b</extra></root>
+        </network-instance>
+      </network-instances>
+    </device>`);
+    const result = validateDataTree(schema, instance, {
+      mounts: {
+        resolveMountedSchema: () => ({
+          schema: mounted,
+          parentReferences: ["/p:device/p:interfaces/p:interface"],
+          parentReferenceNamespaces: { p: "urn:mounted" },
+        }),
+      },
+    });
+    expect(result.status).toBe("valid");
+    expect(result.issues.map((issue) => issue.code)).not.toContain(
+      "must-unmet",
+    );
+  });
+
+  it("copies xmlns declarations from a chain element into the graft (RFC 8528 §4)", async () => {
+    const { validateDataTree } = await import("../src/index.js");
+    const { parseXml } = await import("./dom.js");
+    const schema = await compileWithMountPoint(deviceSchema);
+    const mounted = await compileWithMountPoint(mountedSchema);
+    const instance = parseXml(`<device xmlns="urn:mounted">
+      <interfaces xmlns="urn:mounted" xmlns:x="urn:x" foo="bar">
+        <interface>
+          <name>eth0</name>
+          <bind-network-instance-name>ni1</bind-network-instance-name>
+        </interface>
+      </interfaces>
+      <network-instances>
+        <network-instance>
+          <name>ni1</name>
+          <root><extra>b</extra></root>
+        </network-instance>
+      </network-instances>
+    </device>`);
+    const result = validateDataTree(schema, instance, {
+      mounts: {
+        resolveMountedSchema: () => ({
+          schema: mounted,
+          parentReferences: [interfaceExpression],
+          parentReferenceNamespaces: { p: "urn:mounted" },
+        }),
+      },
+    });
+    expect(result.status).toBe("valid");
+    expect(result.issues.map((issue) => issue.code)).not.toContain(
+      "must-unmet",
+    );
+  });
+
+  it("redeclares the jail scope including prefixed and non-namespace attributes (RFC 8528 §4)", async () => {
+    const { validateDataTree } = await import("../src/index.js");
+    const { parseXml } = await import("./dom.js");
+    const schema = await compileWithMountPoint(deviceSchema);
+    const mounted = await compileWithMountPoint(mountedSchema);
+    const instance = parseXml(`<device xmlns="urn:mounted">
+      <interfaces>
+        <interface>
+          <name>eth0</name>
+          <bind-network-instance-name>ni1</bind-network-instance-name>
+        </interface>
+      </interfaces>
+      <network-instances>
+        <network-instance>
+          <name>ni1</name>
+          <root xmlns="urn:mounted" xmlns:m="urn:mounted" foo="bar"><extra>b</extra></root>
+        </network-instance>
+      </network-instances>
+    </device>`);
+    const result = validateDataTree(schema, instance, {
+      mounts: {
+        resolveMountedSchema: () => ({
+          schema: mounted,
+          parentReferences: [interfaceExpression],
+          parentReferenceNamespaces: { p: "urn:mounted" },
+        }),
+      },
+    });
+    expect(result.status).toBe("valid");
+  });
+
+  it("builds no graft when the expression selects the data root itself (RFC 8528 §4)", async () => {
+    const { validateDataTree } = await import("../src/index.js");
+    const { parseXml } = await import("./dom.js");
+    const schema = await compileWithMountPoint(deviceSchema);
+    const mounted = await compileWithMountPoint(mountedSchema);
+    const result = validateDataTree(schema, parseXml(deviceInstance), {
+      mounts: {
+        resolveMountedSchema: () => ({
+          schema: mounted,
+          parentReferences: ["/p:device"],
+          parentReferenceNamespaces: { p: "urn:mounted" },
+        }),
+      },
+    });
+    // The selected node is the data root, so its chain is empty and no graft
+    // survives — the mounted must sees no interfaces and reports unmet.
+    expect(result.issues.map((issue) => issue.code)).toContain("must-unmet");
+  });
+
+  it("runs the mounted schema without namespaces when the provider omits them (RFC 8528 §4)", async () => {
+    const { validateDataTree } = await import("../src/index.js");
+    const { parseXml } = await import("./dom.js");
+    const schema = await compileWithMountPoint(deviceSchema);
+    const mounted = await compileWithMountPoint(mountedSchema);
+    const result = validateDataTree(schema, parseXml(deviceInstance), {
+      mounts: {
+        resolveMountedSchema: () => ({
+          schema: mounted,
+          parentReferences: [interfaceExpression],
+        }),
+      },
+    });
+    // The prefixed expression selects nothing without namespaces — no graft
+    // survives, so the mounted must reports unmet.
+    expect(result.status).toBe("invalid");
+    expect(result.issues.map((issue) => issue.code)).toContain("must-unmet");
+  });
+
+  it("passes a deadline through to the mounted run (RFC 8528 §4)", async () => {
+    const { validateDataTree } = await import("../src/index.js");
+    const { parseXml } = await import("./dom.js");
+    const schema = await compileWithMountPoint(deviceSchema);
+    const mounted = await compileWithMountPoint(mountedSchema);
+    const result = validateDataTree(schema, parseXml(deviceInstance), {
+      deadlineMs: 60000,
+      mounts: {
+        resolveMountedSchema: () => ({
+          schema: mounted,
+          parentReferences: [interfaceExpression],
+          parentReferenceNamespaces: { p: "urn:mounted" },
+        }),
+      },
+    });
+    expect(result.status).toBe("valid");
+  });
+});
