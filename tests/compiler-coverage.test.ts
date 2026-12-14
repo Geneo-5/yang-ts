@@ -1037,3 +1037,21 @@ describe("compiler coverage: document, operation and identity defensive arms", (
     ).toBe(false);
   });
 });
+
+describe("compiler coverage: node-builder remaining arms", () => {
+  it("records gated direct-enumeration values on a leaf", async () => {
+    const schema = await compile(
+      `module direct-enum { yang-version 1.1; namespace "urn:direct-enum"; prefix d; feature advanced; container c { leaf mode { type enumeration { enum manual; enum turbo { if-feature advanced; } } } } }`,
+      { enabledFeatures: new Set() },
+    );
+    const leaf = findNode(schema.roots, "c")?.children[0];
+    expect(leaf?.featureDisabledValues).toEqual(["turbo"]);
+  });
+
+  it("compiles a data node from a module without a namespace into an empty namespace", async () => {
+    const schema = await compile(
+      `module no-ns { yang-version 1.1; prefix n; container c { leaf l { type string; } } }`,
+    );
+    expect(findNode(schema.roots, "c")?.namespace).toBe("");
+  });
+});
