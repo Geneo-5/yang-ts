@@ -401,7 +401,7 @@ export async function modifyRestconfSubscription(
  * an idempotent `no-such-subscription`).
  
  * @public
-*/
+ */
 export async function deleteRestconfSubscription(
   client: SubscriptionRpcClient,
   options: DeleteSubscriptionOptions,
@@ -551,7 +551,7 @@ export interface RestconfSubscription {
  * other delete error goes to `onError`.
  
  * @public
-*/
+ */
 export function createRestconfSubscription(
   options: RestconfSubscriptionOptions,
 ): RestconfSubscription {

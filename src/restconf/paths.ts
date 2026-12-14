@@ -121,7 +121,7 @@ function encodeKeyValue(value: RestconfScalar): string {
  * This is a RESTCONF URI, not an XPath expression.
  
  * @public
-*/
+ */
 export function nodeToRestconfDataPath(
   path: readonly YangPathSegment[],
   restconfRoot = "/restconf",
@@ -384,7 +384,7 @@ export interface RestconfRpcRequest {
  * `x-` prefix (RFC 8040 §4.8 recommends prefixing server extensions).
  
  * @public
-*/
+ */
 export interface RestconfQueryParameters {
   content?: "config" | "nonconfig" | "all";
   depth?: number | "unbounded";

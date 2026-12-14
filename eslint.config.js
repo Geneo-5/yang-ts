@@ -1,4 +1,5 @@
 import reactHooks from "eslint-plugin-react-hooks";
+import jsdoc from "eslint-plugin-jsdoc";
 import complexity from "eslint-plugin-complexity";
 import tseslint from "typescript-eslint";
 import noSingleLineControlFlow from "./eslint-rules/no-single-line-control-flow.mjs";
@@ -20,6 +21,7 @@ export default tseslint.config(
     files: ["src/**/*.ts", "tests/**/*.ts"],
     plugins: {
       "react-hooks": reactHooks,
+      jsdoc,
       complexity,
       local: {
         rules: { "no-single-line-control-flow": noSingleLineControlFlow },
@@ -46,6 +48,24 @@ export default tseslint.config(
       // on block-bodied one-liners.
       curly: ["error", "all"],
       "local/no-single-line-control-flow": "error",
+      // Documentation gate (eslint-plugin-jsdoc, ESLint-10-compatible):
+      // malformed docs and thin/empty ones are bugs, not style nits. TSDoc-only
+      // tags (@remarks, @defaultValue, @example is standard) are allow-listed.
+      "jsdoc/check-syntax": "error",
+      "jsdoc/no-multi-asterisks": "error",
+      "jsdoc/no-bad-blocks": "error",
+      "jsdoc/no-blank-blocks": "error",
+      "jsdoc/require-description": "error",
+      "jsdoc/check-tag-names": [
+        "error",
+        { definedTags: ["public", "link", "remarks"] },
+      ],
+      "jsdoc/informative-docs": "error",
+      "jsdoc/require-hyphen-before-param-description": "error",
+      "jsdoc/sort-tags": "error",
+      "jsdoc/require-param-description": "error",
+      "jsdoc/require-returns-description": "error",
+      "jsdoc/check-alignment": "error",
       // Tests: ceiling kept at 20 by user decision 2026-12-10 (metadata-validation
       // and prepare-mounts were split to fit); tighten at the end of the roadmap.
       complexity: ["error", { max: 20 }],

@@ -180,7 +180,7 @@ export class RestconfNetworkError extends Error {
  * message; other bodies keep only the status and the raw complaint.
  
  * @public
-*/
+ */
 export class RestconfRequestError extends Error {
   readonly status: number;
   readonly errorType: string | undefined;
@@ -348,7 +348,7 @@ function listingUnsupportedError(
  * ```ts
  * const client = createRestconfClient({ baseUrl: 'http://127.0.0.1:8081/restconf' });
  * ```
-*/
+ */
 export function createRestconfClient(
   options: RestconfClientOptions,
 ): RestconfClient {
