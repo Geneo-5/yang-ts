@@ -242,6 +242,64 @@ export type { SchemaRevisionMismatch } from "./restconf/schema-mismatch.js";
 export type { YangJsonToDocumentOptions } from "./restconf/yang-json.js";
 export type { CompiledYangXPath } from "./xpath/xpath.js";
 
+/** Helper types referenced by public signatures — exported so the pinned
+ * contract carries no `ae-forgotten-export` warnings.
+ * @public
+ */
+export type {
+  AccessibleTree,
+  AccessibleTreeOptions,
+} from "./xpath/accessible-tree.js";
+export type { ActiveCases } from "./forms/binding.js";
+export type {
+  CandidateOptions,
+  CandidateReason,
+  CandidateResult,
+  CandidateStatus,
+} from "./validation/candidates.js";
+export type {
+  CompiledIdentity,
+  CompiledOperation,
+  CompilerDiagnostic,
+  SchemaNodeKind,
+  YangCompilerOptions,
+} from "./yang/compiler.js";
+export type { ConstraintStatus } from "./xpath/evaluate-constraints.js";
+export type {
+  FormChoice,
+  FormConstraint,
+  FormFieldRestrictions,
+  FormModel,
+  FormModelOptions,
+  FormOption,
+  FormValidationResult,
+} from "./forms/form-model.js";
+export type { FormCrossReference } from "./forms/cross-reference.js";
+export type { FormPathOptions, FormValues } from "./forms/restconf-body.js";
+export type { InstanceValidationOptions } from "./validation/validate-instance.js";
+export type { ModuleSetBudget, YangModuleLoader } from "./yang/module-set.js";
+export type { ParseYangOptions } from "./yang/parser.js";
+export type { RestconfClientOptions } from "./restconf/client.js";
+export type {
+  RestconfNotificationStream,
+  RestconfNotificationStreamOptions,
+  RestconfReconnectOptions,
+} from "./restconf/notifications.js";
+export type { RestconfResourceData } from "./restconf/paths.js";
+export type { SourceLocation } from "./yang/ast.js";
+export type { YangXPathEvaluationOptions } from "./xpath/xpath.js";
+export type { SubscriptionRpcClient } from "./restconf/subscriptions.js";
+export { SUBSCRIPTION_STATE_CHANGE_TYPES } from "./restconf/subscriptions.js";
+export type { AccessibleTreeContext } from "./xpath/accessible-tree.js";
+export type { CandidateDomain } from "./validation/candidates.js";
+export type {
+  FormBitRestriction,
+  FormChoiceCase,
+  FormError,
+  FormPatternRestriction,
+  FormUnionMember,
+} from "./forms/form-model.js";
+
 /** Feature-gated behavior of the shipped engine, kept honest with the docs.
  * @public
  */

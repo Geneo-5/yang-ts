@@ -7,18 +7,32 @@
 import { XPathFunction } from 'xpath';
 import { XPathResult as XPathResult_2 } from 'xpath';
 
-// Warning: (ae-forgotten-export) The symbol "FormModel" needs to be exported by the entry point index.d.ts
-// Warning: (ae-forgotten-export) The symbol "ActiveCases" needs to be exported by the entry point index.d.ts
-//
+// @public
+export interface AccessibleTree {
+    contextNode: Node;
+    // (undocumented)
+    document: Document;
+}
+
+// @public
+export type AccessibleTreeContext = "datastore-config" | "datastore-state" | "notification" | "rpc-input" | "rpc-output" | "action-input" | "action-output";
+
+// @public
+export interface AccessibleTreeOptions {
+    // (undocumented)
+    context: AccessibleTreeContext;
+    operation?: string;
+}
+
 // @public
 export function activeCaseFields(model: FormModel, selected?: ActiveCases): FormField[];
 
 // @public
+export type ActiveCases = ReadonlyMap<string, string | undefined>;
+
+// @public
 export function activeRequiredValues(model: FormModel, selected?: ActiveCases): string[];
 
-// Warning: (ae-forgotten-export) The symbol "AccessibleTreeOptions" needs to be exported by the entry point index.d.ts
-// Warning: (ae-forgotten-export) The symbol "AccessibleTree" needs to be exported by the entry point index.d.ts
-//
 // @public
 export function buildAccessibleTree(schema: CompiledYangSchema, instance: Document, options: AccessibleTreeOptions): AccessibleTree;
 
@@ -26,13 +40,12 @@ export function buildAccessibleTree(schema: CompiledYangSchema, instance: Docume
 export function buildRestconfFields(selections: readonly string[]): string;
 
 // @public
+export type CandidateDomain = "enum" | "bits" | "boolean" | "none";
+
+// @public
 export interface CandidateEvaluation {
-    // Warning: (ae-forgotten-export) The symbol "CandidateReason" needs to be exported by the entry point index.d.ts
-    //
     // (undocumented)
     reasons: CandidateReason[];
-    // Warning: (ae-forgotten-export) The symbol "CandidateStatus" needs to be exported by the entry point index.d.ts
-    //
     // (undocumented)
     status: CandidateStatus;
     // (undocumented)
@@ -40,10 +53,81 @@ export interface CandidateEvaluation {
 }
 
 // @public
+export interface CandidateOptions {
+    bitsSelection?: readonly string[];
+    deadlineMs?: number;
+    signal?: AbortSignal;
+}
+
+// @public
+export interface CandidateReason {
+    // (undocumented)
+    code: "must-unmet" | "when-unmet" | "constraint-indeterminate";
+    // (undocumented)
+    message: string;
+    source: YangStatement;
+}
+
+// @public
+export interface CandidateResult {
+    // (undocumented)
+    candidates: CandidateEvaluation[];
+    // (undocumented)
+    domain: CandidateDomain;
+    path: string;
+}
+
+// @public
+export type CandidateStatus = "allowed" | "blocked" | "indeterminate";
+
+// @public
 export function canonicalFormOf(field: FormField, value: unknown): string | undefined;
 
 // @public
 export const capabilities: EngineCapabilities;
+
+// @public
+export interface CompiledIdentity {
+    // (undocumented)
+    bases: readonly string[];
+    // (undocumented)
+    module: string;
+    // (undocumented)
+    name: string;
+    // (undocumented)
+    namespace: string;
+    // (undocumented)
+    source: YangStatement;
+}
+
+// @public
+export interface CompiledOperation {
+    // (undocumented)
+    data: CompiledSchemaNode[];
+    // (undocumented)
+    input: CompiledSchemaNode[];
+    // (undocumented)
+    kind: "rpc" | "action" | "notification";
+    metadata?: Record<string, YangStatement[]>;
+    // (undocumented)
+    module: string;
+    // (undocumented)
+    name: string;
+    // (undocumented)
+    output: CompiledSchemaNode[];
+    parentSchemaPath: readonly {
+        module: string;
+        name: string;
+    }[];
+    path: string;
+    // (undocumented)
+    schemaPath: readonly {
+        module: string;
+        name: string;
+    }[];
+    // (undocumented)
+    source: YangStatement;
+}
 
 // @public
 export class CompiledSchemaFormatError extends Error {
@@ -81,8 +165,6 @@ export interface CompiledSchemaNode {
     ifFeatures: readonly string[];
     // (undocumented)
     keys: string[];
-    // Warning: (ae-forgotten-export) The symbol "SchemaNodeKind" needs to be exported by the entry point index.d.ts
-    //
     // (undocumented)
     kind: SchemaNodeKind;
     metadata?: Record<string, YangStatement[]>;
@@ -115,19 +197,13 @@ export interface CompiledSchemaNode {
 
 // @public
 export interface CompiledYangSchema {
-    // Warning: (ae-forgotten-export) The symbol "CompilerDiagnostic" needs to be exported by the entry point index.d.ts
-    //
     // (undocumented)
     diagnostics: CompilerDiagnostic[];
-    // Warning: (ae-forgotten-export) The symbol "CompiledIdentity" needs to be exported by the entry point index.d.ts
-    //
     // (undocumented)
     identities: readonly CompiledIdentity[];
     // (undocumented)
     modules: readonly YangModule[];
     mountPoints: Readonly<Record<string, readonly CompiledSchemaNode[]>>;
-    // Warning: (ae-forgotten-export) The symbol "CompiledOperation" needs to be exported by the entry point index.d.ts
-    //
     // (undocumented)
     operations: CompiledOperation[];
     // (undocumented)
@@ -138,8 +214,6 @@ export interface CompiledYangSchema {
 
 // @public
 export interface CompiledYangXPath {
-    // Warning: (ae-forgotten-export) The symbol "YangXPathEvaluationOptions" needs to be exported by the entry point index.d.ts
-    //
     // (undocumented)
     evaluate(options: YangXPathEvaluationOptions): XPathResult_2;
     // (undocumented)
@@ -173,8 +247,18 @@ export interface CompileMountedSchemaOptions {
     signal?: AbortSignal;
 }
 
-// Warning: (ae-forgotten-export) The symbol "YangCompilerOptions" needs to be exported by the entry point index.d.ts
-//
+// @public
+export interface CompilerDiagnostic {
+    // (undocumented)
+    code: "duplicate-node" | "unresolved-prefix" | "unresolved-augment" | "unresolved-grouping" | "uses-cycle" | "augment-conflict" | "invalid-key" | "unresolved-type" | "typedef-cycle" | "unresolved-feature" | "invalid-feature-expression" | "unresolved-deviation" | "invalid-deviation" | "unresolved-refine" | "invalid-refine" | "unresolved-identity" | "identity-cycle" | "invalid-augment-target" | "invalid-augment-child" | "invalid-statement-cardinality" | "invalid-type-restriction" | "budget-exceeded" | "invalid-metadata" | "invalid-schema-mount" | "pending-pattern";
+    // (undocumented)
+    message: string;
+    // (undocumented)
+    module: string;
+    // (undocumented)
+    source: YangStatement;
+}
+
 // @public
 export function compileYangModules(moduleSet: YangModuleSet, options?: YangCompilerOptions): CompiledYangSchema;
 
@@ -197,8 +281,6 @@ export interface ConstraintEvaluation {
     };
     // (undocumented)
     source: YangStatement;
-    // Warning: (ae-forgotten-export) The symbol "ConstraintStatus" needs to be exported by the entry point index.d.ts
-    //
     // (undocumented)
     status: ConstraintStatus;
 }
@@ -209,6 +291,9 @@ export interface ConstraintEvaluator {
 }
 
 // @public
+export type ConstraintStatus = "met" | "unmet" | "indeterminate";
+
+// @public
 export function createConstraintEvaluator(schema: CompiledYangSchema, options?: {
     instanceIdentifierStore?: Document;
     virtualRoot?: Element;
@@ -217,8 +302,6 @@ export function createConstraintEvaluator(schema: CompiledYangSchema, options?: 
 // @public
 export function createFetchEventSource(options: FetchEventSourceOptions): FetchEventSource;
 
-// Warning: (ae-forgotten-export) The symbol "FormModelOptions" needs to be exported by the entry point index.d.ts
-//
 // @public
 export function createFormModel(input: CompiledYangSchema | YangModule, options?: FormModelOptions): FormModel;
 
@@ -235,8 +318,6 @@ export function createRestconfAddRequest(parentPath: readonly YangPathSegment[],
     data: RestconfResourceData;
 }, restconfRoot?: string, query?: RestconfQueryParameters): RestconfDataRequest;
 
-// Warning: (ae-forgotten-export) The symbol "RestconfClientOptions" needs to be exported by the entry point index.d.ts
-//
 // @public
 export function createRestconfClient(options: RestconfClientOptions): RestconfClient;
 
@@ -256,8 +337,6 @@ export function createRestconfGetRequest(path?: readonly YangPathSegment[], rest
 // @public
 export function createRestconfListingRequest(parentPath: readonly YangPathSegment[], list: string, schema: CompiledYangSchema, options?: RestconfListingRequestOptions): RestconfDataRequest;
 
-// Warning: (ae-forgotten-export) The symbol "YangModuleLoader" needs to be exported by the entry point index.d.ts
-//
 // @public
 export function createRestconfModuleLoader(options: RestconfLoaderOptions): YangModuleLoader & {
     inventory: () => Promise<YangLibraryInventory>;
@@ -266,9 +345,6 @@ export function createRestconfModuleLoader(options: RestconfLoaderOptions): Yang
 // @public
 export function createRestconfNmdaProbeRequest(restconfRoot?: string): RestconfDataRequest;
 
-// Warning: (ae-forgotten-export) The symbol "RestconfNotificationStreamOptions" needs to be exported by the entry point index.d.ts
-// Warning: (ae-forgotten-export) The symbol "RestconfNotificationStream" needs to be exported by the entry point index.d.ts
-//
 // @public
 export function createRestconfNotificationStream(options: RestconfNotificationStreamOptions): RestconfNotificationStream;
 
@@ -295,8 +371,6 @@ export function createRestconfUpdateRequest(path: readonly YangPathSegment[], re
 // @public
 export function createRestconfYangPatchRequest(edits: readonly YangPatchEdit[], options: YangPatchOptions): YangPatchRequest;
 
-// Warning: (ae-forgotten-export) The symbol "SubscriptionRpcClient" needs to be exported by the entry point index.d.ts
-//
 // @public
 export function deleteRestconfSubscription(client: SubscriptionRpcClient, options: DeleteSubscriptionOptions): Promise<void>;
 
@@ -395,9 +469,6 @@ export interface EstablishSubscriptionOptions {
     stream: string;
 }
 
-// Warning: (ae-forgotten-export) The symbol "CandidateOptions" needs to be exported by the entry point index.d.ts
-// Warning: (ae-forgotten-export) The symbol "CandidateResult" needs to be exported by the entry point index.d.ts
-//
 // @public
 export function evaluateCandidates(schema: CompiledYangSchema, instance: Document, path: string, options?: CandidateOptions): CandidateResult;
 
@@ -424,7 +495,6 @@ export interface FetchEventSourceOptions {
     credentials?: RequestCredentials;
     fetchImpl?: typeof fetch;
     headers?: RestconfHeaderSource;
-    // Warning: (ae-forgotten-export) The symbol "RestconfReconnectOptions" needs to be exported by the entry point index.d.ts
     reconnect?: RestconfReconnectOptions;
     signal?: AbortSignal;
     url: string;
@@ -434,14 +504,73 @@ export interface FetchEventSourceOptions {
 export function findSchemaLibraryMismatches(schema: CompiledYangSchema, inventory: YangLibraryInventory): SchemaRevisionMismatch[];
 
 // @public
+export interface FormBitRestriction {
+    // (undocumented)
+    name: string;
+    // (undocumented)
+    position: number;
+}
+
+// @public
+export interface FormChoice {
+    // (undocumented)
+    cases: readonly FormChoiceCase[];
+    // (undocumented)
+    defaultCase?: string;
+    // (undocumented)
+    name: string;
+    // (undocumented)
+    path: string;
+    // (undocumented)
+    required: boolean;
+    // (undocumented)
+    source: YangStatement;
+}
+
+// @public
+export interface FormChoiceCase {
+    // (undocumented)
+    name: string;
+    // (undocumented)
+    requiredFieldPaths: readonly string[];
+}
+
+// @public
+export interface FormConstraint {
+    // (undocumented)
+    errorMessage?: string;
+    // (undocumented)
+    expression: string;
+    // (undocumented)
+    kind: "must" | "when" | "if-feature" | "unsupported";
+    // (undocumented)
+    source: YangStatement;
+}
+
+// @public
 export type FormControlKind = "text" | "number" | "boolean" | "enum" | "bits" | "unsupported";
+
+// @public
+export interface FormCrossReference {
+    anchor?: Element;
+    // (undocumented)
+    schema: CompiledYangSchema;
+}
+
+// @public
+export interface FormError {
+    // (undocumented)
+    code: string;
+    // (undocumented)
+    message: string;
+    // (undocumented)
+    source?: YangStatement;
+}
 
 // @public
 export interface FormField {
     caseName?: string;
     casePath?: string;
-    // Warning: (ae-forgotten-export) The symbol "FormConstraint" needs to be exported by the entry point index.d.ts
-    //
     // (undocumented)
     constraints: FormConstraint[];
     // (undocumented)
@@ -462,8 +591,6 @@ export interface FormField {
     multiple: boolean;
     // (undocumented)
     name: string;
-    // Warning: (ae-forgotten-export) The symbol "FormOption" needs to be exported by the entry point index.d.ts
-    //
     // (undocumented)
     options: FormOption[];
     // (undocumented)
@@ -472,8 +599,6 @@ export interface FormField {
     readOnly: boolean;
     // (undocumented)
     required: boolean;
-    // Warning: (ae-forgotten-export) The symbol "FormFieldRestrictions" needs to be exported by the entry point index.d.ts
-    //
     // (undocumented)
     restrictions: FormFieldRestrictions;
     // (undocumented)
@@ -487,15 +612,66 @@ export interface FormField {
     yangType: string;
 }
 
-// Warning: (ae-forgotten-export) The symbol "FormValues" needs to be exported by the entry point index.d.ts
-//
+// @public
+export interface FormFieldRestrictions {
+    bases: string[];
+    bits: FormBitRestriction[];
+    fractionDigits?: number;
+    lengths: string[];
+    patterns: FormPatternRestriction[];
+    ranges: string[];
+    unionMembers?: FormUnionMember[];
+}
+
 // @public
 export function formInputToRestconfBody(operation: FormRpcOperation, values: FormValues): Record<string, unknown>;
 
-// Warning: (ae-forgotten-export) The symbol "FormPathOptions" needs to be exported by the entry point index.d.ts
-//
+// @public
+export interface FormModel {
+    // (undocumented)
+    choices: readonly FormChoice[];
+    completeness: "type-validation-with-pending-yang-constraints";
+    // (undocumented)
+    fields: FormField[];
+    // (undocumented)
+    module: string;
+    // (undocumented)
+    operations: FormRpcOperation[];
+    topModules?: Readonly<Record<string, string>>;
+}
+
+// @public
+export interface FormModelOptions {
+    module?: string;
+    modules?: readonly YangModule[];
+}
+
+// @public
+export interface FormOption {
+    // (undocumented)
+    description?: string;
+    // (undocumented)
+    label: string;
+    // (undocumented)
+    value: string;
+}
+
+// @public
+export interface FormPathOptions {
+    leafListValue?: string;
+    listKeys?: readonly Readonly<Record<string, string>>[];
+}
+
 // @public
 export function formPathToYangPathSegments(path: string, module: string, options?: FormPathOptions): readonly YangPathSegment[];
+
+// @public
+export interface FormPatternRestriction {
+    // (undocumented)
+    expression: string;
+    // (undocumented)
+    invertMatch: boolean;
+}
 
 // @public
 export interface FormRpcOperation {
@@ -526,10 +702,48 @@ export interface FormRpcOperation {
 }
 
 // @public
+export interface FormUnionMember {
+    // (undocumented)
+    control: FormControlKind;
+    // (undocumented)
+    name: string;
+    // (undocumented)
+    options: FormOption[];
+    // (undocumented)
+    restrictions: FormFieldRestrictions;
+    // (undocumented)
+    unresolved: boolean;
+}
+
+// @public
+export interface FormValidationResult {
+    // (undocumented)
+    errors: FormError[];
+    // (undocumented)
+    pending: FormConstraint[];
+    // (undocumented)
+    status: FormValidationStatus;
+}
+
+// @public
 export type FormValidationStatus = "valid" | "invalid" | "indeterminate";
 
 // @public
+export type FormValues = Readonly<Record<string, unknown>>;
+
+// @public
 export function formValuesToRestconfBody(model: FormModel, values: FormValues): Record<string, unknown>;
+
+// @public
+export interface InstanceValidationOptions {
+    deadlineAt?: number;
+    deadlineMs?: number;
+    includeState?: boolean;
+    mountChain?: readonly CompiledSchemaNode[];
+    mounts?: MountedSchemaProvider;
+    parentReferenceGraft?: Element;
+    signal?: AbortSignal;
+}
 
 // @public
 export interface InstanceValidationResult {
@@ -566,9 +780,17 @@ export interface ModifySubscriptionOptions {
 }
 
 // @public
+export interface ModuleSetBudget {
+    deadlineMs?: number;
+    maxDepth?: number;
+    maxModules?: number;
+    maxSourceCharacters?: number;
+    // (undocumented)
+    maxSubmodules?: number;
+}
+
+// @public
 export interface ModuleSetConstraints {
-    // Warning: (ae-forgotten-export) The symbol "ModuleSetBudget" needs to be exported by the entry point index.d.ts
-    //
     // (undocumented)
     budget?: ModuleSetBudget;
     signal?: AbortSignal;
@@ -650,10 +872,14 @@ export interface ParseRestconfNotificationOptions {
     schema?: CompiledYangSchema;
 }
 
-// Warning: (ae-forgotten-export) The symbol "ParseYangOptions" needs to be exported by the entry point index.d.ts
-//
 // @public
 export function parseYang(source: string, options?: ParseYangOptions): YangModule;
+
+// @public
+export interface ParseYangOptions {
+    deadlineMs?: number;
+    signal?: AbortSignal;
+}
 
 // @public
 export type PreparedInstanceStatus = "compiled" | "void" | "unavailable";
@@ -735,6 +961,16 @@ export function resolveModuleSet(roots: readonly YangModule[], loader: YangModul
 // @public
 export interface RestconfClient {
     send(request: RestconfExecutableRequest, extras?: RestconfSendOptions): Promise<RestconfClientResponse>;
+}
+
+// @public
+export interface RestconfClientOptions {
+    baseUrl: string;
+    credentials?: RequestCredentials;
+    fetchImpl?: typeof fetch;
+    headers?: RestconfHeaderSource;
+    retry?: RestconfRetryOptions;
+    signal?: AbortSignal;
 }
 
 // @public
@@ -871,6 +1107,31 @@ export class RestconfNotificationError extends Error {
 export type RestconfNotificationErrorCode = "invalid-json" | "missing-wrapper" | "missing-event-time" | "invalid-event-time" | "missing-body" | "ambiguous-body" | "invalid-body-name" | "invalid-body-value" | "missing-document" | "unknown-notification" | "invalid-body";
 
 // @public
+export interface RestconfNotificationStream {
+    close(): void;
+    readonly ready: Promise<void>;
+    readonly streamUrl: string | undefined;
+}
+
+// @public
+export interface RestconfNotificationStreamOptions {
+    baseUrl: string;
+    createEventSource?: (url: string) => EventSource;
+    encoding?: "xml" | "json";
+    fetchImpl?: typeof fetch;
+    onNotification?: (notification: {
+        data: string;
+    }) => void;
+    onStateChange?: (state: RestconfStreamState) => void;
+    query?: RestconfStreamQuery;
+    reconnect?: RestconfReconnectOptions;
+    restconfRoot?: string;
+    signal?: AbortSignal;
+    stream?: string;
+    withCredentials?: boolean;
+}
+
+// @public
 export interface RestconfQueryParameters {
     // (undocumented)
     "start-time"?: string;
@@ -897,6 +1158,12 @@ export interface RestconfQueryParameters {
 }
 
 // @public
+export interface RestconfReconnectOptions {
+    delayMs?: number;
+    maxDelayMs?: number;
+}
+
+// @public
 export class RestconfRequestError extends Error {
     constructor(status: number, message: string, details?: {
         errorType?: string | undefined;
@@ -919,6 +1186,9 @@ export class RestconfRequestError extends Error {
     readonly status: number;
     readonly subscriptionError: SubscribedNotificationError | undefined;
 }
+
+// @public
+export type RestconfResourceData = Record<string, unknown> | number | boolean | string | readonly unknown[];
 
 // @public
 export interface RestconfRetryOptions {
@@ -1018,6 +1288,9 @@ export interface SchemaMountsResult {
 }
 
 // @public
+export type SchemaNodeKind = "container" | "list" | "leaf" | "leaf-list" | "choice" | "case" | "anydata" | "anyxml";
+
+// @public
 export interface SchemaRevisionMismatch {
     // (undocumented)
     kind: "different-revision" | "only-in-schema" | "only-in-library";
@@ -1029,6 +1302,16 @@ export interface SchemaRevisionMismatch {
 
 // @public
 export function serializeCompiledSchema(schema: CompiledYangSchema): CompiledSchemaJson;
+
+// @public
+export interface SourceLocation {
+    // (undocumented)
+    column: number;
+    // (undocumented)
+    line: number;
+    // (undocumented)
+    offset: number;
+}
 
 // @public
 export type SubscribedNotificationError = "dscp-unavailable" | "encoding-unsupported" | "filter-unsupported" | "insufficient-resources" | "no-such-subscription" | "replay-unsupported";
@@ -1043,14 +1326,23 @@ export interface SubscribedNotificationStream {
 }
 
 // @public
+export const SUBSCRIPTION_STATE_CHANGE_TYPES: readonly ["subscription-started", "subscription-modified", "subscription-terminated", "subscription-suspended", "subscription-resumed", "subscription-completed", "replay-completed"];
+
+// @public
+export type SubscriptionRpcClient = {
+    send(request: RestconfExecutableRequest): Promise<{
+        status: number;
+        json(): Promise<unknown>;
+    }>;
+};
+
+// @public
 export interface SubscriptionStateChangeNotification {
     data: Record<string, unknown>;
     eventTime: string;
     type: SubscriptionStateChangeType;
 }
 
-// Warning: (ae-forgotten-export) The symbol "SUBSCRIPTION_STATE_CHANGE_TYPES" needs to be exported by the entry point index.d.ts
-//
 // @public
 export type SubscriptionStateChangeType = (typeof SUBSCRIPTION_STATE_CHANGE_TYPES)[number];
 
@@ -1061,14 +1353,9 @@ export class SubscriptionUriInUseError extends Error {
     readonly uri: string;
 }
 
-// Warning: (ae-forgotten-export) The symbol "InstanceValidationOptions" needs to be exported by the entry point index.d.ts
-//
 // @public
 export function validateDataTree(schema: CompiledYangSchema, instance: Document, options?: InstanceValidationOptions): InstanceValidationResult;
 
-// Warning: (ae-forgotten-export) The symbol "FormCrossReference" needs to be exported by the entry point index.d.ts
-// Warning: (ae-forgotten-export) The symbol "FormValidationResult" needs to be exported by the entry point index.d.ts
-//
 // @public
 export function validateFormValue(field: FormField, value: unknown, crossReference?: FormCrossReference): FormValidationResult;
 
@@ -1117,11 +1404,18 @@ export interface WatchYangLibraryTrigger {
 export function withListEntry(values: FormValues, listPath: string, index: number, entry: FormValues): FormValues;
 
 // @public
+export interface YangCompilerOptions {
+    budget?: {
+        maxSchemaNodes?: number;
+    };
+    enabledFeatures?: ReadonlySet<string>;
+}
+
+// @public
 export type YangDocument = YangModule | string;
 
 // @public
 export interface YangFieldSpec {
-    // Warning: (ae-forgotten-export) The symbol "FormChoice" needs to be exported by the entry point index.d.ts
     choice?: FormChoice;
     // (undocumented)
     help?: string;
@@ -1216,6 +1510,14 @@ export interface YangModule extends YangStatement {
 }
 
 // @public
+export interface YangModuleLoader {
+    // (undocumented)
+    loadModule(name: string, revision?: string): Promise<YangDocument | readonly YangDocument[] | undefined>;
+    // (undocumented)
+    loadSubmodule?(name: string, revision?: string): Promise<YangDocument | readonly YangDocument[] | undefined>;
+}
+
+// @public
 export interface YangModuleSet {
     // (undocumented)
     diagnostics: readonly ModuleSetDiagnostic[];
@@ -1230,8 +1532,6 @@ export interface YangModuleSet {
 // @public
 export class YangParseInterruptedError extends Error {
     constructor(reason: "cancelled" | "deadline", location: SourceLocation);
-    // Warning: (ae-forgotten-export) The symbol "SourceLocation" needs to be exported by the entry point index.d.ts
-    //
     // (undocumented)
     readonly location: SourceLocation;
     // (undocumented)
@@ -1352,9 +1652,14 @@ export class YangSyntaxError extends Error {
 // @public
 export type YangWidget = "switch" | "presence" | "radio-group" | "select" | "checkbox-group" | "number" | "text" | "unsupported";
 
-// Warnings were encountered during analysis:
-//
-// src/restconf/paths.ts:1101:45 - (ae-forgotten-export) The symbol "RestconfResourceData" needs to be exported by the entry point index.d.ts
+// @public
+export interface YangXPathEvaluationOptions {
+    // (undocumented)
+    functions?: Record<string, XPathFunction> | ((name: string, namespace: string | null) => XPathFunction | null | undefined);
+    // (undocumented)
+    node: Node;
+    virtualRoot?: Element;
+}
 
 // (No @packageDocumentation comment for this package)
 

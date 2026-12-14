@@ -30,7 +30,10 @@ const NUMBER_TYPES: ReadonlySet<string> = new Set([
   "uint32",
 ]);
 
-/** One values map: full field paths to values (or list paths to entry-record arrays). */
+/**
+ * One values map: full field paths to values (or list paths to entry-record arrays).
+ * @public
+ */
 export type FormValues = Readonly<Record<string, unknown>>;
 
 /** Encode one leaf value with the engine's RFC 7951 conventions. */
@@ -327,7 +330,10 @@ export function formInputToRestconfBody(
   return buildBody(operation.inputFields, values, prefix);
 }
 
-/** Options for `formPathToYangPathSegments`. */
+/**
+ * Options for `formPathToYangPathSegments`.
+ * @public
+ */
 export interface FormPathOptions {
   /**
    * Key records for the `[*]` list steps along the path, in path order; each

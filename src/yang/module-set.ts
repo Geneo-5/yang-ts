@@ -11,7 +11,10 @@ import {
  */
 export type YangDocument = YangModule | string;
 
-/** The host controls where sources come from (bundled text, IndexedDB, fetch, etc.). */
+/**
+ * The host controls where sources come from (bundled text, IndexedDB, fetch, etc.).
+ * @public
+ */
 export interface YangModuleLoader {
   loadModule(
     name: string,
@@ -75,6 +78,11 @@ export const UNTRUSTED_MODULE_BUDGET: {
 /** Documented `compileYangModules` `budget.maxSchemaNodes` value for untrusted modules. */
 export const UNTRUSTED_SCHEMA_NODE_BUDGET = 30_000;
 
+/**
+ * Resource budget for `resolveModuleSet`: module counts, chain depth
+ * and a source-character ceiling.
+ * @public
+ */
 export interface ModuleSetBudget {
   /**
    * Maximum number of modules fetched through the loader. Roots arrive

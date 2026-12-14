@@ -11,12 +11,21 @@ import {
   flattenDataChildren,
 } from "../xpath/accessible-tree.js";
 
-/** Verdict of one candidate value: allowed, blocked, or indeterminate (unevaluable). */
+/**
+ * Verdict of one candidate value: allowed, blocked, or indeterminate (unevaluable).
+ * @public
+ */
 export type CandidateStatus = "allowed" | "blocked" | "indeterminate";
-/** The finite domain a candidate list comes from: enum, bits, boolean, or none (free-form). */
+/**
+ * The finite domain a candidate list comes from: enum, bits, boolean, or none (free-form).
+ * @public
+ */
 export type CandidateDomain = "enum" | "bits" | "boolean" | "none";
 
-/** One machine-readable reason a candidate is not cleanly allowed (must/when unmet, or constraint unevaluable). */
+/**
+ * One machine-readable reason a candidate is not cleanly allowed (must/when unmet, or constraint unevaluable).
+ * @public
+ */
 export interface CandidateReason {
   code: "must-unmet" | "when-unmet" | "constraint-indeterminate";
   message: string;
@@ -33,6 +42,11 @@ export interface CandidateEvaluation {
   reasons: CandidateReason[];
 }
 
+/**
+ * The outcome for one schema node: its bare path, domain and evaluated
+ * candidates.
+ * @public
+ */
 export interface CandidateResult {
   /** Bare schema path of the evaluated node. */
   path: string;
@@ -40,6 +54,11 @@ export interface CandidateResult {
   candidates: CandidateEvaluation[];
 }
 
+/**
+ * Options for `evaluateCandidates`: bits base selection, cooperative
+ * cancellation and a wall-clock budget.
+ * @public
+ */
 export interface CandidateOptions {
   /**
    * Base selection for `bits` domains: each candidate bit is toggled into this

@@ -33,7 +33,7 @@ export type YangWidget =
   | "text"
   | "unsupported";
 
-/** Options for {@link yangFieldSpec} — currently just the radio-vs-select threshold.
+/** Options for the `yangFieldSpec` builder — currently just the radio-vs-select threshold.
  * @public
  */
 export interface YangFieldSpecOptions {

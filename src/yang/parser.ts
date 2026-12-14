@@ -28,7 +28,10 @@ export class YangParseInterruptedError extends Error {
   }
 }
 
-/** Cooperative cancellation for the synchronous parser. */
+/**
+ * Cooperative cancellation for the synchronous parser.
+ * @public
+ */
 export interface ParseYangOptions {
   /** Host-owned cancellation (AbortController.signal in the browser). */
   signal?: AbortSignal;

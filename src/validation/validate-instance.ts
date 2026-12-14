@@ -103,6 +103,11 @@ export interface MountedSchemaProvider {
   ): Promise<MountedSchemaResult | undefined> | MountedSchemaResult | undefined;
 }
 
+/**
+ * Options for `validateDataTree`: state participation, a host-injected
+ * mount provider, cooperative cancellation and a wall-clock budget.
+ * @public
+ */
 export interface InstanceValidationOptions {
   /** Default true: state `config false` data participates in validation. */
   includeState?: boolean;

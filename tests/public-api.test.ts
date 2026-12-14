@@ -87,6 +87,7 @@ const PUBLIC_VALUES = [
   "nodeToRestconfDatastorePath",
   "restconfRpcPath",
   "nodeToXPath",
+  "SUBSCRIPTION_STATE_CHANGE_TYPES",
   "capabilities",
 ];
 
@@ -130,7 +131,8 @@ describe("curated public API barrel", () => {
 
   it("gives every public export a runtime name and capabilities an honest shape", () => {
     for (const name of PUBLIC_VALUES.filter(
-      (value) => value !== "capabilities",
+      (value) =>
+        value !== "capabilities" && value !== "SUBSCRIPTION_STATE_CHANGE_TYPES",
     )) {
       expect(typeof (publicApi as Record<string, unknown>)[name]).toBe(
         "function",
@@ -143,6 +145,15 @@ describe("curated public API barrel", () => {
       validation: "partial",
       browserOnlyRuntime: true,
     });
+    expect(publicApi.SUBSCRIPTION_STATE_CHANGE_TYPES).toEqual([
+      "subscription-started",
+      "subscription-modified",
+      "subscription-terminated",
+      "subscription-suspended",
+      "subscription-resumed",
+      "subscription-completed",
+      "replay-completed",
+    ]);
   });
 
   it("keeps internal helpers out of the public barrel", () => {

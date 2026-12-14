@@ -36,6 +36,11 @@ export type RestconfHeaderSource =
       | Readonly<Record<string, string>>
       | Promise<Readonly<Record<string, string>>>);
 
+/**
+ * Options for `createRestconfClient`: origin, fetch implementation,
+ * extra headers and credentials.
+ * @public
+ */
 export interface RestconfClientOptions {
   /**
    * Origin of the server, e.g. `https://host`. Request paths produced by the

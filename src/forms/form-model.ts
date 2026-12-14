@@ -25,25 +25,50 @@ export type FormValidationStatus = "valid" | "invalid" | "indeterminate";
 export type FormControlKind =
   "text" | "number" | "boolean" | "enum" | "bits" | "unsupported";
 
+/**
+ * One selectable value of a constrained leaf: its value, label and optional
+ * description.
+ * @public
+ */
 export interface FormOption {
   value: string;
   label: string;
   description?: string;
 }
+/**
+ * A pending YANG constraint surfaced on a form field —
+ * `must`/`when`/feature-gate/unsupported — with its expression and source
+ * link.
+ * @public
+ */
 export interface FormConstraint {
   kind: "must" | "when" | "if-feature" | "unsupported";
   expression: string;
   errorMessage?: string;
   source: YangStatement;
 }
+/**
+ * A `pattern` restriction carried on a field: the regex expression and
+ * whether the match is inverted.
+ * @public
+ */
 export interface FormPatternRestriction {
   expression: string;
   invertMatch: boolean;
 }
+/**
+ * One named bit of a `bits` restriction: its bit name and position.
+ * @public
+ */
 export interface FormBitRestriction {
   name: string;
   position: number;
 }
+/**
+ * One member of a union: its name, control, options, unresolved flag and
+ * restrictions.
+ * @public
+ */
 export interface FormUnionMember {
   name: string;
   control: FormControlKind;
@@ -51,7 +76,10 @@ export interface FormUnionMember {
   unresolved: boolean;
   restrictions: FormFieldRestrictions;
 }
-/** Serializable type restrictions carried on the field itself, so copies, clones and reactive proxies keep validating. */
+/**
+ * Serializable type restrictions carried on the field itself, so copies, clones and reactive proxies keep validating.
+ * @public
+ */
 export interface FormFieldRestrictions {
   /** range expressions in layer order (declared `type` first). */
   ranges: string[];
@@ -70,11 +98,21 @@ export interface FormFieldRestrictions {
    */
   unionMembers?: FormUnionMember[];
 }
+/**
+ * A hard validation error: machine-readable code, human message and optional
+ * source link.
+ * @public
+ */
 export interface FormError {
   code: string;
   message: string;
   source?: YangStatement;
 }
+/**
+ * The verdict of {@link validateFormValue}: status, hard errors and pending
+ * constraints.
+ * @public
+ */
 export interface FormValidationResult {
   status: FormValidationStatus;
   errors: FormError[];
@@ -110,7 +148,10 @@ export interface FormField {
   /** Name of the immediate `case` holding the field (absent outside choices). */
   caseName?: string;
 }
-/** One `case` of a choice: the mandatory values a submitted entry must carry when the case is the active one. */
+/**
+ * One `case` of a choice: the mandatory values a submitted entry must carry when the case is the active one.
+ * @public
+ */
 export interface FormChoiceCase {
   name: string;
   requiredFieldPaths: readonly string[];
@@ -121,6 +162,7 @@ export interface FormChoiceCase {
  * UIs and validators use the cases' `requiredFieldPaths` with the active-case
  * state instead of the fields' own `required` flags (those stay `false` inside
  * a case).
+ * @public
  */
 export interface FormChoice {
   name: string;
@@ -130,6 +172,11 @@ export interface FormChoice {
   cases: readonly FormChoiceCase[];
   source: YangStatement;
 }
+/**
+ * Framework-neutral form metadata for a compiled schema: module, fields,
+ * operations, choice structure and an honest completeness marker.
+ * @public
+ */
 export interface FormModel {
   module: string;
   fields: FormField[];
@@ -159,6 +206,11 @@ export interface FormRpcOperation {
   outputFields: FormField[];
   source: YangStatement;
 }
+/**
+ * Options for `createFormModel`: imported modules for raw-module
+ * compilation and the module to model in a compiled multi-module schema.
+ * @public
+ */
 export interface FormModelOptions {
   /** Imported modules available for typedef resolution when a raw module is supplied. Include the complete import closure. */
   modules?: readonly YangModule[];

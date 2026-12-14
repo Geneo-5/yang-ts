@@ -14,7 +14,10 @@ export interface YangCompileRequest {
   maxSchemaNodes?: number;
 }
 
-/** Validate an RFC 7951 JSON body: the task turns it into a document (adapter) and validates it. */
+/**
+ * Validate an RFC 7951 JSON body: the task turns it into a document (adapter) and validates it.
+ * @public
+ */
 export interface YangValidateJsonRequest {
   kind: "validate-json";
   id: number;
@@ -55,13 +58,19 @@ export type YangWorkerRequest =
   | YangValidateJsonRequest
   | { kind: "cancel"; id: number };
 
-/** Successful reply for request `id`. */
+/**
+ * Successful reply for request `id`.
+ * @public
+ */
 export interface YangWorkerResultReply {
   id: number;
   type: "result";
   value: unknown;
 }
-/** Failed reply: name/message only (Error objects do not clone usefully). */
+/**
+ * Failed reply: name/message only (Error objects do not clone usefully).
+ * @public
+ */
 export interface YangWorkerErrorReply {
   id: number;
   type: "error";

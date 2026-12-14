@@ -26,6 +26,11 @@ const {
   };
 };
 
+/**
+ * Options for XPath evaluation against a jail plus graft: node, function
+ * library and the synthetic transport wrapper.
+ * @public
+ */
 export interface YangXPathEvaluationOptions {
   node: Node;
   functions?:

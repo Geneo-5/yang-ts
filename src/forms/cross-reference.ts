@@ -20,6 +20,7 @@ import type { FormField, FormError } from "./form-model.js";
  * the anchor element's document with the declared path, and `identityref`
  * values are checked against the schema's identity derivation. Without a
  * context these types remain indeterminate with an explicit pending reason.
+ * @public
  */
 export interface FormCrossReference {
   schema: CompiledYangSchema;

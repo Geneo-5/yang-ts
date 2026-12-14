@@ -157,7 +157,10 @@ export function moduleNamespacePrefixes(
 ): Record<string, string> {
   return documentNamespacePrefixes(schema, moduleName);
 }
-/** The eight data-node kinds the compiler recognizes (containers, lists, leaves, choices and their leaves). */
+/**
+ * The eight data-node kinds the compiler recognizes (containers, lists, leaves, choices and their leaves).
+ * @public
+ */
 export type SchemaNodeKind =
   | "container"
   | "list"
@@ -202,7 +205,10 @@ export interface CompiledSchemaNode {
   source: YangStatement;
   children: CompiledSchemaNode[];
 }
-/** A compiled RPC, action or notification, with its input/output data nodes and schema path. */
+/**
+ * A compiled RPC, action or notification, with its input/output data nodes and schema path.
+ * @public
+ */
 export interface CompiledOperation {
   kind: "rpc" | "action" | "notification";
   name: string;
@@ -219,7 +225,10 @@ export interface CompiledOperation {
   input: CompiledSchemaNode[];
   output: CompiledSchemaNode[];
 }
-/** A compiled identity: its bases, namespace and declaring statement. */
+/**
+ * A compiled identity: its bases, namespace and declaring statement.
+ * @public
+ */
 export interface CompiledIdentity {
   name: string;
   module: string;
@@ -227,7 +236,10 @@ export interface CompiledIdentity {
   bases: readonly string[];
   source: YangStatement;
 }
-/** A non-fatal compiler finding: machine-readable code, human message, declaring module and source statement. */
+/**
+ * A non-fatal compiler finding: machine-readable code, human message, declaring module and source statement.
+ * @public
+ */
 export interface CompilerDiagnostic {
   code:
     | "duplicate-node"
@@ -273,6 +285,11 @@ export interface CompiledYangSchema {
   mountPoints: Readonly<Record<string, readonly CompiledSchemaNode[]>>;
 }
 
+/**
+ * Options for `compileYangModules`: enabled feature identifiers and an
+ * untrusted-module resource budget.
+ * @public
+ */
 export interface YangCompilerOptions {
   /** Feature identifiers use the declaring module name, e.g. `ietf-interfaces:arbitrary-names`. */
   enabledFeatures?: ReadonlySet<string>;

@@ -4,6 +4,7 @@ import { CompiledSchemaNode, CompiledYangSchema } from "../yang/compiler.js";
  * RFC 7950 section 6.4.1 accessible trees. Datastore contexts differ only in
  * whether `config false` state nodes stay visible; operation and notification
  * contexts are fictional trees holding just the operation node and its scope.
+ * @public
  */
 export type AccessibleTreeContext =
   | "datastore-config"
@@ -14,12 +15,23 @@ export type AccessibleTreeContext =
   | "action-input"
   | "action-output";
 
+/**
+ * Options for `buildAccessibleTree`: the RFC 7950 section 6.4.1 context
+ * to build, plus the operation or notification name for non-datastore
+ * contexts.
+ * @public
+ */
 export interface AccessibleTreeOptions {
   context: AccessibleTreeContext;
   /** Operation or notification name for non-datastore contexts, optionally `module:name`. */
   operation?: string;
 }
 
+/**
+ * An RFC 7950 section 6.4.1 accessible tree: the synthetic document plus its
+ * context node, ready for `must`/`when` evaluation.
+ * @public
+ */
 export interface AccessibleTree {
   document: Document;
   /** RFC 7950 section 6.4.1 context node for the requested context: the datastore document for datastore contexts, the operation/notification node otherwise. */

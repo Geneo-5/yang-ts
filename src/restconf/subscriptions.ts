@@ -315,7 +315,7 @@ export async function establishRestconfSubscription(
 /** Structural client used by the subscription RPCs (establish/modify/delete).
  * @public
  */
-type SubscriptionRpcClient = {
+export type SubscriptionRpcClient = {
   send(
     request: import("./client.js").RestconfExecutableRequest,
   ): Promise<{ status: number; json(): Promise<unknown> }>;

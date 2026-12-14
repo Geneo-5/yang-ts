@@ -24,6 +24,11 @@ import {
 export type RestconfStreamState =
   "connecting" | "open" | "reconnecting" | "closed";
 
+/**
+ * Backoff tuning for notification-stream re-subscription: first wait and
+ * ceiling.
+ * @public
+ */
 export interface RestconfReconnectOptions {
   /** First wait before re-subscribing; default 500 ms. */
   delayMs?: number;
@@ -43,6 +48,12 @@ export interface RestconfStreamQuery {
   filter?: string;
 }
 
+/**
+ * Options for `createRestconfNotificationStream`: origin, RESTCONF
+ * root, discovery fetch, stream/encoding selection, EventSource factory and
+ * message callback.
+ * @public
+ */
 export interface RestconfNotificationStreamOptions {
   /** Origin of the server, e.g. `https://host`. */
   baseUrl: string;
@@ -391,6 +402,11 @@ export function parseRestconfNotification(
   return { eventTime, notification: bodyKey, data: body };
 }
 
+/**
+ * Handle of a discovered notification stream: readiness, the discovered URL
+ * and an idempotent `close()`.
+ * @public
+ */
 export interface RestconfNotificationStream {
   /** Resolves on the first `open`, rejects on discovery/EventSource failure. */
   readonly ready: Promise<void>;

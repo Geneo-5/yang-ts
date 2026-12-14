@@ -8,7 +8,10 @@
 import type { FormField, FormModel } from "./form-model.js";
 import type { FormValues } from "./restconf-body.js";
 
-/** Selected active case per choice schema path (RFC 7950 §7.9); `undefined`/absent/"" = nothing active. */
+/**
+ * Selected active case per choice schema path (RFC 7950 §7.9); `undefined`/absent/"" = nothing active.
+ * @public
+ */
 export type ActiveCases = ReadonlyMap<string, string | undefined>;
 
 /** The choice registry of the model, per choice path (for the loud checks). */

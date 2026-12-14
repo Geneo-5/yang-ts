@@ -1,4 +1,7 @@
-/** Source position of a YANG construct, in characters and in 1-based line/column. */
+/**
+ * Source position of a YANG construct, in characters and in 1-based line/column.
+ * @public
+ */
 export interface SourceLocation {
   offset: number;
   line: number;

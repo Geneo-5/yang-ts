@@ -14,6 +14,11 @@ import { compileYangXPath } from "./xpath.js";
 import { XPathFunction } from "xpath";
 import { createYangFunctionLibrary } from "./yang-functions.js";
 
+/**
+ * Outcome of a single `must`/`when` constraint: met, unmet, or indeterminate
+ * (mount-point boundary or cancellation).
+ * @public
+ */
 export type ConstraintStatus = "met" | "unmet" | "indeterminate";
 /** Outcome of evaluating one `must`/`when` constraint against a node.
  * @public
