@@ -67,10 +67,11 @@ RUN git clone https://github.com/nghttp2/nghttp2-asio /src/nghttp2-asio \
 RUN git clone https://github.com/sysrepo/sysrepo /src/sysrepo \
     && cd /src/sysrepo && git checkout $SYSREPO_COMMIT \
     && cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=$PREFIX \
-        -DENABLE_TESTS=OFF -DENABLE_EXAMPLES=OFF -DENABLE_SYSREPOCFG=OFF \
-        -DENABLE_SYSREPO_PLUGIND=OFF -DENABLE_SYSREPO_NOTIFD=OFF \
+        -DENABLE_TESTS=OFF \
+        -DENABLE_SYSREPO_NOTIFD=OFF \
         -DREPO_SHM_SETUP=OFF -DNOTIFD_SETUP=OFF \
-    && cmake --build build && cmake --install build
+    && cmake --build build && cmake --install build \
+    && LD_LIBRARY_PATH=$PREFIX/lib /opt/prefix/bin/sysrepo-plugind -P /src/sysrepo/build/examples/oven.so
 
 # sysrepo-cpp v10 (requires libyang-cpp >= 11 and sysrepo >= 5.2.17)
 RUN git clone https://github.com/sysrepo/sysrepo-cpp /src/sysrepo-cpp \
@@ -96,13 +97,6 @@ RUN git clone https://github.com/CESNET/rousette /src/rousette \
 # but rousette installs its models to a sibling dir — copy them in.
 RUN cp $PREFIX/share/yang/modules/rousette/*.yang $PREFIX/share/yang/modules/sysrepo/
 
-# Demo helper: applies the opinionated anonymous NACM policy at container
-# startup (compiled against sysrepo-cpp; lands in $PREFIX/bin).
-COPY examples/rousette/nacm-init.cpp /src/nacm-init.cpp
-RUN g++ -std=c++20 -O2 /src/nacm-init.cpp -o $PREFIX/bin/nacm-init \
-      -I$PREFIX/include -L$PREFIX/lib -lsysrepo-cpp -lsysrepo -lyang-cpp \
-      -Wl,-rpath,$PREFIX/lib
-
 FROM debian:bookworm-slim
 ARG PREFIX=/opt/prefix
 # Leaf runtime deps of the built prefix (sysrepo/rousette/date) — everything
@@ -110,16 +104,23 @@ ARG PREFIX=/opt/prefix
 RUN apt-get update && apt-get install -y --no-install-recommends \
       libspdlog1.10 libdocopt0 libboost-system1.74.0 libboost-thread1.74.0 \
       libnghttp2-14 libpam0g libsystemd0 libpcre2-8-0 libxxhash0 \
-      libcurl4 libssl3 tzdata \
+      libcurl4 libssl3 tzdata passwd \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=build $PREFIX $PREFIX
 COPY --from=caddy:2-alpine /usr/bin/caddy /usr/bin/caddy
 
 COPY examples/rousette/Caddyfile /etc/caddy/Caddyfile
+COPY examples/rousette/pam-rousette /etc/pam.d/rousette
 COPY examples/rousette/start.sh /start.sh
 COPY examples/oven.yang /etc/sysrepo/yang/oven@2018-01-19.yang
 COPY examples/rousette/oven-init.json /etc/sysrepo/data/oven-init.json
+COPY examples/rousette/nacm-init.json /etc/sysrepo/data/nacm-init.json
 COPY examples/rousette/site/dist /site
+
+# Demo-only RW account (documented in the README — NOT for production).
+# rousette authenticates it via PAM (service file above); NACM grants it RW.
+RUN useradd --create-home --shell /bin/sh oven-admin \
+    && echo 'oven-admin:oven-demo' | chpasswd
 
 RUN chmod +x /start.sh
 

@@ -1,0 +1,6 @@
+# Service file for rousette (pam_start("rousette", …)). Demo policy: real
+# image users authenticate against /etc/passwd + /etc/shadow via pam_unix.
+# rousette never opens a PAM session (no pam_open_session call), so only
+# auth and account are wired.
+auth required pam_unix.so
+account required pam_unix.so

@@ -4,7 +4,15 @@
 # The oven module is registered with sysrepo before rousette starts —
 # modules live in shared memory, populated by `sysrepoctl -i`, not by
 # scanning the repository yang dir. NACM is then applied to the running
-# datastore before rousette validates the policy in its constructor.
+# datastore via sysrepocfg before rousette validates the policy in its
+# constructor.
+#
+# Policy (opinionated, two rule-lists — the anonymous one MUST stay first):
+#   anonymous (yangnobody) — read-only: oven config/state, schema location,
+#   oven-ready notification; wildcard deny last.
+#   oven-admins (oven-admin, PAM) — read+write on /oven:oven, read on
+#   oven-state and schema location, exec on all oven RPCs, oven-ready
+#   notification; wildcard deny last.
 set -e
 
 # Install rousette's constructor-required modules (features attach to the
@@ -23,10 +31,18 @@ set -e
   --install /opt/prefix/share/yang/modules/sysrepo/rousette@2026-08-07.yang
 
 /opt/prefix/bin/sysrepoctl -i /etc/sysrepo/yang/oven@2018-01-19.yang -I /etc/sysrepo/data/oven-init.json
-/opt/prefix/bin/nacm-init
+
+/opt/prefix/bin/sysrepocfg -f json -E /etc/sysrepo/data/nacm-init.json
+
+# The oven plugin ( heating thread, state provider, RPC handlers,
+# oven-ready notification ) runs as a sibling daemon. It subscribes to the
+# "oven" module, so the oven install above must happen first. Debug mode:
+# not daemonized, logs to /tmp/plugind.log.
+/opt/prefix/bin/sysrepo-plugind -d >/tmp/plugind.log 2>&1 &
+PLUGIND_PID=$!
 
 /opt/prefix/bin/rousette >/tmp/rousette.log 2>&1 &
 ROUSETTE_PID=$!
 
-trap 'kill $ROUSETTE_PID 2>/dev/null || true' TERM INT
+trap 'kill $PLUGIND_PID $ROUSETTE_PID 2>/dev/null || true' TERM INT
 caddy run --config /etc/caddy/Caddyfile

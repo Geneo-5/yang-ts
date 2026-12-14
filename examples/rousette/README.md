@@ -4,7 +4,8 @@ A real RESTCONF server — **CESNET/rousette** (cleartext HTTP/2, sysrepo-backed
 and a small static site that talks to it through the yang-ts engine. It exists to
 show what the engine can do against a live server: discovery, a live schema fetch
 compiled in the browser into a form model, read-only state fields rendered from
-that model, and a live notification stream.
+that model, a live notification stream, and — once you sign in — real read/write
+configuration, RPC invocation and the heating thread behind it.
 
 This is a **demo**, not part of CI. The image is built and verified by hand; it is
 not exercised by the gate.
@@ -52,8 +53,14 @@ Multi-stage build (all HEADs pinned in the Dockerfile, verified 2026-12-14):
   into startup, running and factory-default. A pre-placed `oven.startup` file would
   break the install — connect installs internal modules and fails with
   `Item already exists` if the persistent file is already there. The NACM policy is
-  applied by `/opt/prefix/bin/nacm-init` (compiled from `nacm-init.cpp` against
-  sysrepo-cpp) between the install and the rousette launch.
+  applied by `/opt/prefix/bin/sysrepocfg -f json -E /etc/sysrepo/data/nacm-init.json`
+  between the install and the rousette launch (a single merge pass — per-leaf `-S`
+  calls apply separately and leave rules half-built).
+- The **oven plugin** (sysrepo's own `examples/plugin/oven.c`, built with the
+  image and installed via `sysrepo-plugind -P`) runs alongside rousette as
+  `sysrepo-plugind -d`: it heats/cools the oven (50°/s up, 20°/s down, floor 25°),
+  populates `oven-state` (temperature + food-inside), answers `insert-food` /
+  `remove-food` and sends `oven-ready` when the configured temperature is reached.
 
 rousette's constructor refuses to start unless its own modules are installed with
 the right revisions and features, so `start.sh` first installs them (features
@@ -71,14 +78,21 @@ attach to the immediately preceding `--install` via `--enable-feature`):
 
 The oven install stays **last** (separate `sysrepoctl -i` call carrying `-I`).
 
-## What is recorded (anonymous = read-only)
+## Authentication and policy
 
-The opinionated NACM policy permits the anonymous `yangnobody` group exactly:
+Two rule-lists, **anonymous first** (rousette validates only the first entry):
 
-- read on `/oven` and `/oven-state` (config + state),
-- read on the YANG Library's `module/location` leaf (schema serving),
-- read on the `oven-ready` notification (subscribe + receive),
-- everything else denied (wildcard deny last).
+- **Anonymous** (`yangnobody`) — read on `/oven:oven` and `/oven:oven-state`,
+  read on the YANG Library's `module/location` leaf (schema serving), read on the
+  `oven-ready` notification; wildcard deny last.
+- **oven-admins** (`oven-admin`, via PAM — image user `oven-admin` / `oven-demo`,
+  demo-only, **not for production**) — read+write on `/oven:oven`, read on
+  `/oven:oven-state` and the schema location, exec on all oven RPCs, read on the
+  `oven-ready` notification; wildcard deny last.
+
+Global defaults are deny (`read/write/exec-default: deny`, external groups off).
+rousette authenticates Basic credentials via PAM (service file `/etc/pam.d/rousette`,
+`pam_unix`); wrong password → 401, anonymous PATCH → 403.
 
 Consequences, by design:
 
@@ -94,13 +108,14 @@ Consequences, by design:
   `/restconf/data/<module>:<node>` defaults to the **operational** datastore.
   State reads stay on the plain path (`/restconf/data/oven:oven-state`) since
   `oven-state` is `config false`.
-- `oven-state` is populated by the device, not by install — the anonymous site
-  sees an empty tree unless something writes it (RPCs are exec-denied).
-- `oven-ready` only fires from the `insert-food` RPC, which anonymous access
-  cannot exec — the stream connects (200, `text/event-stream`) but stays silent.
-- PATCH, RPCs and the `establish-subscription` RPC are **recorded gaps** — the
-  anonymous policy permits `read` only (data, schema, notification streaming).
-  They are not worked around; a privileged session would be needed.
+- `oven-state` is populated by the **oven plugin** ( heating thread + state
+  provider ) — anonymous reads see the live temperature and `food-inside`.
+- `oven-ready` fires from the heating thread when the configured temperature is
+  reached — anonymous subscribers receive it on the stream (exec stays locked).
+- PATCH and RPCs work for the authenticated account (`oven-admin`): config writes
+  merge into Running, `insert-food` / `remove-food` answer through the plugin,
+  and `insert-food` with `time: on-oven-ready` queues the food until the oven is
+  ready. Anonymous access stays read-only — PATCH → 403, RPC exec → 403.
 - Notification frames arrive wrapped in
   `{"ietf-restconf:notification": {"eventTime": …, <notification tree>}}` — the
   site parses defensively and shows the bubbled keys.
