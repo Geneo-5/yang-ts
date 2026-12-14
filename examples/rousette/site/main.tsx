@@ -286,6 +286,10 @@ function useOvenState(root, header) {
   }, [root, header]);
   useEffect(() => {
     void refresh();
+    const timer = setInterval(() => {
+      void refresh();
+    }, 1000);
+    return () => clearInterval(timer);
   }, [refresh]);
   return { state, refresh: refresh };
 }
@@ -810,7 +814,10 @@ function App() {
         </>
       )}
 
-      <h2>State · oven-state (rendered read-only from the model)</h2>
+      <h2>
+        State · oven-state (rendered read-only from the model){" "}
+        <span className="live-hint">live · refreshes every second</span>
+      </h2>
       <OvenStateCard model={compile.model} state={state} />
 
       <h2>Notifications (live SSE)</h2>

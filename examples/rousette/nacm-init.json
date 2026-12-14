@@ -8,24 +8,18 @@
       "group": [
         {
           "name": "yangnobody",
-          "user-name": [
-            "yangnobody"
-          ]
+          "user-name": ["yangnobody"]
         },
         {
           "name": "oven-admins",
-          "user-name": [
-            "oven-admin"
-          ]
+          "user-name": ["oven-admin"]
         }
       ]
     },
     "rule-list": [
       {
         "name": "anonymous",
-        "group": [
-          "yangnobody"
-        ],
+        "group": ["yangnobody"],
         "rule": [
           {
             "name": "oven-read",
@@ -65,9 +59,7 @@
       },
       {
         "name": "oven-admins",
-        "group": [
-          "oven-admins"
-        ],
+        "group": ["oven-admins"],
         "rule": [
           {
             "name": "oven-rw",

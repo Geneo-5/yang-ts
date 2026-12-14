@@ -11,6 +11,10 @@ tests/interop/clixon-data/
 .vibe/
 *.swp
 eslint.probe.config.mjs
+.complexity-probe.tmp.mjs
+.tests-probe.tmp.mjs
+.demo-probe.tmp.mjs
+.jsdoc-probe.tmp.mjs
 # Markdown is intentionally out of format:check: prose records are
 # byte-sensitive (doc/roadmap/*.md carries a byte-for-byte archive claim) and
 # emphasis/indent churn would break it. House style targets code.
