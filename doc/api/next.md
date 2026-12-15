@@ -3,6 +3,9 @@
 Build-time helpers for Next.js static exports. The engine itself never runs
 at build time — these helpers wire its artifacts into a static site.
 
+Reference (generated from the commented sources, signature-level):
+[generated/next.md](./generated/next.md).
+
 ## Install
 
 ```sh

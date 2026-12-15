@@ -4,6 +4,9 @@ Headless React bindings (`>=18 <20`). No component kit — the single native-ele
 `<YangField>` is the deliberate exception. Everything else is hooks and a
 worker runner, so the engine stays embeddable in any UI.
 
+Reference (generated from the commented sources, signature-level):
+[generated/react.md](./generated/react.md).
+
 ## Install
 
 ```sh

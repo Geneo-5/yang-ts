@@ -38,6 +38,7 @@
     "format:check": "prettier --check .",
     "lint": "eslint .",
     "docs:api": "npm run build && api-extractor run --local --config api-extractor.json && api-extractor run --local --config api-extractor.react.json && api-extractor run --local --config api-extractor.next.json",
+    "docs:generated": "npm run docs:api && node scripts/build-api-docs.mjs",
     "test": "vitest run",
     "test:coverage": "npm test -- --coverage",
     "next-static:build": "npm run build && next build examples/next-static",

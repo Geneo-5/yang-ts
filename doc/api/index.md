@@ -5,6 +5,9 @@ transport and UI stay at the edges. No Node, no network at import time —
 the RESTCONF client takes a caller-supplied `fetch`-like source, so the same
 code runs in a browser, a worker, or Node.
 
+Reference (generated from the commented sources, signature-level):
+[generated/index.md](./generated/index.md).
+
 ## Install
 
 ```sh
