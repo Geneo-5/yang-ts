@@ -14,7 +14,9 @@ export type RestconfScalar = string | number | bigint | boolean;
  * @public
  */
 export interface YangPathKey {
+  /** Key leaf name. */
   name: string;
+  /** Key leaf value. */
   value: RestconfScalar;
 }
 /** One segment of a YANG path: node name, declaring module, list keys and (for leaf-lists) the instance value.
@@ -395,12 +397,16 @@ export function restconfRpcPath(
  * @public
  */
 export interface RestconfRpcRequest {
+  /** Always `POST`. */
   method: "POST";
+  /** RESTCONF RPC path (module-qualified). */
   path: string;
+  /** Content-Type and Accept headers (yang-data+json). */
   headers: {
     "Content-Type": "application/yang-data+json";
     Accept: "application/yang-data+json";
   };
+  /** Optional RPC input resource (absent for parameterless RPCs). */
   body?: Record<string, unknown>;
 }
 
@@ -412,16 +418,27 @@ export interface RestconfRpcRequest {
  * @public
  */
 export interface RestconfQueryParameters {
+  /** Config/nonconfig/all selector (RFC 8040 §4.8). */
   content?: "config" | "nonconfig" | "all";
+  /** Subtree depth, or `unbounded`. */
   depth?: number | "unbounded";
+  /** Field-selection expression (RFC 8040 §4.8). */
   fields?: string;
+  /** Filter expression (RFC 8040 §4.8). */
   filter?: string;
+  /** List-insert position (first/last/before/after). */
   insert?: "first" | "last" | "before" | "after";
+  /** Target point for insert/delete (RFC 8040 §4.8). */
   point?: string;
+  /** Time-range start (RFC 8040 §4.8). */
   "start-time"?: string;
+  /** Time-range stop (RFC 8040 §4.8). */
   "stop-time"?: string;
+  /** Default-value reporting mode (report-all/report-all-tagged/trim/explicit). */
   "with-defaults"?: "report-all" | "report-all-tagged" | "trim" | "explicit";
+  /** Report data origin (RFC 8040 §4.8). */
   "with-origin"?: boolean;
+  /** Vendor query parameter (must carry an `x-` prefix). */
   [vendor: `x-${string}`]: string | number | boolean;
 }
 
@@ -717,12 +734,16 @@ function withQuery(
  * @public
  */
 export interface RestconfDataRequest {
+  /** HTTP method (GET, HEAD, POST, PUT, PATCH, DELETE). */
   method: "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE";
+  /** RESTCONF data path (module-qualified). */
   path: string;
+  /** Accept (and Content-Type for writes) headers. */
   headers: {
     Accept: "application/yang-data+json";
     "Content-Type"?: "application/yang-data+json";
   };
+  /** Optional resource body (POST/PUT/PATCH). */
   body?: Record<string, unknown>;
   /** Present on listing reads (10.4.9.4): marks the request as a listing read and names the query parameter it owns. */
   listing?: { parameter: string };
@@ -899,7 +920,9 @@ export function createRestconfGetRequest(
  * @public
  */
 export interface RestconfListingRequestOptions {
+  /** RESTCONF root prefix (default `/restconf`). */
   restconfRoot?: string;
+  /** Config/nonconfig/all selector for the listing read. */
   content?: "config" | "nonconfig" | "all";
   /** Host query parameters (depth rides here — the hook does not rely on it). `fields` is refused: the listing read owns it. */
   query?: RestconfQueryParameters;

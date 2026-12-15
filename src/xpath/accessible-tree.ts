@@ -22,7 +22,9 @@ export type AccessibleTreeContext =
  * @public
  */
 export interface AccessibleTreeOptions {
+  /** Datastore or operation/notification context to build the tree for. */
   context: AccessibleTreeContext;
+  /** Operation or notification name for non-datastore contexts, optionally `module:name`. */
   /** Operation or notification name for non-datastore contexts, optionally `module:name`. */
   operation?: string;
 }
@@ -33,6 +35,7 @@ export interface AccessibleTreeOptions {
  * @public
  */
 export interface AccessibleTree {
+  /** Synthetic accessible-tree document. */
   document: Document;
   /** RFC 7950 section 6.4.1 context node for the requested context: the datastore document for datastore contexts, the operation/notification node otherwise. */
   contextNode: Node;

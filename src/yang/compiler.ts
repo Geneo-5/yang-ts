@@ -174,35 +174,55 @@ export type SchemaNodeKind =
  * @public
  */
 export interface CompiledSchemaNode {
+  /** Node kind (container, list, leaf, leaf-list, choice, case, anydata, anyxml). */
   kind: SchemaNodeKind;
+  /** Node name as declared. */
   name: string;
+  /** Module the node was declared in. */
   module: string;
+  /** Namespace of the declaring module. */
   namespace: string;
   /** Document (module or submodule name) carrying the node's statements (RFC 7950 §5.6.2/§6.4.1). */
   declaredIn: string;
+  /** Schema path of the node (container names accumulated). */
   path: string;
+  /** True when the node is configurable (RFC 7950 §7.3.1). */
   config: boolean;
+  /** Key leaf names of a list (empty otherwise). */
   keys: string[];
+  /** The `type` statement as declared, when present. */
   type?: YangStatement;
+  /** Name of the fully-resolved typedef chain head (absent when unresolved). */
   resolvedType?: string;
+  /** The typedef statements forming the resolution chain, outermost first. */
   typedefChain: readonly YangStatement[];
   /** Module declaring each typedef of typedefChain, in the same order. */
   typedefChainModules: readonly string[];
+  /** `must` constraint statements attached to the node. */
   must: readonly YangStatement[];
+  /** `when` constraint statements attached to the node. */
   whenConstraints: readonly YangStatement[];
   /** Schema path of the node each whenConstraints entry applies to (same order). */
   whenHolders: readonly string[];
+  /** `if-feature` expressions attached to the node. */
   ifFeatures: readonly string[];
+  /** `if-feature` requirements lifted from the node's type chain (module + expression). */
   featureRequirements: readonly { module: string; expression: string }[];
+  /** Statement properties keyed by keyword (e.g. default, units), each a source-linked list. */
   properties: Record<string, YangStatement[]>;
+  /** `deviation` statements attached to the node. */
   deviations: YangStatement[];
   /** RFC 7952: metadata substatements keyed by substatement keyword (source-linked). */
   metadata?: Record<string, YangStatement[]>;
   /** RFC 7950 §9.6.4/§9.7.4: enum/bit values whose own `if-feature` is disabled. */
+  /** Enum/bit values whose own `if-feature` is disabled (RFC 7950 §9.6.4/§9.7.4). */
   featureDisabledValues?: readonly string[];
   /** RFC 8528: the `mount-point` extension statement (source-linked), when the node is a mount point. */
+  /** The `mount-point` extension statement, when the node is a mount point (RFC 8528). */
   mountPoint?: YangStatement;
+  /** The declaring statement. */
   source: YangStatement;
+  /** Child nodes in declaration order. */
   children: CompiledSchemaNode[];
 }
 /**
@@ -210,19 +230,28 @@ export interface CompiledSchemaNode {
  * @public
  */
 export interface CompiledOperation {
+  /** `rpc`, `action` or `notification`. */
   kind: "rpc" | "action" | "notification";
+  /** Operation identifier as declared (used as the invocation target). */
   name: string;
+  /** Module the operation was declared in. */
   module: string;
   /** Schema path to an RPC/action/notification; actions include their data-node ancestors. */
   path: string;
+  /** Schema path segments to the operation (module + name). */
   schemaPath: readonly { module: string; name: string }[];
   /** Data-node ancestors of an action (RPC/notification have none) — the schema path without the operation itself. */
+  /** Data-node ancestors of an action (empty for RPC/notification). */
   parentSchemaPath: readonly { module: string; name: string }[];
+  /** The declaring statement. */
   source: YangStatement;
   /** RFC 7952: metadata substatements keyed by substatement keyword (source-linked). */
   metadata?: Record<string, YangStatement[]>;
+  /** Data nodes carried by the operation (notifications). */
   data: CompiledSchemaNode[];
+  /** Input data nodes (RPCs/actions). */
   input: CompiledSchemaNode[];
+  /** Output data nodes (RPCs/actions). */
   output: CompiledSchemaNode[];
 }
 /**
@@ -230,10 +259,15 @@ export interface CompiledOperation {
  * @public
  */
 export interface CompiledIdentity {
+  /** Identity identifier as declared (matched against instance identity claims). */
   name: string;
+  /** Module the identity was declared in. */
   module: string;
+  /** Namespace of the declaring module. */
   namespace: string;
+  /** Base identity names, in declaration order. */
   bases: readonly string[];
+  /** The declaring statement. */
   source: YangStatement;
 }
 /**
@@ -241,6 +275,7 @@ export interface CompiledIdentity {
  * @public
  */
 export interface CompilerDiagnostic {
+  /** Machine-readable finding code. */
   code:
     | "duplicate-node"
     | "unresolved-prefix"
@@ -267,19 +302,28 @@ export interface CompilerDiagnostic {
     | "invalid-metadata"
     | "invalid-schema-mount"
     | "pending-pattern";
+  /** Human-readable finding message. */
   message: string;
+  /** Module the finding was lifted from. */
   module: string;
+  /** The declaring statement. */
   source: YangStatement;
 }
 /** The compiler output: roots, operations, identities, diagnostics, modules and the RFC 8528 mount-point index.
  * @public
  */
 export interface CompiledYangSchema {
+  /** Top-level data nodes in declaration order. */
   roots: CompiledSchemaNode[];
+  /** Compiled RPCs, actions and notifications. */
   operations: CompiledOperation[];
+  /** Identity declarations with their bases and declaring statement. */
   identities: readonly CompiledIdentity[];
+  /** Non-fatal compiler findings (budget trips included). */
   diagnostics: CompilerDiagnostic[];
+  /** Primary modules of the set. */
   modules: readonly YangModule[];
+  /** Submodules of the set. */
   submodules: readonly YangModule[];
   /** RFC 8528 §3.3: mount-point index keyed by `module:label` (the module where a grouping is USED binds the label). */
   mountPoints: Readonly<Record<string, readonly CompiledSchemaNode[]>>;

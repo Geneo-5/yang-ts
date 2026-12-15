@@ -26,8 +26,16 @@ import { matchSchemaChild } from "../xpath/accessible-tree.js";
  */
 
 export class YangJsonError extends Error {
+  /**
+   * Thrown when a JSON payload cannot be decoded into a YANG instance.
+   *
+   * @param message - Human-readable failure message.
+   * @param path - RFC 7951 JSON path where the failure was detected.
+   */
   constructor(
+    /** Human-readable failure message. */
     message: string,
+    /** RFC 7951 JSON path where the failure was detected. */
     readonly path: string,
   ) {
     super(path ? `${message} (at ${path})` : message);

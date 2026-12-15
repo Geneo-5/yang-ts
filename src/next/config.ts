@@ -20,10 +20,15 @@
 export interface YangNextConfig {
   /** Any Next.js config key passes through unchanged. */
   [key: string]: unknown;
+  /** Next.js output mode; forced to "export" by withYangEngine. */
   output?: string | undefined;
+  /** URL prefix propagated to basePath/assetPrefix by withYangEngine. */
   basePath?: string | undefined;
+  /** Asset prefix; defaulted from basePath when the caller leaves it unset. */
   assetPrefix?: string | undefined;
+  /** Image optimizer settings; forced to `{ unoptimized: true }` by withYangEngine. */
   images?: { [key: string]: unknown; unoptimized?: boolean | undefined };
+  /** Environment variables; NEXT_PUBLIC_BASE_PATH is inlined here when basePath propagates. */
   env?: { [key: string]: unknown } | undefined;
 }
 

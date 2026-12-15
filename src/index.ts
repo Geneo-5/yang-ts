@@ -306,10 +306,15 @@ export type {
  * @public
  */
 export interface EngineCapabilities {
+  /** Whether the YANG parser ships and runs (always "implemented" today). */
   parser: "implemented";
+  /** Whether imports and submodules resolve (always "implemented" today). */
   moduleResolution: "implemented";
+  /** Whether XPath evaluation ships (always "implemented" today). */
   xpath: "implemented";
+  /** Instance-validation coverage — currently "partial". */
   validation: "partial";
+  /** True: the engine runs in the browser only (no Node runtime). */
   browserOnlyRuntime: true;
 }
 /** Feature-gated behavior of the shipped engine, kept honest with the docs.

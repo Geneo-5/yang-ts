@@ -47,8 +47,11 @@ export interface FetchEventSourceOptions {
  * @public
  */
 export interface FetchEventSource {
+  /** Fires when the stream opens. */
   onopen: (() => void) | null;
+  /** Fires per SSE frame with the accumulated message. */
   onmessage: ((message: FetchEventSourceMessage) => void) | null;
+  /** Fires when the stream errors (transport failure, torn stream). */
   onerror: (() => void) | null;
   /** The last `id` the server sent (persists across frames without one). */
   readonly lastEventId: string | undefined;

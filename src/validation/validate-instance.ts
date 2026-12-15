@@ -35,11 +35,13 @@ export type ValidationIssueCode =
  * @public
  */
 export interface ValidationIssue {
+  /** Machine-readable issue code. */
   code: ValidationIssueCode;
   /** Schema path of the offending node.
    * @public
    */
   path: string;
+  /** Human-readable issue message. */
   message: string;
 }
 
@@ -47,7 +49,9 @@ export interface ValidationIssue {
  * @public
  */
 export interface InstanceValidationResult {
+  /** Verdict: valid, invalid or indeterminate. */
   status: "valid" | "invalid" | "indeterminate";
+  /** Findings (empty when valid). */
   issues: ValidationIssue[];
 }
 

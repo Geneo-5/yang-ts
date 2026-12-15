@@ -32,9 +32,13 @@ export type YangFieldValue =
  * @public
  */
 export interface YangFieldProps {
+  /** Compiled form model; absent → `undefined`. */
   model: FormModel | undefined;
+  /** Form path to spec (e.g. `/oven/turned-on`); absent → `undefined`. */
   path: string | undefined;
+  /** Current field value (scalar, list of records, or choice discriminator). */
   value: YangFieldValue;
+  /** Called with the new value on every edit. */
   onChange: (value: YangFieldValue) => void;
   /** Radio/fieldset name; defaults to the addressed path (leaf-list entries pass their own discriminator). */
   name?: string;
@@ -42,6 +46,7 @@ export interface YangFieldProps {
    * @public
    */
   className?: string;
+  /** Auto-widget overrides (radioThreshold); absent = the default threshold. */
   options?: YangFieldSpecOptions;
 }
 

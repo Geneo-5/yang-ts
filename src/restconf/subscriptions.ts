@@ -489,7 +489,15 @@ export type RestconfSubscriptionState =
  * @public
  */
 export class SubscriptionUriInUseError extends Error {
-  constructor(readonly uri: string) {
+  /**
+   * Thrown when the publisher answers a subscription GET with 409.
+   *
+   * @param uri - Subscription URI the publisher refused.
+   */
+  constructor(
+    /** Subscription URI the publisher refused. */
+    readonly uri: string,
+  ) {
     super(`Subscription URI is already in use: ${uri}`);
     this.name = "SubscriptionUriInUseError";
   }

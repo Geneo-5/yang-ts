@@ -51,10 +51,15 @@ export interface YangFieldSpec {
   path: string;
   /** "field" = a leaf/leaf-list; "choice" = a choice registry entry. */
   target: "field" | "choice";
+  /** Native widget the spec maps to. */
   widget: YangWidget;
+  /** Human-readable label. */
   label: string;
+  /** Optional longer help text. */
   help?: string;
+  /** True when the field must be present. */
   required: boolean;
+  /** True when the field is read-only. */
   readOnly: boolean;
   /** Field only: a leaf-list (one value per instance; the host mounts one balise per entry). */
   multiple?: boolean;
@@ -64,6 +69,7 @@ export interface YangFieldSpec {
   options?: readonly FormOption[];
   /** Field only (number): effective min/max — intersection of every single-interval range layer, clamped to the builtin bounds. Omitted when any layer is multi-interval, unparsable or inverted. */
   min?: number;
+  /** Field only (number): effective max — see `min` for the intersection rule. Omitted under the same conditions. */
   max?: number;
   /** Field only (number): always 1. */
   step?: number;
@@ -73,11 +79,14 @@ export interface YangFieldSpec {
   pattern?: string;
   /** Field only (text, string): effective single-interval length intersection. Omitted when any layer is multi-interval, unparsable or a bound exceeds 2^53. Binary carries none — its length unit is octets, not characters. */
   minLength?: number;
+  /** Effective single-interval max length (omitted when multi-interval/unparsable/over 2^53). */
   maxLength?: number;
   /** Choice only: the §7.9 metadata (cases, required, defaultCase). */
   choice?: FormChoice;
   /** Choice only: a non-required choice offers an explicit "none" (deselect); a required one does not. */
+  /** Choice only: a non-required choice offers an explicit "none" (deselect). */
   offersNone?: boolean;
+  /** Unsupported only: why the spec cannot render. */
   /** Unsupported only: why the spec cannot render. */
   reason?: string;
 }

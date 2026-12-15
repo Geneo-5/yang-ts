@@ -27,7 +27,9 @@ export type CandidateDomain = "enum" | "bits" | "boolean" | "none";
  * @public
  */
 export interface CandidateReason {
+  /** Machine-readable reason code (must-unmet / when-unmet / constraint-indeterminate). */
   code: "must-unmet" | "when-unmet" | "constraint-indeterminate";
+  /** Human-readable reason message. */
   message: string;
   /** The must/when statement that produced this reason. */
   source: YangStatement;
@@ -54,7 +56,9 @@ export interface CandidateEvaluation {
 export interface CandidateResult {
   /** Bare schema path of the evaluated node. */
   path: string;
+  /** Finite domain kind (enum / bits / boolean / none). */
   domain: CandidateDomain;
+  /** Per-candidate evaluations in domain order. */
   candidates: CandidateEvaluation[];
 }
 
@@ -80,7 +84,9 @@ export interface CandidateOptions {
 }
 
 export interface FiniteDomain {
+  /** Finite domain kind (enum / bits / boolean / none). */
   domain: CandidateDomain;
+  /** Candidate values, in declaration order. */
   values: string[];
   /** RFC 7950 §9.7.4 bit positions (explicit or implied) for `bits` domains. */
   positions?: ReadonlyMap<string, number>;

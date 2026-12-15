@@ -49,8 +49,11 @@ import {
  * @public
  */
 export interface OptimisticProblem {
+  /** Schema path the problem belongs to. */
   path: string;
+  /** Machine-readable problem code (or `pending.<kind>` for local passes). */
   code: string;
+  /** Human-readable problem message. */
   message: string;
   /** True for must/when/if-feature/pending checks the local pass cannot judge. */
   pending: boolean;
@@ -60,7 +63,9 @@ export interface OptimisticProblem {
  * @public
  */
 export interface OptimisticLocalVerdict {
+  /** Local verdict: valid, invalid or indeterminate. */
   status: "valid" | "invalid" | "indeterminate";
+  /** Problems found by the local pass (empty when valid). */
   problems: readonly OptimisticProblem[];
 }
 
@@ -201,12 +206,19 @@ export type OptimisticEditOutcome =
  * @public
  */
 export interface OptimisticServerFailure {
+  /** Server error message. */
   message: string;
+  /** Server error name. */
   name: string;
+  /** HTTP status of the failure (undefined on transport failure). */
   httpStatus: number | undefined;
+  /** RFC 8040 §7 error-type (undefined when absent). */
   errorType: string | undefined;
+  /** RFC 8040 §7 error-tag (undefined when absent). */
   errorTag: string | undefined;
+  /** RFC 8040 §7 error-path (undefined when absent). */
   errorPath: string | undefined;
+  /** RFC 8040 §7 error-message entries. */
   errorMessages: readonly string[];
   /** 10.1.5 resolution of the server's error-path against the model — omitted when it cannot be resolved, never guessed.
    * @public
@@ -218,9 +230,11 @@ export interface OptimisticServerFailure {
  * @public
  */
 export interface OptimisticEditOptions {
+  /** RESTCONF client (undefined → submits refuse locally). */
   client: RestconfClient | undefined;
   /** The form model converts values to the RFC 7951 body (§195 contract). */
   model: FormModel;
+  /** Target resource (module-qualified at the last step by the request builders). */
   /** Target resource (module-qualified at the last step by the request builders). */
   resource: { module: string; name: string };
   /** RESTCONF path segments to the resource (keys / leaf-list values included); default = the top-level resource itself. */
@@ -231,6 +245,7 @@ export interface OptimisticEditOptions {
   schema?: CompiledYangSchema | undefined;
   /** The last read of the edit target — fills `If-Match` when its path IS the target (validators belong to one resource). */
   read?: OptimisticReadContext | undefined;
+  /** RESTCONF root prefix (default `/restconf`). */
   restconfRoot?: string | undefined;
   /**
    * `invalid` (default) and `empty-body` always block; `indeterminate` submits
@@ -256,8 +271,11 @@ export interface OptimisticReadContext {
  * @public
  */
 export interface OptimisticSubmitOptions {
+  /** Per-submit If-Match etag override. */
   etag?: string;
+  /** Extra per-submit headers. */
   headers?: Record<string, string>;
+  /** Per-submit abort signal. */
   signal?: AbortSignal;
 }
 
@@ -265,7 +283,9 @@ export interface OptimisticSubmitOptions {
  * @public
  */
 export type OptimisticEditState = {
+  /** Lifecycle of the last submit (idle/blocked/sending/done/failed). */
   status: "idle" | "blocked" | "sending" | "done" | "failed";
+  /** The last submit outcome (undefined before the first submit). */
   outcome: OptimisticEditOutcome | undefined;
 };
 

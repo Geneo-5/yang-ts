@@ -24,7 +24,9 @@ export type LibraryFlavour = "yang-library" | "modules-state";
  * @public
  */
 export interface YangLibraryId {
+  /** Opaque inventory id (revision or content hash). */
   id: string;
+  /** Payload flavour (yang-library / modules-state). */
   flavour: LibraryFlavour;
 }
 

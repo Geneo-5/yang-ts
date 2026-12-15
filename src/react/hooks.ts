@@ -140,7 +140,9 @@ export function useCandidates(
  * @public
  */
 export interface RestconfResourceState {
+  /** Load lifecycle: loading, ready or error. */
   status: "loading" | "ready" | "error";
+  /** Extracted resource data (undefined while loading or on error). */
   data: unknown;
   /** Error message text (RFC 8040 §7 messages included when the body carried them). */
   error: string | undefined;

@@ -31,8 +31,11 @@ export type FormControlKind =
  * @public
  */
 export interface FormOption {
+  /** The raw value this option selects. */
   value: string;
+  /** Human-readable label rendered for the option. */
   label: string;
+  /** Optional longer description rendered alongside the label. */
   description?: string;
 }
 /**
@@ -42,9 +45,13 @@ export interface FormOption {
  * @public
  */
 export interface FormConstraint {
+  /** Which pending constraint this is: `must`, `when`, `if-feature` or `unsupported`. */
   kind: "must" | "when" | "if-feature" | "unsupported";
+  /** The raw constraint expression as declared. */
   expression: string;
+  /** Optional declared error message for the constraint. */
   errorMessage?: string;
+  /** Source statement the constraint was lifted from. */
   source: YangStatement;
 }
 /**
@@ -53,7 +60,9 @@ export interface FormConstraint {
  * @public
  */
 export interface FormPatternRestriction {
+  /** The regex expression from the `pattern` statement. */
   expression: string;
+  /** True when the `invert-match` modifier inverts the match. */
   invertMatch: boolean;
 }
 /**
@@ -61,7 +70,9 @@ export interface FormPatternRestriction {
  * @public
  */
 export interface FormBitRestriction {
+  /** The bit name as declared in the bits type. */
   name: string;
+  /** The bit position (RFC 7950 §9.7.6), explicit or declaration order. */
   position: number;
 }
 /**
@@ -70,10 +81,15 @@ export interface FormBitRestriction {
  * @public
  */
 export interface FormUnionMember {
+  /** Identifier of the member within its union (used to select the active member). */
   name: string;
+  /** The native control the member maps to. */
   control: FormControlKind;
+  /** Selectable values carried by the member (enum/bits members). */
   options: FormOption[];
+  /** True when the member's type could not be resolved. */
   unresolved: boolean;
+  /** Type restrictions carried by the member. */
   restrictions: FormFieldRestrictions;
 }
 /**
@@ -104,8 +120,11 @@ export interface FormFieldRestrictions {
  * @public
  */
 export interface FormError {
+  /** Machine-readable error code. */
   code: string;
+  /** Human-readable error message. */
   message: string;
+  /** Optional source statement the error was lifted from. */
   source?: YangStatement;
 }
 /**
@@ -114,32 +133,54 @@ export interface FormError {
  * @public
  */
 export interface FormValidationResult {
+  /** Overall verdict: valid, invalid or indeterminate. */
   status: FormValidationStatus;
+  /** Hard validation errors (never silently passed). */
   errors: FormError[];
+  /** YANG constraints left pending — unevaluable at type-validation time. */
   pending: FormConstraint[];
 }
 /** One form field: its control, type restrictions, constraints and source link — the unit the React layer renders.
  * @public
  */
 export interface FormField {
+  /** Field name (leaf/choice name as declared). */
   name: string;
+  /** Schema path of the field (container names accumulated). */
   path: string;
+  /** Module the field was declared in. */
   module: string;
+  /** Where the field lives: data, rpc-input, rpc-output, action-input or action-output. */
   scope: "data" | "rpc-input" | "rpc-output" | "action-input" | "action-output";
+  /** The native control the field maps to. */
   control: FormControlKind;
+  /** Declared YANG type (or typedef chain head) of the field. */
   yangType: string;
+  /** Human-readable label (currently the field name). */
   label: string;
+  /** Optional longer help text (from the node description). */
   help?: string;
+  /** Optional units hint from the leaf. */
   units?: string;
+  /** Optional declared default value. */
   defaultValue?: string;
+  /** True when the field must be present (mandatory, list key). */
   required: boolean;
+  /** True when the field is read-only (config false / state). */
   readOnly: boolean;
+  /** True when the field is a list (multiple instances). */
   multiple: boolean;
+  /** Minimum instance count (list). */
   minElements?: number;
+  /** Maximum instance count (list; absent = unbounded). */
   maxElements?: number;
+  /** Selectable values (enum/bits/union members); empty otherwise. */
   options: FormOption[];
+  /** Serializable type restrictions carried on the field. */
   restrictions: FormFieldRestrictions;
+  /** Pending YANG constraints surfaced on the field. */
   constraints: FormConstraint[];
+  /** Source statement the field was lifted from. */
   source: YangStatement;
   /** True when the field type/typedef chain could not be resolved from the supplied modules. */
   unresolvedType: boolean;
@@ -153,7 +194,9 @@ export interface FormField {
  * @public
  */
 export interface FormChoiceCase {
+  /** Case identifier within the choice (used to detect the active case). */
   name: string;
+  /** Mandatory value paths a submitted entry must carry when this case is active. */
   requiredFieldPaths: readonly string[];
 }
 /**
@@ -165,11 +208,17 @@ export interface FormChoiceCase {
  * @public
  */
 export interface FormChoice {
+  /** Choice identifier as declared (used to key mandatory-leaf resolution). */
   name: string;
+  /** Schema path of the choice. */
   path: string;
+  /** True when the choice itself is mandatory. */
   required: boolean;
+  /** Declared default case (absent = none). */
   defaultCase?: string;
+  /** The cases of the choice, in declaration order. */
   cases: readonly FormChoiceCase[];
+  /** Source statement the choice was lifted from. */
   source: YangStatement;
 }
 /**
@@ -178,11 +227,15 @@ export interface FormChoice {
  * @public
  */
 export interface FormModel {
+  /** Module the model was built for. */
   module: string;
+  /** Flat list of form fields in declaration order. */
   fields: FormField[];
+  /** RPCs and actions exposed by the model. */
   operations: FormRpcOperation[];
   /** Per top-level node module map (`name` → module): qualifiers for RESTCONF JSON bodies of multi-module schemas. */
   topModules?: Readonly<Record<string, string>>;
+  /** Choice structure (RFC 7950 §7.9) with per-case required paths. */
   choices: readonly FormChoice[];
   /** Module-level limitations are explicit; callers should not imply full YANG validation.
    * @public
@@ -193,17 +246,27 @@ export interface FormModel {
  * @public
  */
 export interface FormRpcOperation {
+  /** `rpc` or `action`. */
   kind: "rpc" | "action";
+  /** Operation identifier as declared (used as the RPC/action target). */
   name: string;
+  /** Module the operation was declared in. */
   module: string;
   /** Data-node ancestors of an action (empty for RPCs): module + name, no keys — fill keys per instance at invocation. */
   parentPath: readonly { module: string; name: string }[];
+  /** Human-readable label (currently the operation name). */
   label: string;
+  /** Optional longer help text. */
   help?: string;
+  /** True when the operation declares input. */
   hasInput: boolean;
+  /** True when the operation declares output. */
   hasOutput: boolean;
+  /** Form fields for the operation input. */
   inputFields: FormField[];
+  /** Form fields for the operation output. */
   outputFields: FormField[];
+  /** Source statement the operation was lifted from. */
   source: YangStatement;
 }
 /**

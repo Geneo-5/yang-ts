@@ -33,11 +33,14 @@ export type YangPatchWhere = "before" | "after" | "first" | "last";
 export interface YangPatchEdit {
   /** Unique within the patch (RFC 8072 §3). */
   editId: string;
+  /** RFC 8072 §3 edit operation. */
   operation: YangPatchOperation;
+  /** Absolute (datastore) or child-relative (configuration) target path expression. */
   /** Absolute (datastore) or child-relative (configuration) target path expression. */
   target: string;
   /** Required for insert|move with where before|after; refused otherwise. */
   point?: string;
+  /** Only for insert|move; defaults to last on the wire when omitted. */
   /** Only for insert|move; defaults to last on the wire when omitted. */
   where?: YangPatchWhere;
   /** Required for create|merge|replace|insert; refused for delete|move|remove.
@@ -52,11 +55,13 @@ export interface YangPatchEdit {
 export interface YangPatchOptions {
   /** Audit identifier echoed back in the status (RFC 8072 §3); required. */
   patchId: string;
+  /** Optional audit comment echoed back in the status. */
   comment?: string;
   /** Configuration-resource path; empty (default) targets the datastore root.
    * @public
    */
   targetPath?: readonly YangPathSegment[];
+  /** RESTCONF root prefix (default `/restconf`). */
   restconfRoot?: string;
 }
 
@@ -64,12 +69,16 @@ export interface YangPatchOptions {
  * @public
  */
 export interface YangPatchRequest {
+  /** Always `PATCH`. */
   method: "PATCH";
+  /** RESTCONF yang-patch path (module-qualified). */
   path: string;
+  /** Content-Type and Accept headers (yang-patch+json / yang-patch-status+json). */
   headers: {
     "Content-Type": "application/yang-patch+json";
     Accept: "application/yang-patch-status+json";
   };
+  /** Fully-formed RFC 8072 patch body. */
   body: Record<string, unknown>;
 }
 
@@ -304,9 +313,13 @@ function errorsOf(raw: unknown): readonly YangPatchStatusError[] {
  * @public
  */
 export interface YangPatchStatusError {
+  /** RFC 8040 §7 error-type (optional). */
   errorType?: string;
+  /** RFC 8040 §7 error-tag (optional). */
   errorTag?: string;
+  /** RFC 8040 §7 error-path (optional). */
   errorPath?: string;
+  /** RFC 8040 §7 error-message (optional). */
   errorMessage?: string;
 }
 
@@ -314,8 +327,11 @@ export interface YangPatchStatusError {
  * @public
  */
 export interface YangPatchStatusEdit {
+  /** Edit identifier from the patch (echoed back). */
   editId: string;
+  /** True when the edit succeeded. */
   ok: boolean;
+  /** Per-edit errors (empty when ok). */
   errors: readonly YangPatchStatusError[];
 }
 
@@ -323,9 +339,13 @@ export interface YangPatchStatusEdit {
  * @public
  */
 export interface YangPatchStatus {
+  /** Audit identifier echoed back (undefined when the reply omits it). */
   patchId: string | undefined;
+  /** True when every edit succeeded and no global errors remain. */
   ok: boolean;
+  /** Reply-level errors (outside any edit). */
   globalErrors: readonly YangPatchStatusError[];
+  /** Per-edit outcomes in reply order. */
   edits: readonly YangPatchStatusEdit[];
 }
 

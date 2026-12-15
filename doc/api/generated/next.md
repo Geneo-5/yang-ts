@@ -1,6 +1,6 @@
-# Next.js API — `yang-browser-engine`
+# Next.js API — `yang-ts`
 
-Stage 8.5 — the engine's Next.js deployment helpers, under `yang-browser-engine/next`.
+Stage 8.5 — the engine's Next.js deployment helpers, under `yang-ts/next`.
 
 _Reference page generated from the commented sources by `scripts/build-api-docs.mjs` (via `npm run docs:generated`). Narratives: [next.md](../next.md). Contract report: see `doc/api/`._
 
@@ -18,9 +18,9 @@ Runtime configuration resolved against the defaults.
 
 | Member | Type | Description |
 | --- | --- | --- |
-| `restconfOrigin` | string | _(undocumented)_ |
-| `restconfRoot` | string | _(undocumented)_ |
-| `schemaUrl?` | string \| undefined | _(undocumented)_ |
+| `restconfOrigin` | string | Canonical origin (always present). |
+| `restconfRoot` | string | Absolute API root, trailing slash stripped (absent = `/restconf`). |
+| `schemaUrl?` | string \| undefined | Route-aware schema URL (absent when the file carries none). |
 
 ### WithYangEngineOptions
 
@@ -50,11 +50,11 @@ Next.js config shape accepted by {@link withYangEngine} (any key passes through)
 | Member | Type | Description |
 | --- | --- | --- |
 | `[key: string]: unknown;` | — | Any Next.js config key passes through unchanged. |
-| `assetPrefix?` | string \| undefined | _(undocumented)_ |
-| `basePath?` | string \| undefined | _(undocumented)_ |
-| `env?` | { [key: string]: unknown; } \| undefined | _(undocumented)_ |
-| `images?` | { [key: string]: unknown; unoptimized?: boolean \| undefined; } | _(undocumented)_ |
-| `output?` | string \| undefined | _(undocumented)_ |
+| `assetPrefix?` | string \| undefined | Asset prefix; defaulted from basePath when the caller leaves it unset. |
+| `basePath?` | string \| undefined | URL prefix propagated to basePath/assetPrefix by withYangEngine. |
+| `env?` | { [key: string]: unknown; } \| undefined | Environment variables; NEXT_PUBLIC_BASE_PATH is inlined here when basePath propagates. |
+| `images?` | { [key: string]: unknown; unoptimized?: boolean \| undefined; } | Image optimizer settings; forced to `{ unoptimized: true }` by withYangEngine. |
+| `output?` | string \| undefined | Next.js output mode; forced to "export" by withYangEngine. |
 
 ### YangRuntimeConfig
 

@@ -83,7 +83,9 @@ export interface RestconfRetryOptions {
  * @public
  */
 export interface RestconfClientResponse {
+  /** HTTP status of the response. */
   readonly status: number;
+  /** Minimal header lookup (Location/ETag/Last-Modified). */
   headers: { get(name: string): string | null };
   /** Parsed JSON body; `undefined` for 204 (and bodies the server left empty).
    * @public
@@ -134,7 +136,9 @@ function subscriptionErrorOf(
  * @public
  */
 export interface RestconfSendOptions {
+  /** Extra per-call headers. */
   headers?: Readonly<Record<string, string>>;
+  /** Per-call abort signal. */
   signal?: AbortSignal;
   /** Per-call request timeout in milliseconds; exceeding it rejects with a `TimeoutError` (and retries idempotent requests while attempts remain). */
   timeoutMs?: number;
@@ -161,6 +165,11 @@ export interface RestconfClient {
  * @public
  */
 export class RestconfNetworkError extends Error {
+  /**
+   * Thrown when the browser fails to reach the RESTCONF endpoint.
+   *
+   * @param cause - Original browser error (CORS/DNS/offline).
+   */
   constructor(cause: unknown) {
     super(
       "RESTCONF request failed without an HTTP response — the browser hides the real status. " +
@@ -182,13 +191,19 @@ export class RestconfNetworkError extends Error {
  * @public
  */
 export class RestconfRequestError extends Error {
+  /** HTTP status of the failed response. */
   readonly status: number;
+  /** RFC 8040 §7 error-type (undefined when absent). */
   readonly errorType: string | undefined;
+  /** RFC 8040 §7 error-tag (undefined when absent). */
   readonly errorTag: string | undefined;
+  /** RFC 8040 §7 error-path (undefined when absent). */
   readonly errorPath: string | undefined;
+  /** RFC 8040 §7 error-app-tag (undefined when absent). */
   readonly errorAppTag: string | undefined;
   /** RFC 8650 §3.3 typed identity when the `error-app-tag` is a Table 1 subscription identity. */
   readonly subscriptionError: SubscribedNotificationError | undefined;
+  /** Every entry's error-message from the RFC 8040 §7 payload (empty otherwise). */
   readonly errorMessages: readonly string[];
 
   constructor(
@@ -223,6 +238,7 @@ export class RestconfRequestError extends Error {
  * @public
  */
 export class RestconfListingUnsupportedError extends RestconfRequestError {
+  /** Name of the rejected query parameter. */
   readonly parameter: string;
 
   constructor(

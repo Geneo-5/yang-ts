@@ -147,8 +147,11 @@ export interface YangRuntimeConfigOptions {
  * @public
  */
 export interface ResolvedYangRuntimeConfig {
+  /** Canonical origin (always present). */
   restconfOrigin: string;
+  /** Absolute API root, trailing slash stripped (absent = `/restconf`). */
   restconfRoot: string;
+  /** Route-aware schema URL (absent when the file carries none). */
   schemaUrl?: string | undefined;
 }
 

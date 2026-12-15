@@ -24,9 +24,13 @@ export type ConstraintStatus = "met" | "unmet" | "indeterminate";
  * @public
  */
 export interface ConstraintEvaluation {
+  /** `must` or `when`. */
   kind: "must" | "when";
+  /** The evaluated constraint expression. */
   expression: string;
+  /** Verdict: met, unmet or indeterminate. */
   status: ConstraintStatus;
+  /** The constraint statement that produced this evaluation. */
   source: YangStatement;
   /** RFC 8528 §4 (decision (c)): the expression steps into a mount point — pending.schema-mount-boundary. */
   pending?: { code: "pending.schema-mount-boundary"; message: string };
@@ -39,6 +43,7 @@ export interface ConstraintEvaluation {
  * @public
  */
 export interface ConstraintEvaluator {
+  /** Evaluate every must/when recorded on the element's compiled schema node. */
   /** Evaluate every must/when recorded on the element's compiled schema node. */
   evaluateNode(element: Element): ConstraintEvaluation[];
 }

@@ -32,7 +32,9 @@ const {
  * @public
  */
 export interface YangXPathEvaluationOptions {
+  /** The DOM node the expression evaluates against. */
   node: Node;
+  /** Host-provided XPath functions (record or resolver). */
   functions?:
     | Record<string, XPathFunction>
     | ((
@@ -55,12 +57,19 @@ export interface YangXPathEvaluationOptions {
  * @public
  */
 export interface CompiledYangXPath {
+  /** Original (unqualified) expression. */
   readonly source: string;
+  /** Qualified expression actually evaluated. */
   readonly qualifiedSource: string;
+  /** Evaluate the expression; returns the XPath result. */
   evaluate(options: YangXPathEvaluationOptions): XPathResult;
+  /** Evaluate as boolean. */
   evaluateBoolean(options: YangXPathEvaluationOptions): boolean;
+  /** Evaluate as number. */
   evaluateNumber(options: YangXPathEvaluationOptions): number;
+  /** Evaluate as string. */
   evaluateString(options: YangXPathEvaluationOptions): string;
+  /** Select matching nodes. */
   select(options: YangXPathEvaluationOptions): Node[];
 }
 

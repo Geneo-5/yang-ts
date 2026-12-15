@@ -5,12 +5,15 @@ import type { CompilerDiagnostic } from "../yang/compiler.js";
  * @public
  */
 export interface YangCompileRequest {
+  /** Always `compile`. */
   kind: "compile";
+  /** Request identifier (echoed in the reply). */
   id: number;
   /** Complete source texts; the worker parses each and resolves the closure (no loader: pass everything inline). */
   sources: readonly string[];
   /** Compiler options minus anything non-cloneable (budget kept; loaders cannot cross the boundary). */
   enabledFeatures?: readonly string[];
+  /** Resource budget for untrusted modules (expansion stops with one `budget-exceeded` diagnostic). */
   maxSchemaNodes?: number;
 }
 
@@ -19,7 +22,9 @@ export interface YangCompileRequest {
  * @public
  */
 export interface YangValidateJsonRequest {
+  /** Always `validate-json`. */
   kind: "validate-json";
+  /** Request identifier (echoed in the reply). */
   id: number;
   /** The compiled schema is plain data and clones natively through postMessage. */
   schema: unknown;
@@ -27,6 +32,7 @@ export interface YangValidateJsonRequest {
   json: unknown;
   /** validateDataTree options (plain subset: includeState, deadlineMs). */
   includeState?: boolean;
+  /** Validation deadline in milliseconds. */
   deadlineMs?: number;
 }
 
@@ -34,18 +40,23 @@ export interface YangValidateJsonRequest {
  * @public
  */
 export interface YangWorkerSchemaPayload {
+  /** Request identifier (echoed in the reply). */
   id: number;
+  /** `validate`, `candidates` or `form-model`. */
   kind: "validate" | "candidates" | "form-model";
   /** The compiled schema is plain data and clones natively through postMessage. */
   schema: unknown;
   /** Instance XML text — parsed inside the task handler with the host's parser. */
+  /** Instance XML text — parsed inside the task handler with the host's parser. */
   instance?: string;
+  /** Candidate path (schema-node path, e.g. `/interfaces/interface/speed`). */
   /** Candidate path (schema-node path, e.g. `/interfaces/interface/speed`). */
   path?: string;
   /** validateDataTree options (plain subset: includeState, deadlineMs).
    * @public
    */
   includeState?: boolean;
+  /** Validation deadline in milliseconds. */
   deadlineMs?: number;
 }
 
@@ -63,8 +74,11 @@ export type YangWorkerRequest =
  * @public
  */
 export interface YangWorkerResultReply {
+  /** Request identifier the reply answers. */
   id: number;
+  /** Always `result`. */
   type: "result";
+  /** Task result (plain data). */
   value: unknown;
 }
 /**
@@ -72,16 +86,22 @@ export interface YangWorkerResultReply {
  * @public
  */
 export interface YangWorkerErrorReply {
+  /** Request identifier the reply answers. */
   id: number;
+  /** Always `error`. */
   type: "error";
+  /** Error name (Error objects do not clone usefully). */
   name: string;
+  /** Failure detail safe to surface to the host (no stack, no internals). */
   message: string;
 }
 /** The task was cancelled before completion (or after a `cancel`).
  * @public
  */
 export interface YangWorkerCancelledReply {
+  /** Request identifier the reply answers. */
   id: number;
+  /** Always `cancelled`. */
   type: "cancelled";
 }
 /** Reply to a {@link YangWorkerRequest}: result, error or cancelled.
@@ -94,7 +114,9 @@ export type YangWorkerReply =
  * @public
  */
 export interface YangCompileResult {
+  /** Compiled schema (plain data). */
   schema: unknown;
+  /** Compiler findings (budget trips included). */
   diagnostics: readonly CompilerDiagnostic[];
 }
 

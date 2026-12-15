@@ -26,6 +26,7 @@ import type {
  * @public
  */
 export interface YangTaskEnvironment {
+  /** Parser for instance XML (main-thread fallback and worker host glue both need one). */
   parseXml(text: string): Document;
   /** Optional cooperative cancellation for `validate` (checked at every element visit). */
   signal?: AbortSignal | undefined;

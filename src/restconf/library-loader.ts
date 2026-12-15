@@ -4,18 +4,26 @@ import { YangDocument, YangModuleLoader } from "../yang/module-set.js";
  * @public
  */
 export interface YangLibraryModuleEntry {
+  /** Module identifier as published by the library (matched against imports). */
   name: string;
+  /** Module revision (absent = unspecified). */
   revision?: string;
+  /** Module namespace (absent = unspecified). */
   namespace?: string;
+  /** RFC 7895 conformance-type; `import` modules still load for compilation. */
   /** RFC 7895 conformance-type; `import` modules still load for compilation. */
   conformance?: "implement" | "import";
   /** URL for fetching the module's YANG source, if the server advertises one. */
+  /** URL for fetching the module's YANG source, if the server advertises one. */
   location?: string | readonly string[];
+  /** RFC 7895 `schema` leaf: URL for the XML-format schema resource. */
   /** RFC 7895 `schema` leaf: URL for the XML-format schema resource. */
   schema?: string;
   /** Feature names the server supports for this module (RFC 7895/8525 leaf-list); unqualified — the declaring module is the entry's. */
+  /** Feature names the server supports for this module (unqualified — the declaring module is the entry's). */
   features?: readonly string[];
   /** Deviation module names referenced by this entry (RFC 8525 leafrefs / RFC 7895 `{ name, revision? }` rows). */
+  /** Deviation module names referenced by this entry. */
   deviations?: readonly string[];
 }
 
@@ -168,6 +176,7 @@ function rowsToEntries(rows: unknown): YangLibraryModuleEntry[] {
  * @public
  */
 export interface YangLibraryInventory {
+  /** Implement/import module entries from the payload. */
   modules: YangLibraryModuleEntry[];
   /** RFC 8525 nested `submodule` lists; empty for RFC 7895 payloads. */
   submodules: YangLibraryModuleEntry[];

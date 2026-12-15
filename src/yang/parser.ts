@@ -15,8 +15,16 @@ const MAX_STATEMENT_DEPTH = 200;
  * @public
  */
 export class YangParseInterruptedError extends Error {
+  /**
+   * Thrown when a cooperative budget fires mid-parse.
+   *
+   * @param reason - Why the parse stopped (cancelled or deadline).
+   * @param location - Source location where the parse stopped.
+   */
   constructor(
+    /** Why the parse stopped (cancelled or deadline). */
     readonly reason: "cancelled" | "deadline",
+    /** Source location where the parse stopped. */
     readonly location: SourceLocation,
   ) {
     super(

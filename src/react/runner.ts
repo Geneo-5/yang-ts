@@ -29,9 +29,12 @@ import { handleYangTask, YangTaskCancelledError } from "./worker-core.js";
  * @public
  */
 export interface YangWorkerTransport {
+  /** Send a worker request. */
   postMessage(message: YangWorkerRequest): void;
+  /** Reply handler (get/set fuse into one member). */
   get onmessage(): ((event: { data: YangWorkerReply }) => void) | null;
   set onmessage(handler: ((event: { data: YangWorkerReply }) => void) | null);
+  /** Release the underlying channel and stop delivering replies. */
   terminate(): void;
 }
 
@@ -51,6 +54,7 @@ export interface YangRunnerOptions {
  * @public
  */
 export interface YangRunnerTask<T> extends Promise<T> {
+  /** Cancel the task (settles as a `YangTaskCancelledError`). */
   cancel(): void;
 }
 
@@ -58,20 +62,24 @@ export interface YangRunnerTask<T> extends Promise<T> {
  * @public
  */
 export interface YangRunner {
+  /** Compile inline sources; settles with `{ schema, diagnostics }`. */
   compile(
     sources: readonly string[],
     options?: { enabledFeatures?: readonly string[]; maxSchemaNodes?: number },
   ): YangRunnerTask<YangCompileResult>;
+  /** Validate instance XML against a compiled schema. */
   validate(
     schema: CompiledYangSchema,
     instanceXml: string,
     options?: { includeState?: boolean; deadlineMs?: number },
   ): YangRunnerTask<InstanceValidationResult>;
+  /** Evaluate finite-domain candidates at a path. */
   candidates(
     schema: CompiledYangSchema,
     instanceXml: string,
     path: string,
   ): YangRunnerTask<CandidateResult>;
+  /** Build the form model for a compiled schema. */
   formModel(schema: CompiledYangSchema): YangRunnerTask<FormModel>;
   /** Validate an RFC 7951 JSON body: the task turns it into a document and validates it. */
   validateJson(

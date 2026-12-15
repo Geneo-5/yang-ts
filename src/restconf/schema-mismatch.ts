@@ -10,7 +10,9 @@ import type {
  * @public
  */
 export interface SchemaRevisionMismatch {
+  /** Module name carrying the mismatch. */
   name: string;
+  /** Mismatch kind (different-revision / only-in-schema / only-in-library). */
   kind: "different-revision" | "only-in-schema" | "only-in-library";
   /** Revision the precompiled bundle carries, if any. */
   schemaRevision?: string | undefined;

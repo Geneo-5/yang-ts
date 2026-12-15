@@ -10,8 +10,11 @@ import type { YangPathKey } from "../restconf/paths.js";
  * @public
  */
 export interface RestconfErrorListEntry {
+  /** Module of the list entry's data node. */
   module: string;
+  /** Name of the list entry's data node. */
   name: string;
+  /** Key values reported by the server for this entry. */
   keys: readonly YangPathKey[];
 }
 

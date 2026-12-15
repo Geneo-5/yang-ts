@@ -23,6 +23,7 @@ import type { FormField, FormError } from "./form-model.js";
  * @public
  */
 export interface FormCrossReference {
+  /** Compiled schema the leafref paths are evaluated against. */
   schema: CompiledYangSchema;
   /**
    * Instance element the leafref path is evaluated from — normally the field's

@@ -26,6 +26,7 @@ export type YangLocationMode = "hash" | "search";
  * @public
  */
 export interface UseYangLocationOptions {
+  /** URL state mode (`"hash"` default | `"search"`). */
   mode?: YangLocationMode | undefined;
 }
 

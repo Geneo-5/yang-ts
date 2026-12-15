@@ -127,9 +127,19 @@ export type RestconfNotificationErrorCode =
  * @public
  */
 export class RestconfNotificationError extends Error {
+  /**
+   * Thrown when a notification payload cannot be decoded.
+   *
+   * @param message - Human-readable failure message.
+   * @param code - Machine-readable failure identity.
+   * @param issues - Validation issues, when the failure came from body validation.
+   */
   constructor(
+    /** Human-readable failure message. */
     message: string,
+    /** Machine-readable failure identity. */
     readonly code: RestconfNotificationErrorCode,
+    /** Validation issues, when the failure came from body validation. */
     readonly issues?: readonly ValidationIssue[],
   ) {
     super(message);

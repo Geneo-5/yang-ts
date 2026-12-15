@@ -16,10 +16,12 @@ export type YangDocument = YangModule | string;
  * @public
  */
 export interface YangModuleLoader {
+  /** Load a module by name (revision optional); undefined = not found. */
   loadModule(
     name: string,
     revision?: string,
   ): Promise<YangDocument | readonly YangDocument[] | undefined>;
+  /** Load a submodule by name (revision optional); undefined = not found. */
   loadSubmodule?(
     name: string,
     revision?: string,
@@ -30,6 +32,7 @@ export interface YangModuleLoader {
  * @public
  */
 export interface ModuleSetDiagnostic {
+  /** Machine-readable resolution finding code. */
   code:
     | "missing-module"
     | "missing-submodule"
@@ -43,8 +46,11 @@ export interface ModuleSetDiagnostic {
     | "invalid-belongs-to"
     | "cancelled"
     | "budget-exceeded";
+  /** Human-readable finding message. */
   message: string;
+  /** Module the finding was lifted from. */
   sourceModule: string;
+  /** Source location of the finding. */
   sourceLocation: YangStatement["location"];
 }
 
@@ -89,6 +95,7 @@ export interface ModuleSetBudget {
    * pre-parsed from the caller and do not count against this limit.
    */
   maxModules?: number;
+  /** Maximum number of submodules fetched through the loader. */
   maxSubmodules?: number;
   /** Maximum import/include chain depth below the roots. */
   maxDepth?: number;
@@ -107,6 +114,7 @@ export interface ModuleSetBudget {
  * @public
  */
 export interface ModuleSetConstraints {
+  /** Resource budget for `resolveModuleSet` (module counts, chain depth, source-character ceiling, wall clock). */
   budget?: ModuleSetBudget;
   /** Host-owned cancellation (AbortController.signal in the browser).
    * @public
@@ -118,9 +126,13 @@ export interface ModuleSetConstraints {
  * @public
  */
 export interface YangModuleSet {
+  /** Pre-parsed root modules (arrive from the caller; do not count against the loader budget). */
   roots: readonly YangModule[];
+  /** Resolved primary modules (closure, deduplicated). */
   modules: readonly YangModule[];
+  /** Resolved submodules (closure, deduplicated). */
   submodules: readonly YangModule[];
+  /** Non-fatal resolution findings (missing modules, cycles, budget trips). */
   diagnostics: readonly ModuleSetDiagnostic[];
 }
 

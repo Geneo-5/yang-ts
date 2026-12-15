@@ -36,6 +36,7 @@ export interface RestconfTreeExpansion {
   data?: unknown;
   /** Cached conditional-request headers; cleared by refreshList, replaced by refresh. */
   etag?: string;
+  /** Cached Last-Modified header from the last read (sent back on re-reads). */
   lastModified?: string;
   /** The failure that ended the read; retained for "error" and "gone". */
   error?: unknown;
@@ -61,15 +62,19 @@ export interface RestconfTreeEntry {
  * @public
  */
 export interface UseRestconfTreeOptions {
+  /** RESTCONF client used for listing and expansion reads. */
   client: RestconfClient;
+  /** Compiled schema the listing is walked against. */
   schema: CompiledYangSchema;
   /** The container or list entry that holds the list; `[]` for a top-level list (the datastore resource). */
   parentPath: readonly YangPathSegment[];
   /** Local name of the list to enumerate. */
   list: string;
+  /** Config/nonconfig/all selector for the listing read. */
   content?: "config" | "nonconfig" | "all";
   /** Host query parameters (depth rides here — the hook does not rely on it). `fields` is refused: the listing read owns it. */
   query?: RestconfQueryParameters;
+  /** RESTCONF root for the reads (default `/restconf`). */
   restconfRoot?: string;
   /** Host cancellation signal; honored by cancelling the in-flight reads.
    * @public
@@ -81,9 +86,13 @@ export interface UseRestconfTreeOptions {
  * @public
  */
 export interface UseRestconfTreeResult {
+  /** Listing lifecycle: idle, loading, ready or error. */
   status: "idle" | "loading" | "ready" | "error";
+  /** The failure that ended the listing (retained for "error"). */
   error?: unknown;
+  /** Enumerated list entries in server order. */
   entries: readonly RestconfTreeEntry[];
+  /** Re-read the listing and replace the entries. */
   refreshList: () => void;
   /** Read the entry fresh and cache it; unknown or incomplete ids are a no-op. */
   expand: (id: string) => void;

@@ -37,6 +37,7 @@ export interface YangProviderProps {
    * factory identity changes; results of stale runs are dropped.
    */
   compile?: (() => Promise<CompiledYangSchema>) | undefined;
+  /** Subtree rendered with the exposed schema. */
   children?: ReactNode | undefined;
 }
 

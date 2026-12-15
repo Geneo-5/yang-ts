@@ -29,6 +29,7 @@ import type { FormRpcOperation } from "../forms/form-model.js";
 export interface RestconfOperationOptions {
   /** Parent path for ACTIONS (keys included) — required for actions, ignored for RPCs. */
   path?: readonly YangPathSegment[] | undefined;
+  /** RESTCONF root for the invocation (default `/restconf`). */
   restconfRoot?: string | undefined;
   /** Static headers forwarded to every invocation. */
   headers?: Readonly<Record<string, string>> | undefined;
@@ -62,11 +63,13 @@ export type RestconfOperationOutcome =
  * @public
  */
 export interface RestconfOperationState {
+  /** Lifecycle of the last invocation (idle/sending/done/error). */
   status: "idle" | "sending" | "done" | "error";
   /** Read output of the last done invocation (plain data); undefined otherwise.
    * @public
    */
   output: Record<string, unknown> | undefined;
+  /** The last invocation outcome (undefined before the first invocation). */
   outcome: RestconfOperationOutcome | undefined;
 }
 

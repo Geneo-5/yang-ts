@@ -23,8 +23,11 @@ export const COMPILED_SCHEMA_VERSION = 1;
  * @public
  */
 export interface CompiledSchemaJson {
+  /** Envelope format identifier (`yang-ts/compiled-schema`). */
   format: string;
+  /** Envelope format version (1). */
   version: number;
+  /** The compiled schema payload. */
   schema: CompiledYangSchema;
 }
 
@@ -32,8 +35,16 @@ export interface CompiledSchemaJson {
  * @public
  */
 export class CompiledSchemaFormatError extends Error {
+  /**
+   * Thrown when a serialized payload is not a well-formed envelope.
+   *
+   * @param code - Failure category (format, version, structure or unsupported-value).
+   * @param message - Human-readable failure message.
+   */
   constructor(
+    /** Failure category (format, version, structure or unsupported-value). */
     readonly code: "format" | "version" | "structure" | "unsupported-value",
+    /** Human-readable failure message. */
     message: string,
   ) {
     super(message);

@@ -36,7 +36,9 @@ import { nodeToRestconfDataPath, type YangPathSegment } from "./paths.js";
  * @public
  */
 export interface MountedSchemaCache {
+  /** Look up a compiled schema by cache key. */
   get(key: string): CompiledYangSchema | undefined;
+  /** Store a compiled schema under a cache key. */
   set(key: string, schema: CompiledYangSchema): void;
 }
 

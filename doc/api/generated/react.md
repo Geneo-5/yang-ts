@@ -1,6 +1,6 @@
-# React API — `yang-browser-engine`
+# React API — `yang-ts`
 
-§208 — the engine's React layer, published under the `yang-browser-engine/react` sub-path.
+§208 — the engine's React layer, published under the `yang-ts/react` sub-path.
 
 _Reference page generated from the commented sources by `scripts/build-api-docs.mjs` (via `npm run docs:generated`). Narratives: [react.md](../react.md). Contract report: see `doc/api/`._
 
@@ -50,8 +50,8 @@ One machine-readable reason a candidate is not cleanly allowed (must/when unmet,
 
 | Member | Type | Description |
 | --- | --- | --- |
-| `code` | "must-unmet" \| "when-unmet" \| "constraint-indeterminate" | _(undocumented)_ |
-| `message` | string | _(undocumented)_ |
+| `code` | "must-unmet" \| "when-unmet" \| "constraint-indeterminate" | Machine-readable reason code (must-unmet / when-unmet / constraint-indeterminate). |
+| `message` | string | Human-readable reason message. |
 | `source` | YangStatement | The must/when statement that produced this reason. |
 
 ### CandidateResult
@@ -66,8 +66,8 @@ The outcome for one schema node: its bare path, domain and evaluated candidates.
 
 | Member | Type | Description |
 | --- | --- | --- |
-| `candidates` | CandidateEvaluation[] | _(undocumented)_ |
-| `domain` | CandidateDomain | _(undocumented)_ |
+| `candidates` | CandidateEvaluation[] | Per-candidate evaluations in domain order. |
+| `domain` | CandidateDomain | Finite domain kind (enum / bits / boolean / none). |
 | `path` | string | Bare schema path of the evaluated node. |
 
 ### CompiledIdentity
@@ -82,11 +82,11 @@ A compiled identity: its bases, namespace and declaring statement.
 
 | Member | Type | Description |
 | --- | --- | --- |
-| `bases` | readonly string[] | _(undocumented)_ |
-| `module` | string | _(undocumented)_ |
-| `name` | string | _(undocumented)_ |
-| `namespace` | string | _(undocumented)_ |
-| `source` | YangStatement | _(undocumented)_ |
+| `bases` | readonly string[] | Base identity names, in declaration order. |
+| `module` | string | Module the identity was declared in. |
+| `name` | string | Identity identifier as declared (matched against instance identity claims). |
+| `namespace` | string | Namespace of the declaring module. |
+| `source` | YangStatement | The declaring statement. |
 
 ### CompiledOperation
 
@@ -100,17 +100,17 @@ A compiled RPC, action or notification, with its input/output data nodes and sch
 
 | Member | Type | Description |
 | --- | --- | --- |
-| `data` | CompiledSchemaNode[] | _(undocumented)_ |
-| `input` | CompiledSchemaNode[] | _(undocumented)_ |
-| `kind` | "rpc" \| "action" \| "notification" | _(undocumented)_ |
+| `data` | CompiledSchemaNode[] | Data nodes carried by the operation (notifications). |
+| `input` | CompiledSchemaNode[] | Input data nodes (RPCs/actions). |
+| `kind` | "rpc" \| "action" \| "notification" | `rpc`, `action` or `notification`. |
 | `metadata?` | Record<string, YangStatement[]> | RFC 7952: metadata substatements keyed by substatement keyword (source-linked). |
-| `module` | string | _(undocumented)_ |
-| `name` | string | _(undocumented)_ |
-| `output` | CompiledSchemaNode[] | _(undocumented)_ |
-| `parentSchemaPath` | readonly { module: string; name: string; }[] | Data-node ancestors of an action (RPC/notification have none) — the schema path without the operation itself. |
+| `module` | string | Module the operation was declared in. |
+| `name` | string | Operation identifier as declared (used as the invocation target). |
+| `output` | CompiledSchemaNode[] | Output data nodes (RPCs/actions). |
+| `parentSchemaPath` | readonly { module: string; name: string; }[] | Data-node ancestors of an action (empty for RPC/notification). |
 | `path` | string | Schema path to an RPC/action/notification; actions include their data-node ancestors. |
-| `schemaPath` | readonly { module: string; name: string; }[] | _(undocumented)_ |
-| `source` | YangStatement | _(undocumented)_ |
+| `schemaPath` | readonly { module: string; name: string; }[] | Schema path segments to the operation (module + name). |
+| `source` | YangStatement | The declaring statement. |
 
 ### CompiledSchemaNode
 
@@ -124,29 +124,29 @@ A fully-resolved data node: type chain, constraints, deviations, metadata and ch
 
 | Member | Type | Description |
 | --- | --- | --- |
-| `children` | CompiledSchemaNode[] | _(undocumented)_ |
-| `config` | boolean | _(undocumented)_ |
+| `children` | CompiledSchemaNode[] | Child nodes in declaration order. |
+| `config` | boolean | True when the node is configurable (RFC 7950 §7.3.1). |
 | `declaredIn` | string | Document (module or submodule name) carrying the node's statements (RFC 7950 §5.6.2/§6.4.1). |
-| `deviations` | YangStatement[] | _(undocumented)_ |
-| `featureDisabledValues?` | readonly string[] | RFC 7950 §9.6.4/§9.7.4: enum/bit values whose own `if-feature` is disabled. |
-| `featureRequirements` | readonly { module: string; expression: string; }[] | _(undocumented)_ |
-| `ifFeatures` | readonly string[] | _(undocumented)_ |
-| `keys` | string[] | _(undocumented)_ |
-| `kind` | SchemaNodeKind | _(undocumented)_ |
+| `deviations` | YangStatement[] | `deviation` statements attached to the node. |
+| `featureDisabledValues?` | readonly string[] | Enum/bit values whose own `if-feature` is disabled (RFC 7950 §9.6.4/§9.7.4). |
+| `featureRequirements` | readonly { module: string; expression: string; }[] | `if-feature` requirements lifted from the node's type chain (module + expression). |
+| `ifFeatures` | readonly string[] | `if-feature` expressions attached to the node. |
+| `keys` | string[] | Key leaf names of a list (empty otherwise). |
+| `kind` | SchemaNodeKind | Node kind (container, list, leaf, leaf-list, choice, case, anydata, anyxml). |
 | `metadata?` | Record<string, YangStatement[]> | RFC 7952: metadata substatements keyed by substatement keyword (source-linked). |
-| `module` | string | _(undocumented)_ |
-| `mountPoint?` | YangStatement | RFC 8528: the `mount-point` extension statement (source-linked), when the node is a mount point. |
-| `must` | readonly YangStatement[] | _(undocumented)_ |
-| `name` | string | _(undocumented)_ |
-| `namespace` | string | _(undocumented)_ |
-| `path` | string | _(undocumented)_ |
-| `properties` | Record<string, YangStatement[]> | _(undocumented)_ |
-| `resolvedType?` | string | _(undocumented)_ |
-| `source` | YangStatement | _(undocumented)_ |
-| `type?` | YangStatement | _(undocumented)_ |
-| `typedefChain` | readonly YangStatement[] | _(undocumented)_ |
+| `module` | string | Module the node was declared in. |
+| `mountPoint?` | YangStatement | The `mount-point` extension statement, when the node is a mount point (RFC 8528). |
+| `must` | readonly YangStatement[] | `must` constraint statements attached to the node. |
+| `name` | string | Node name as declared. |
+| `namespace` | string | Namespace of the declaring module. |
+| `path` | string | Schema path of the node (container names accumulated). |
+| `properties` | Record<string, YangStatement[]> | Statement properties keyed by keyword (e.g. default, units), each a source-linked list. |
+| `resolvedType?` | string | Name of the fully-resolved typedef chain head (absent when unresolved). |
+| `source` | YangStatement | The declaring statement. |
+| `type?` | YangStatement | The `type` statement as declared, when present. |
+| `typedefChain` | readonly YangStatement[] | The typedef statements forming the resolution chain, outermost first. |
 | `typedefChainModules` | readonly string[] | Module declaring each typedef of typedefChain, in the same order. |
-| `whenConstraints` | readonly YangStatement[] | _(undocumented)_ |
+| `whenConstraints` | readonly YangStatement[] | `when` constraint statements attached to the node. |
 | `whenHolders` | readonly string[] | Schema path of the node each whenConstraints entry applies to (same order). |
 
 ### CompiledYangSchema
@@ -161,13 +161,13 @@ The compiler output: roots, operations, identities, diagnostics, modules and the
 
 | Member | Type | Description |
 | --- | --- | --- |
-| `diagnostics` | CompilerDiagnostic[] | _(undocumented)_ |
-| `identities` | readonly CompiledIdentity[] | _(undocumented)_ |
-| `modules` | readonly YangModule[] | _(undocumented)_ |
+| `diagnostics` | CompilerDiagnostic[] | Non-fatal compiler findings (budget trips included). |
+| `identities` | readonly CompiledIdentity[] | Identity declarations with their bases and declaring statement. |
+| `modules` | readonly YangModule[] | Primary modules of the set. |
 | `mountPoints` | Readonly<Record<string, readonly CompiledSchemaNode[]>> | RFC 8528 §3.3: mount-point index keyed by `module:label` (the module where a grouping is USED binds the label). |
-| `operations` | CompiledOperation[] | _(undocumented)_ |
-| `roots` | CompiledSchemaNode[] | _(undocumented)_ |
-| `submodules` | readonly YangModule[] | _(undocumented)_ |
+| `operations` | CompiledOperation[] | Compiled RPCs, actions and notifications. |
+| `roots` | CompiledSchemaNode[] | Top-level data nodes in declaration order. |
+| `submodules` | readonly YangModule[] | Submodules of the set. |
 
 ### CompilerDiagnostic
 
@@ -181,10 +181,10 @@ A non-fatal compiler finding: machine-readable code, human message, declaring mo
 
 | Member | Type | Description |
 | --- | --- | --- |
-| `code` | "duplicate-node" \| "unresolved-prefix" \| "unresolved-augment" \| "unresolved-grouping" \| "uses-cycle" \| "augment-conflict" \| "invalid-key" \| "unresolved-type" \| "typedef-cycle" \| "unresolved-feature" \| "invalid-feature-expression" \| "unresolved-deviation" \| "invalid-deviation" \| "unresolved-refine" \| "invalid-refine" \| "unresolved-identity" \| "identity-cycle" \| "invalid-augment-target" \| "invalid-augment-child" \| "invalid-statement-cardinality" \| "invalid-type-restriction" \| "budget-exceeded" \| "invalid-metadata" \| "invalid-schema-mount" \| "pending-pattern" | _(undocumented)_ |
-| `message` | string | _(undocumented)_ |
-| `module` | string | _(undocumented)_ |
-| `source` | YangStatement | _(undocumented)_ |
+| `code` | "duplicate-node" \| "unresolved-prefix" \| "unresolved-augment" \| "unresolved-grouping" \| "uses-cycle" \| "augment-conflict" \| "invalid-key" \| "unresolved-type" \| "typedef-cycle" \| "unresolved-feature" \| "invalid-feature-expression" \| "unresolved-deviation" \| "invalid-deviation" \| "unresolved-refine" \| "invalid-refine" \| "unresolved-identity" \| "identity-cycle" \| "invalid-augment-target" \| "invalid-augment-child" \| "invalid-statement-cardinality" \| "invalid-type-restriction" \| "budget-exceeded" \| "invalid-metadata" \| "invalid-schema-mount" \| "pending-pattern" | Machine-readable finding code. |
+| `message` | string | Human-readable finding message. |
+| `module` | string | Module the finding was lifted from. |
+| `source` | YangStatement | The declaring statement. |
 
 ### FormBitRestriction
 
@@ -198,8 +198,8 @@ One named bit of a `bits` restriction: its bit name and position.
 
 | Member | Type | Description |
 | --- | --- | --- |
-| `name` | string | _(undocumented)_ |
-| `position` | number | _(undocumented)_ |
+| `name` | string | The bit name as declared in the bits type. |
+| `position` | number | The bit position (RFC 7950 §9.7.6), explicit or declaration order. |
 
 ### FormChoice
 
@@ -213,12 +213,12 @@ RFC 7950 §7.9 choice metadata: at most one case of a choice is active, so a man
 
 | Member | Type | Description |
 | --- | --- | --- |
-| `cases` | readonly FormChoiceCase[] | _(undocumented)_ |
-| `defaultCase?` | string | _(undocumented)_ |
-| `name` | string | _(undocumented)_ |
-| `path` | string | _(undocumented)_ |
-| `required` | boolean | _(undocumented)_ |
-| `source` | YangStatement | _(undocumented)_ |
+| `cases` | readonly FormChoiceCase[] | The cases of the choice, in declaration order. |
+| `defaultCase?` | string | Declared default case (absent = none). |
+| `name` | string | Choice identifier as declared (used to key mandatory-leaf resolution). |
+| `path` | string | Schema path of the choice. |
+| `required` | boolean | True when the choice itself is mandatory. |
+| `source` | YangStatement | Source statement the choice was lifted from. |
 
 ### FormChoiceCase
 
@@ -232,8 +232,8 @@ One `case` of a choice: the mandatory values a submitted entry must carry when t
 
 | Member | Type | Description |
 | --- | --- | --- |
-| `name` | string | _(undocumented)_ |
-| `requiredFieldPaths` | readonly string[] | _(undocumented)_ |
+| `name` | string | Case identifier within the choice (used to detect the active case). |
+| `requiredFieldPaths` | readonly string[] | Mandatory value paths a submitted entry must carry when this case is active. |
 
 ### FormConstraint
 
@@ -247,10 +247,10 @@ A pending YANG constraint surfaced on a form field — `must`/`when`/feature-gat
 
 | Member | Type | Description |
 | --- | --- | --- |
-| `errorMessage?` | string | _(undocumented)_ |
-| `expression` | string | _(undocumented)_ |
-| `kind` | "must" \| "when" \| "if-feature" \| "unsupported" | _(undocumented)_ |
-| `source` | YangStatement | _(undocumented)_ |
+| `errorMessage?` | string | Optional declared error message for the constraint. |
+| `expression` | string | The raw constraint expression as declared. |
+| `kind` | "must" \| "when" \| "if-feature" \| "unsupported" | Which pending constraint this is: `must`, `when`, `if-feature` or `unsupported`. |
+| `source` | YangStatement | Source statement the constraint was lifted from. |
 
 ### FormCrossReference
 
@@ -265,7 +265,7 @@ Compiled context that lets form validation check cross-reference types in place 
 | Member | Type | Description |
 | --- | --- | --- |
 | `anchor?` | Element | Instance element the leafref path is evaluated from — normally the field's own data node (or a probe in its parent list entry) so relative paths such as `../route/name` resolve against real sibling data. |
-| `schema` | CompiledYangSchema | _(undocumented)_ |
+| `schema` | CompiledYangSchema | Compiled schema the leafref paths are evaluated against. |
 
 ### FormError
 
@@ -279,9 +279,9 @@ A hard validation error: machine-readable code, human message and optional sourc
 
 | Member | Type | Description |
 | --- | --- | --- |
-| `code` | string | _(undocumented)_ |
-| `message` | string | _(undocumented)_ |
-| `source?` | YangStatement | _(undocumented)_ |
+| `code` | string | Machine-readable error code. |
+| `message` | string | Human-readable error message. |
+| `source?` | YangStatement | Optional source statement the error was lifted from. |
 
 ### FormField
 
@@ -297,26 +297,26 @@ One form field: its control, type restrictions, constraints and source link — 
 | --- | --- | --- |
 | `caseName?` | string | Name of the immediate `case` holding the field (absent outside choices). |
 | `casePath?` | string | Schema path of the `choice` the field belongs to through a `case` (absent outside choices). |
-| `constraints` | FormConstraint[] | _(undocumented)_ |
-| `control` | FormControlKind | _(undocumented)_ |
-| `defaultValue?` | string | _(undocumented)_ |
-| `help?` | string | _(undocumented)_ |
-| `label` | string | _(undocumented)_ |
-| `maxElements?` | number | _(undocumented)_ |
-| `minElements?` | number | _(undocumented)_ |
-| `module` | string | _(undocumented)_ |
-| `multiple` | boolean | _(undocumented)_ |
-| `name` | string | _(undocumented)_ |
-| `options` | FormOption[] | _(undocumented)_ |
-| `path` | string | _(undocumented)_ |
-| `readOnly` | boolean | _(undocumented)_ |
-| `required` | boolean | _(undocumented)_ |
-| `restrictions` | FormFieldRestrictions | _(undocumented)_ |
-| `scope` | "data" \| "rpc-input" \| "rpc-output" \| "action-input" \| "action-output" | _(undocumented)_ |
-| `source` | YangStatement | _(undocumented)_ |
-| `units?` | string | _(undocumented)_ |
+| `constraints` | FormConstraint[] | Pending YANG constraints surfaced on the field. |
+| `control` | FormControlKind | The native control the field maps to. |
+| `defaultValue?` | string | Optional declared default value. |
+| `help?` | string | Optional longer help text (from the node description). |
+| `label` | string | Human-readable label (currently the field name). |
+| `maxElements?` | number | Maximum instance count (list; absent = unbounded). |
+| `minElements?` | number | Minimum instance count (list). |
+| `module` | string | Module the field was declared in. |
+| `multiple` | boolean | True when the field is a list (multiple instances). |
+| `name` | string | Field name (leaf/choice name as declared). |
+| `options` | FormOption[] | Selectable values (enum/bits/union members); empty otherwise. |
+| `path` | string | Schema path of the field (container names accumulated). |
+| `readOnly` | boolean | True when the field is read-only (config false / state). |
+| `required` | boolean | True when the field must be present (mandatory, list key). |
+| `restrictions` | FormFieldRestrictions | Serializable type restrictions carried on the field. |
+| `scope` | "data" \| "rpc-input" \| "rpc-output" \| "action-input" \| "action-output" | Where the field lives: data, rpc-input, rpc-output, action-input or action-output. |
+| `source` | YangStatement | Source statement the field was lifted from. |
+| `units?` | string | Optional units hint from the leaf. |
 | `unresolvedType` | boolean | True when the field type/typedef chain could not be resolved from the supplied modules. |
-| `yangType` | string | _(undocumented)_ |
+| `yangType` | string | Declared YANG type (or typedef chain head) of the field. |
 
 ### FormFieldRestrictions
 
@@ -350,11 +350,11 @@ Framework-neutral form metadata for a compiled schema: module, fields, operation
 
 | Member | Type | Description |
 | --- | --- | --- |
-| `choices` | readonly FormChoice[] | _(undocumented)_ |
+| `choices` | readonly FormChoice[] | Choice structure (RFC 7950 §7.9) with per-case required paths. |
 | `completeness` | "type-validation-with-pending-yang-constraints" | Module-level limitations are explicit; callers should not imply full YANG validation. |
-| `fields` | FormField[] | _(undocumented)_ |
-| `module` | string | _(undocumented)_ |
-| `operations` | FormRpcOperation[] | _(undocumented)_ |
+| `fields` | FormField[] | Flat list of form fields in declaration order. |
+| `module` | string | Module the model was built for. |
+| `operations` | FormRpcOperation[] | RPCs and actions exposed by the model. |
 | `topModules?` | Readonly<Record<string, string>> | Per top-level node module map (`name` → module): qualifiers for RESTCONF JSON bodies of multi-module schemas. |
 
 ### FormModelOptions
@@ -384,9 +384,9 @@ One selectable value of a constrained leaf: its value, label and optional descri
 
 | Member | Type | Description |
 | --- | --- | --- |
-| `description?` | string | _(undocumented)_ |
-| `label` | string | _(undocumented)_ |
-| `value` | string | _(undocumented)_ |
+| `description?` | string | Optional longer description rendered alongside the label. |
+| `label` | string | Human-readable label rendered for the option. |
+| `value` | string | The raw value this option selects. |
 
 ### FormPatternRestriction
 
@@ -400,8 +400,8 @@ A `pattern` restriction carried on a field: the regex expression and whether the
 
 | Member | Type | Description |
 | --- | --- | --- |
-| `expression` | string | _(undocumented)_ |
-| `invertMatch` | boolean | _(undocumented)_ |
+| `expression` | string | The regex expression from the `pattern` statement. |
+| `invertMatch` | boolean | True when the `invert-match` modifier inverts the match. |
 
 ### FormRpcOperation
 
@@ -415,17 +415,17 @@ One RPC or action exposed by the model: its label, input/output fields and sourc
 
 | Member | Type | Description |
 | --- | --- | --- |
-| `hasInput` | boolean | _(undocumented)_ |
-| `hasOutput` | boolean | _(undocumented)_ |
-| `help?` | string | _(undocumented)_ |
-| `inputFields` | FormField[] | _(undocumented)_ |
-| `kind` | "rpc" \| "action" | _(undocumented)_ |
-| `label` | string | _(undocumented)_ |
-| `module` | string | _(undocumented)_ |
-| `name` | string | _(undocumented)_ |
-| `outputFields` | FormField[] | _(undocumented)_ |
+| `hasInput` | boolean | True when the operation declares input. |
+| `hasOutput` | boolean | True when the operation declares output. |
+| `help?` | string | Optional longer help text. |
+| `inputFields` | FormField[] | Form fields for the operation input. |
+| `kind` | "rpc" \| "action" | `rpc` or `action`. |
+| `label` | string | Human-readable label (currently the operation name). |
+| `module` | string | Module the operation was declared in. |
+| `name` | string | Operation identifier as declared (used as the RPC/action target). |
+| `outputFields` | FormField[] | Form fields for the operation output. |
 | `parentPath` | readonly { module: string; name: string; }[] | Data-node ancestors of an action (empty for RPCs): module + name, no keys — fill keys per instance at invocation. |
-| `source` | YangStatement | _(undocumented)_ |
+| `source` | YangStatement | Source statement the operation was lifted from. |
 
 ### FormUnionMember
 
@@ -439,11 +439,11 @@ One member of a union: its name, control, options, unresolved flag and restricti
 
 | Member | Type | Description |
 | --- | --- | --- |
-| `control` | FormControlKind | _(undocumented)_ |
-| `name` | string | _(undocumented)_ |
-| `options` | FormOption[] | _(undocumented)_ |
-| `restrictions` | FormFieldRestrictions | _(undocumented)_ |
-| `unresolved` | boolean | _(undocumented)_ |
+| `control` | FormControlKind | The native control the member maps to. |
+| `name` | string | Identifier of the member within its union (used to select the active member). |
+| `options` | FormOption[] | Selectable values carried by the member (enum/bits members). |
+| `restrictions` | FormFieldRestrictions | Type restrictions carried by the member. |
+| `unresolved` | boolean | True when the member's type could not be resolved. |
 
 ### FormValidationResult
 
@@ -457,9 +457,9 @@ The verdict of {@link validateFormValue}: status, hard errors and pending constr
 
 | Member | Type | Description |
 | --- | --- | --- |
-| `errors` | FormError[] | _(undocumented)_ |
-| `pending` | FormConstraint[] | _(undocumented)_ |
-| `status` | FormValidationStatus | _(undocumented)_ |
+| `errors` | FormError[] | Hard validation errors (never silently passed). |
+| `pending` | FormConstraint[] | YANG constraints left pending — unevaluable at type-validation time. |
+| `status` | FormValidationStatus | Overall verdict: valid, invalid or indeterminate. |
 
 ### InstanceValidationOptions
 
@@ -493,8 +493,8 @@ Outcome of validating an instance tree against a compiled schema.
 
 | Member | Type | Description |
 | --- | --- | --- |
-| `issues` | ValidationIssue[] | _(undocumented)_ |
-| `status` | "valid" \| "invalid" \| "indeterminate" | _(undocumented)_ |
+| `issues` | ValidationIssue[] | Findings (empty when valid). |
+| `status` | "valid" \| "invalid" \| "indeterminate" | Verdict: valid, invalid or indeterminate. |
 
 ### ModuleSetBudget
 
@@ -512,7 +512,7 @@ Resource budget for `resolveModuleSet`: module counts, chain depth and a source-
 | `maxDepth?` | number | Maximum import/include chain depth below the roots. |
 | `maxModules?` | number | Maximum number of modules fetched through the loader. Roots arrive pre-parsed from the caller and do not count against this limit. |
 | `maxSourceCharacters?` | number | Total characters of text documents handed over by the loader. Payloads supplied as parsed ASTs cannot be measured before parsing and are not counted. |
-| `maxSubmodules?` | number | _(undocumented)_ |
+| `maxSubmodules?` | number | Maximum number of submodules fetched through the loader. |
 
 ### ModuleSetDiagnostic
 
@@ -526,10 +526,10 @@ A non-fatal resolution finding: machine-readable code, human message, declaring 
 
 | Member | Type | Description |
 | --- | --- | --- |
-| `code` | "missing-module" \| "missing-submodule" \| "ambiguous-revision" \| "duplicate-revision" \| "invalid-document" \| "unexpected-document" \| "missing-revision" \| "include-cycle" \| "import-cycle" \| "invalid-belongs-to" \| "cancelled" \| "budget-exceeded" | _(undocumented)_ |
-| `message` | string | _(undocumented)_ |
-| `sourceLocation` | YangStatement["location"] | _(undocumented)_ |
-| `sourceModule` | string | _(undocumented)_ |
+| `code` | "missing-module" \| "missing-submodule" \| "ambiguous-revision" \| "duplicate-revision" \| "invalid-document" \| "unexpected-document" \| "missing-revision" \| "include-cycle" \| "import-cycle" \| "invalid-belongs-to" \| "cancelled" \| "budget-exceeded" | Machine-readable resolution finding code. |
+| `message` | string | Human-readable finding message. |
+| `sourceLocation` | YangStatement["location"] | Source location of the finding. |
+| `sourceModule` | string | Module the finding was lifted from. |
 
 ### MountedSchemaProvider
 
@@ -574,14 +574,14 @@ Options for {@link useOptimisticEdit}.
 
 | Member | Type | Description |
 | --- | --- | --- |
-| `client` | RestconfClient \| undefined | _(undocumented)_ |
+| `client` | RestconfClient \| undefined | RESTCONF client (undefined → submits refuse locally). |
 | `method?` | "PATCH" \| "PUT" \| "POST" \| "DELETE" \| undefined | PATCH (merge, 204) by default; PUT replaces (201 created / 204 replaced); POST creates (201 + Location); DELETE removes (204). |
 | `model` | FormModel | The form model converts values to the RFC 7951 body (§195 contract). |
 | `onIndeterminate?` | "submit" \| "block" \| undefined | `invalid` (default) and `empty-body` always block; `indeterminate` submits with its pending reasons visible so the server stays the authority. |
 | `path?` | readonly YangPathSegment[] \| undefined | RESTCONF path segments to the resource (keys / leaf-list values included); default = the top-level resource itself. |
 | `read?` | OptimisticReadContext \| undefined | The last read of the edit target — fills `If-Match` when its path IS the target (validators belong to one resource). |
 | `resource` | { module: string; name: string; } | Target resource (module-qualified at the last step by the request builders). |
-| `restconfRoot?` | string \| undefined | _(undocumented)_ |
+| `restconfRoot?` | string \| undefined | RESTCONF root prefix (default `/restconf`). |
 | `schema?` | CompiledYangSchema \| undefined | Compiled schema — parses the create outcome's `Location` header back into segments (omit: location stays unparsed). |
 
 ### OptimisticLocalVerdict
@@ -596,8 +596,8 @@ Local pass verdict: valid / invalid / indeterminate plus its problems.
 
 | Member | Type | Description |
 | --- | --- | --- |
-| `problems` | readonly OptimisticProblem[] | _(undocumented)_ |
-| `status` | "valid" \| "invalid" \| "indeterminate" | _(undocumented)_ |
+| `problems` | readonly OptimisticProblem[] | Problems found by the local pass (empty when valid). |
+| `status` | "valid" \| "invalid" \| "indeterminate" | Local verdict: valid, invalid or indeterminate. |
 
 ### OptimisticProblem
 
@@ -611,9 +611,9 @@ One problem, projected to plain data (code + message + why it stays pending).
 
 | Member | Type | Description |
 | --- | --- | --- |
-| `code` | string | _(undocumented)_ |
-| `message` | string | _(undocumented)_ |
-| `path` | string | _(undocumented)_ |
+| `code` | string | Machine-readable problem code (or `pending.<kind>` for local passes). |
+| `message` | string | Human-readable problem message. |
+| `path` | string | Schema path the problem belongs to. |
 | `pending` | boolean | True for must/when/if-feature/pending checks the local pass cannot judge. |
 
 ### OptimisticReadContext
@@ -643,14 +643,14 @@ Server-side failure projected to plain data.
 
 | Member | Type | Description |
 | --- | --- | --- |
-| `errorMessages` | readonly string[] | _(undocumented)_ |
-| `errorPath` | string \| undefined | _(undocumented)_ |
-| `errorTag` | string \| undefined | _(undocumented)_ |
-| `errorType` | string \| undefined | _(undocumented)_ |
+| `errorMessages` | readonly string[] | RFC 8040 §7 error-message entries. |
+| `errorPath` | string \| undefined | RFC 8040 §7 error-path (undefined when absent). |
+| `errorTag` | string \| undefined | RFC 8040 §7 error-tag (undefined when absent). |
+| `errorType` | string \| undefined | RFC 8040 §7 error-type (undefined when absent). |
 | `fieldErrors?` | RestconfErrorFieldTarget \| undefined | 10.1.5 resolution of the server's error-path against the model — omitted when it cannot be resolved, never guessed. |
-| `httpStatus` | number \| undefined | _(undocumented)_ |
-| `message` | string | _(undocumented)_ |
-| `name` | string | _(undocumented)_ |
+| `httpStatus` | number \| undefined | HTTP status of the failure (undefined on transport failure). |
+| `message` | string | Server error message. |
+| `name` | string | Server error name. |
 
 ### OptimisticSubmitOptions
 
@@ -664,9 +664,9 @@ Per-submit overrides (If-Match etag, extra headers, a signal).
 
 | Member | Type | Description |
 | --- | --- | --- |
-| `etag?` | string | _(undocumented)_ |
-| `headers?` | Record<string, string> | _(undocumented)_ |
-| `signal?` | AbortSignal | _(undocumented)_ |
+| `etag?` | string | Per-submit If-Match etag override. |
+| `headers?` | Record<string, string> | Extra per-submit headers. |
+| `signal?` | AbortSignal | Per-submit abort signal. |
 
 ### RestconfClient
 
@@ -694,9 +694,9 @@ Minimal header lookup the caller uses for `Location`/`ETag`/`Last-Modified`.
 
 | Member | Type | Description |
 | --- | --- | --- |
-| `headers` | { get(name: string): string \| null; } | _(undocumented)_ |
+| `headers` | { get(name: string): string \| null; } | Minimal header lookup (Location/ETag/Last-Modified). |
 | `json()` | Promise<unknown> | Parsed JSON body; `undefined` for 204 (and bodies the server left empty). |
-| `readonly status` | number | _(undocumented)_ |
+| `readonly status` | number | HTTP status of the response. |
 
 ### RestconfDataRequest
 
@@ -710,11 +710,11 @@ A built data CRUD/HEAD request — method, path, headers, optional body and list
 
 | Member | Type | Description |
 | --- | --- | --- |
-| `body?` | Record<string, unknown> | _(undocumented)_ |
-| `headers` | { Accept: "application/yang-data+json"; "Content-Type"?: "application/yang-data+json"; } | _(undocumented)_ |
+| `body?` | Record<string, unknown> | Optional resource body (POST/PUT/PATCH). |
+| `headers` | { Accept: "application/yang-data+json"; "Content-Type"?: "application/yang-data+json"; } | Accept (and Content-Type for writes) headers. |
 | `listing?` | { parameter: string; } | Present on listing reads (10.4.9.4): marks the request as a listing read and names the query parameter it owns. |
-| `method` | "GET" \| "HEAD" \| "POST" \| "PUT" \| "PATCH" \| "DELETE" | _(undocumented)_ |
-| `path` | string | _(undocumented)_ |
+| `method` | "GET" \| "HEAD" \| "POST" \| "PUT" \| "PATCH" \| "DELETE" | HTTP method (GET, HEAD, POST, PUT, PATCH, DELETE). |
+| `path` | string | RESTCONF data path (module-qualified). |
 
 ### RestconfErrorFieldTarget
 
@@ -743,9 +743,9 @@ One list descended while mapping a server error onto a form field.
 
 | Member | Type | Description |
 | --- | --- | --- |
-| `keys` | readonly YangPathKey[] | _(undocumented)_ |
-| `module` | string | _(undocumented)_ |
-| `name` | string | _(undocumented)_ |
+| `keys` | readonly YangPathKey[] | Key values reported by the server for this entry. |
+| `module` | string | Module of the list entry's data node. |
+| `name` | string | Name of the list entry's data node. |
 
 ### RestconfNotificationsState
 
@@ -802,7 +802,7 @@ Options for {@link useRestconfOperation}.
 | --- | --- | --- |
 | `headers?` | Readonly<Record<string, string>> \| undefined | Static headers forwarded to every invocation. |
 | `path?` | readonly YangPathSegment[] \| undefined | Parent path for ACTIONS (keys included) — required for actions, ignored for RPCs. |
-| `restconfRoot?` | string \| undefined | _(undocumented)_ |
+| `restconfRoot?` | string \| undefined | RESTCONF root for the invocation (default `/restconf`). |
 | `signal?` | AbortSignal \| undefined | Host signal — aborting it cancels the in-flight invocation. |
 | `timeoutMs?` | number \| undefined | Per-invocation request timeout in milliseconds. |
 
@@ -818,9 +818,9 @@ Lifecycle of the last invocation plus its read output.
 
 | Member | Type | Description |
 | --- | --- | --- |
-| `outcome` | RestconfOperationOutcome \| undefined | _(undocumented)_ |
+| `outcome` | RestconfOperationOutcome \| undefined | The last invocation outcome (undefined before the first invocation). |
 | `output` | Record<string, unknown> \| undefined | Read output of the last done invocation (plain data); undefined otherwise. |
-| `status` | "idle" \| "sending" \| "done" \| "error" | _(undocumented)_ |
+| `status` | "idle" \| "sending" \| "done" \| "error" | Lifecycle of the last invocation (idle/sending/done/error). |
 
 ### RestconfQueryParameters
 
@@ -834,17 +834,17 @@ RESTCONF query parameters (RFC 8040 §4.8), typed so a typo or a parameter on th
 
 | Member | Type | Description |
 | --- | --- | --- |
-| `"start-time"?` | string | _(undocumented)_ |
-| `"stop-time"?` | string | _(undocumented)_ |
-| `"with-defaults"?` | "report-all" \| "report-all-tagged" \| "trim" \| "explicit" | _(undocumented)_ |
-| `"with-origin"?` | boolean | _(undocumented)_ |
-| `[vendor: `x-${string}`]: string \| number \| boolean;` | — | _(undocumented)_ |
-| `content?` | "config" \| "nonconfig" \| "all" | _(undocumented)_ |
-| `depth?` | number \| "unbounded" | _(undocumented)_ |
-| `fields?` | string | _(undocumented)_ |
-| `filter?` | string | _(undocumented)_ |
-| `insert?` | "first" \| "last" \| "before" \| "after" | _(undocumented)_ |
-| `point?` | string | _(undocumented)_ |
+| `"start-time"?` | string | Time-range start (RFC 8040 §4.8). |
+| `"stop-time"?` | string | Time-range stop (RFC 8040 §4.8). |
+| `"with-defaults"?` | "report-all" \| "report-all-tagged" \| "trim" \| "explicit" | Default-value reporting mode (report-all/report-all-tagged/trim/explicit). |
+| `"with-origin"?` | boolean | Report data origin (RFC 8040 §4.8). |
+| `[vendor: `x-${string}`]: string \| number \| boolean;` | — | Vendor query parameter (must carry an `x-` prefix). |
+| `content?` | "config" \| "nonconfig" \| "all" | Config/nonconfig/all selector (RFC 8040 §4.8). |
+| `depth?` | number \| "unbounded" | Subtree depth, or `unbounded`. |
+| `fields?` | string | Field-selection expression (RFC 8040 §4.8). |
+| `filter?` | string | Filter expression (RFC 8040 §4.8). |
+| `insert?` | "first" \| "last" \| "before" \| "after" | List-insert position (first/last/before/after). |
+| `point?` | string | Target point for insert/delete (RFC 8040 §4.8). |
 
 ### RestconfReconnectOptions
 
@@ -891,12 +891,12 @@ Plain serializable RESTCONF resource state (§208): data stays raw JSON.
 
 | Member | Type | Description |
 | --- | --- | --- |
-| `data` | unknown | _(undocumented)_ |
+| `data` | unknown | Extracted resource data (undefined while loading or on error). |
 | `error` | string \| undefined | Error message text (RFC 8040 §7 messages included when the body carried them). |
 | `etag` | string \| undefined | ETag of the ready read (undefined while loading or on error). |
 | `httpStatus` | number \| undefined | HTTP status when the server answered (undefined for transport errors). |
 | `lastModified` | string \| undefined | Last-Modified of the ready read (undefined while loading or on error). |
-| `status` | "loading" \| "ready" \| "error" | _(undocumented)_ |
+| `status` | "loading" \| "ready" \| "error" | Load lifecycle: loading, ready or error. |
 
 ### RestconfRpcRequest
 
@@ -910,10 +910,10 @@ A built RFC 8040 JSON RPC request — POST, yang-data content type, optional bod
 
 | Member | Type | Description |
 | --- | --- | --- |
-| `body?` | Record<string, unknown> | _(undocumented)_ |
-| `headers` | { "Content-Type": "application/yang-data+json"; Accept: "application/yang-data+json"; } | _(undocumented)_ |
-| `method` | "POST" | _(undocumented)_ |
-| `path` | string | _(undocumented)_ |
+| `body?` | Record<string, unknown> | Optional RPC input resource (absent for parameterless RPCs). |
+| `headers` | { "Content-Type": "application/yang-data+json"; Accept: "application/yang-data+json"; } | Content-Type and Accept headers (yang-data+json). |
+| `method` | "POST" | Always `POST`. |
+| `path` | string | RESTCONF RPC path (module-qualified). |
 
 ### RestconfSendOptions
 
@@ -927,8 +927,8 @@ Per-call sending overrides: conditional headers (`If-Match`, …), a signal repl
 
 | Member | Type | Description |
 | --- | --- | --- |
-| `headers?` | Readonly<Record<string, string>> | _(undocumented)_ |
-| `signal?` | AbortSignal | _(undocumented)_ |
+| `headers?` | Readonly<Record<string, string>> | Extra per-call headers. |
+| `signal?` | AbortSignal | Per-call abort signal. |
 | `timeoutMs?` | number | Per-call request timeout in milliseconds; exceeding it rejects with a `TimeoutError` (and retries idempotent requests while attempts remain). |
 
 ### RestconfStreamQuery
@@ -998,7 +998,7 @@ Per-entry expansion state (collapsed / loading / expanded / error / gone).
 | `data?` | unknown | Parsed expansion body; present while the entry is expanded (or was, while collapsed). |
 | `error?` | unknown | The failure that ended the read; retained for "error" and "gone". |
 | `etag?` | string | Cached conditional-request headers; cleared by refreshList, replaced by refresh. |
-| `lastModified?` | string | _(undocumented)_ |
+| `lastModified?` | string | Cached Last-Modified header from the last read (sent back on re-reads). |
 | `status` | "collapsed" \| "loading" \| "expanded" \| "error" \| "gone" | "collapsed" keeps the cached data; "loading" is an in-flight read; "expanded" carries it; "error"/"gone" retain the failure. |
 
 ### SchemaRevisionMismatch
@@ -1013,9 +1013,9 @@ One module whose revision differs between the precompiled bundle and the device 
 
 | Member | Type | Description |
 | --- | --- | --- |
-| `kind` | "different-revision" \| "only-in-schema" \| "only-in-library" | _(undocumented)_ |
+| `kind` | "different-revision" \| "only-in-schema" \| "only-in-library" | Mismatch kind (different-revision / only-in-schema / only-in-library). |
 | `libraryRevision?` | string \| undefined | Revision the device's YANG Library reports, if any. |
-| `name` | string | _(undocumented)_ |
+| `name` | string | Module name carrying the mismatch. |
 | `schemaRevision?` | string \| undefined | Revision the precompiled bundle carries, if any. |
 
 ### SourceLocation
@@ -1030,9 +1030,9 @@ Source position of a YANG construct, in characters and in 1-based line/column.
 
 | Member | Type | Description |
 | --- | --- | --- |
-| `column` | number | _(undocumented)_ |
-| `line` | number | _(undocumented)_ |
-| `offset` | number | _(undocumented)_ |
+| `column` | number | 1-based column number. |
+| `line` | number | 1-based line number. |
+| `offset` | number | Byte offset of the statement in the source text. |
 
 ### SubscriptionStateChangeNotification
 
@@ -1103,13 +1103,13 @@ Options for {@link useRestconfTree}.
 
 | Member | Type | Description |
 | --- | --- | --- |
-| `client` | RestconfClient | _(undocumented)_ |
-| `content?` | "config" \| "nonconfig" \| "all" | _(undocumented)_ |
+| `client` | RestconfClient | RESTCONF client used for listing and expansion reads. |
+| `content?` | "config" \| "nonconfig" \| "all" | Config/nonconfig/all selector for the listing read. |
 | `list` | string | Local name of the list to enumerate. |
 | `parentPath` | readonly YangPathSegment[] | The container or list entry that holds the list; `[]` for a top-level list (the datastore resource). |
 | `query?` | RestconfQueryParameters | Host query parameters (depth rides here — the hook does not rely on it). `fields` is refused: the listing read owns it. |
-| `restconfRoot?` | string | _(undocumented)_ |
-| `schema` | CompiledYangSchema | _(undocumented)_ |
+| `restconfRoot?` | string | RESTCONF root for the reads (default `/restconf`). |
+| `schema` | CompiledYangSchema | Compiled schema the listing is walked against. |
 | `signal?` | AbortSignal | Host cancellation signal; honored by cancelling the in-flight reads. |
 
 ### UseRestconfTreeResult
@@ -1125,12 +1125,12 @@ Listing state plus the enumerated entries.
 | Member | Type | Description |
 | --- | --- | --- |
 | `collapse` | (id: string) => void | Mark the entry collapsed while keeping the cached data; nothing to collapse is a no-op. |
-| `entries` | readonly RestconfTreeEntry[] | _(undocumented)_ |
-| `error?` | unknown | _(undocumented)_ |
+| `entries` | readonly RestconfTreeEntry[] | Enumerated list entries in server order. |
+| `error?` | unknown | The failure that ended the listing (retained for "error"). |
 | `expand` | (id: string) => void | Read the entry fresh and cache it; unknown or incomplete ids are a no-op. |
 | `refresh` | (id: string) => void | Re-read the entry and replace the cache (same read as expand). |
-| `refreshList` | () => void | _(undocumented)_ |
-| `status` | "idle" \| "loading" \| "ready" \| "error" | _(undocumented)_ |
+| `refreshList` | () => void | Re-read the listing and replace the entries. |
+| `status` | "idle" \| "loading" \| "ready" \| "error" | Listing lifecycle: idle, loading, ready or error. |
 
 ### UseValidatedGetBodyOptions
 
@@ -1164,7 +1164,7 @@ Options for {@link useYangLocation}.
 
 | Member | Type | Description |
 | --- | --- | --- |
-| `mode?` | YangLocationMode \| undefined | _(undocumented)_ |
+| `mode?` | YangLocationMode \| undefined | URL state mode (`"hash"` default \| `"search"`). |
 
 ### UseYangRestconfSchemaOptions
 
@@ -1218,8 +1218,8 @@ One validation finding.
 
 | Member | Type | Description |
 | --- | --- | --- |
-| `code` | ValidationIssueCode | _(undocumented)_ |
-| `message` | string | _(undocumented)_ |
+| `code` | ValidationIssueCode | Machine-readable issue code. |
+| `message` | string | Human-readable issue message. |
 | `path` | string | Schema path of the offending node. |
 
 ### YangCompileRequest
@@ -1235,9 +1235,9 @@ Compile raw module/submodule sources into one compiled schema.
 | Member | Type | Description |
 | --- | --- | --- |
 | `enabledFeatures?` | readonly string[] | Compiler options minus anything non-cloneable (budget kept; loaders cannot cross the boundary). |
-| `id` | number | _(undocumented)_ |
-| `kind` | "compile" | _(undocumented)_ |
-| `maxSchemaNodes?` | number | _(undocumented)_ |
+| `id` | number | Request identifier (echoed in the reply). |
+| `kind` | "compile" | Always `compile`. |
+| `maxSchemaNodes?` | number | Resource budget for untrusted modules (expansion stops with one `budget-exceeded` diagnostic). |
 | `sources` | readonly string[] | Complete source texts; the worker parses each and resolves the closure (no loader: pass everything inline). |
 
 ### YangCompileResult
@@ -1252,8 +1252,8 @@ Compile diagnostics surface as a result, never an error: they are data.
 
 | Member | Type | Description |
 | --- | --- | --- |
-| `diagnostics` | readonly CompilerDiagnostic[] | _(undocumented)_ |
-| `schema` | unknown | _(undocumented)_ |
+| `diagnostics` | readonly CompilerDiagnostic[] | Compiler findings (budget trips included). |
+| `schema` | unknown | Compiled schema (plain data). |
 
 ### YangFieldProps
 
@@ -1268,12 +1268,12 @@ Props for {@link YangField}: model + addressed path + value contract.
 | Member | Type | Description |
 | --- | --- | --- |
 | `className?` | string | Single styling passthrough: applied to the emitted control (input/select), or to the fieldset for group widgets. |
-| `model` | FormModel \| undefined | _(undocumented)_ |
+| `model` | FormModel \| undefined | Compiled form model; absent → `undefined`. |
 | `name?` | string | Radio/fieldset name; defaults to the addressed path (leaf-list entries pass their own discriminator). |
-| `onChange` | (value: YangFieldValue) => void | _(undocumented)_ |
-| `options?` | YangFieldSpecOptions | _(undocumented)_ |
-| `path` | string \| undefined | _(undocumented)_ |
-| `value` | YangFieldValue | _(undocumented)_ |
+| `onChange` | (value: YangFieldValue) => void | Called with the new value on every edit. |
+| `options?` | YangFieldSpecOptions | Auto-widget overrides (radioThreshold); absent = the default threshold. |
+| `path` | string \| undefined | Form path to spec (e.g. `/oven/turned-on`); absent → `undefined`. |
+| `value` | YangFieldValue | Current field value (scalar, list of records, or choice discriminator). |
 
 ### YangFieldSpec
 
@@ -1288,24 +1288,24 @@ The rendering spec for one addressed path — widget, label, help, constraints a
 | Member | Type | Description |
 | --- | --- | --- |
 | `choice?` | FormChoice | Choice only: the §7.9 metadata (cases, required, defaultCase). |
-| `help?` | string | _(undocumented)_ |
+| `help?` | string | Optional longer help text. |
 | `inputmode?` | "numeric" \| "decimal" | Field only (text): numeric for int64/uint64, decimal for decimal64. |
-| `label` | string | _(undocumented)_ |
-| `max?` | number | _(undocumented)_ |
-| `maxLength?` | number | _(undocumented)_ |
+| `label` | string | Human-readable label. |
+| `max?` | number | Field only (number): effective max — see `min` for the intersection rule. Omitted under the same conditions. |
+| `maxLength?` | number | Effective single-interval max length (omitted when multi-interval/unparsable/over 2^53). |
 | `min?` | number | Field only (number): effective min/max — intersection of every single-interval range layer, clamped to the builtin bounds. Omitted when any layer is multi-interval, unparsable or inverted. |
 | `minLength?` | number | Field only (text, string): effective single-interval length intersection. Omitted when any layer is multi-interval, unparsable or a bound exceeds 2^53. Binary carries none — its length unit is octets, not characters. |
 | `multiple?` | boolean | Field only: a leaf-list (one value per instance; the host mounts one balise per entry). |
-| `offersNone?` | boolean | Choice only: a non-required choice offers an explicit "none" (deselect); a required one does not. |
+| `offersNone?` | boolean | Choice only: a non-required choice offers an explicit "none" (deselect). |
 | `options?` | readonly FormOption[] | Field only: enum/bit options (radio-group / select / checkbox-group), bits ordered by RFC 6991 position. |
 | `path` | string | The addressed path — a FormField.path or a FormModel.choices[].path. |
 | `pattern?` | string | Field only (text): the TRANSLATED JS regex — set only with exactly one non-inverted, translatable pattern. The authoritative check stays `validateFormValue`. |
-| `readOnly` | boolean | _(undocumented)_ |
+| `readOnly` | boolean | True when the field is read-only. |
 | `reason?` | string | Unsupported only: why the spec cannot render. |
-| `required` | boolean | _(undocumented)_ |
+| `required` | boolean | True when the field must be present. |
 | `step?` | number | Field only (number): always 1. |
 | `target` | "field" \| "choice" | "field" = a leaf/leaf-list; "choice" = a choice registry entry. |
-| `widget` | YangWidget | _(undocumented)_ |
+| `widget` | YangWidget | Native widget the spec maps to. |
 | `yangType?` | string | Field only: the resolved YANG type. |
 
 ### YangFieldSpecOptions
@@ -1334,7 +1334,7 @@ Modules and submodules of an ietf-yang-library payload (RFC 7895 / RFC 8525).
 
 | Member | Type | Description |
 | --- | --- | --- |
-| `modules` | YangLibraryModuleEntry[] | _(undocumented)_ |
+| `modules` | YangLibraryModuleEntry[] | Implement/import module entries from the payload. |
 | `submodules` | YangLibraryModuleEntry[] | RFC 8525 nested `submodule` lists; empty for RFC 7895 payloads. |
 
 ### YangLibraryModuleEntry
@@ -1350,12 +1350,12 @@ One module row of an ietf-yang-library payload (RFC 7895 / RFC 8525).
 | Member | Type | Description |
 | --- | --- | --- |
 | `conformance?` | "implement" \| "import" | RFC 7895 conformance-type; `import` modules still load for compilation. |
-| `deviations?` | readonly string[] | Deviation module names referenced by this entry (RFC 8525 leafrefs / RFC 7895 `{ name, revision? }` rows). |
-| `features?` | readonly string[] | Feature names the server supports for this module (RFC 7895/8525 leaf-list); unqualified — the declaring module is the entry's. |
+| `deviations?` | readonly string[] | Deviation module names referenced by this entry. |
+| `features?` | readonly string[] | Feature names the server supports for this module (unqualified — the declaring module is the entry's). |
 | `location?` | string \| readonly string[] | URL for fetching the module's YANG source, if the server advertises one. |
-| `name` | string | _(undocumented)_ |
-| `namespace?` | string | _(undocumented)_ |
-| `revision?` | string | _(undocumented)_ |
+| `name` | string | Module identifier as published by the library (matched against imports). |
+| `namespace?` | string | Module namespace (absent = unspecified). |
+| `revision?` | string | Module revision (absent = unspecified). |
 | `schema?` | string | RFC 7895 `schema` leaf: URL for the XML-format schema resource. |
 
 ### YangLocation
@@ -1385,8 +1385,8 @@ A parsed `module` or `submodule` statement — the top-level unit of a YANG libr
 
 | Member | Type | Description |
 | --- | --- | --- |
-| `argument` | string | _(undocumented)_ |
-| `keyword` | "module" \| "submodule" | _(undocumented)_ |
+| `argument` | string | Module or submodule name. |
+| `keyword` | "module" \| "submodule" | Always `module` or `submodule`. |
 
 ### YangPathKey
 
@@ -1400,8 +1400,8 @@ One list key: its YANG identifier and scalar value.
 
 | Member | Type | Description |
 | --- | --- | --- |
-| `name` | string | _(undocumented)_ |
-| `value` | RestconfScalar | _(undocumented)_ |
+| `name` | string | Key leaf name. |
+| `value` | RestconfScalar | Key leaf value. |
 
 ### YangPathSegment
 
@@ -1432,7 +1432,7 @@ Props for {@link YangProvider}: an already-compiled schema or a compile factory.
 
 | Member | Type | Description |
 | --- | --- | --- |
-| `children?` | ReactNode \| undefined | _(undocumented)_ |
+| `children?` | ReactNode \| undefined | Subtree rendered with the exposed schema. |
 | `compile?` | (() => Promise<CompiledYangSchema>) \| undefined | Compilation to run in an effect on mount (§209): the first render shows a loading state and the result hydrates without mismatch. Re-runs when the factory identity changes; results of stale runs are dropped. |
 | `schema?` | CompiledYangSchema \| undefined | An already-compiled schema: the provider exposes it from the first render (server render and hydration match — §209). Takes precedence over `compile`. |
 
@@ -1449,10 +1449,10 @@ One long-lived runner; reuse it across tasks.
 | Member | Type | Description |
 | --- | --- | --- |
 | `cancelAll()` | void | Reject everything still pending (shutdown); the transport itself is left alone. |
-| `candidates(schema` | CompiledYangSchema, instanceXml: string, path: string): YangRunnerTask<CandidateResult> | _(undocumented)_ |
-| `compile(sources` | readonly string[], options?: { enabledFeatures?: readonly string[]; maxSchemaNodes?: number; }): YangRunnerTask<YangCompileResult> | _(undocumented)_ |
-| `formModel(schema` | CompiledYangSchema): YangRunnerTask<FormModel> | _(undocumented)_ |
-| `validate(schema` | CompiledYangSchema, instanceXml: string, options?: { includeState?: boolean; deadlineMs?: number; }): YangRunnerTask<InstanceValidationResult> | _(undocumented)_ |
+| `candidates(schema` | CompiledYangSchema, instanceXml: string, path: string): YangRunnerTask<CandidateResult> | Evaluate finite-domain candidates at a path. |
+| `compile(sources` | readonly string[], options?: { enabledFeatures?: readonly string[]; maxSchemaNodes?: number; }): YangRunnerTask<YangCompileResult> | Compile inline sources; settles with `{ schema, diagnostics }`. |
+| `formModel(schema` | CompiledYangSchema): YangRunnerTask<FormModel> | Build the form model for a compiled schema. |
+| `validate(schema` | CompiledYangSchema, instanceXml: string, options?: { includeState?: boolean; deadlineMs?: number; }): YangRunnerTask<InstanceValidationResult> | Validate instance XML against a compiled schema. |
 | `validateJson(schema` | CompiledYangSchema, json: unknown, options?: { includeState?: boolean; deadlineMs?: number; }): YangRunnerTask<InstanceValidationResult> | Validate an RFC 7951 JSON body: the task turns it into a document and validates it. |
 
 ### YangRunnerOptions
@@ -1482,7 +1482,7 @@ A task promise that can be cancelled (settles as a `YangTaskCancelledError`).
 
 | Member | Type | Description |
 | --- | --- | --- |
-| `cancel()` | void | _(undocumented)_ |
+| `cancel()` | void | Cancel the task (settles as a `YangTaskCancelledError`). |
 
 ### YangStatement
 
@@ -1496,10 +1496,10 @@ One parsed YANG construct: a keyword, an optional argument and its child stateme
 
 | Member | Type | Description |
 | --- | --- | --- |
-| `argument?` | string | _(undocumented)_ |
-| `children` | YangStatement[] | _(undocumented)_ |
-| `keyword` | string | _(undocumented)_ |
-| `location` | SourceLocation | _(undocumented)_ |
+| `argument?` | string | Statement argument (e.g. the node name), when the statement carries one. |
+| `children` | YangStatement[] | Child statements in declaration order. |
+| `keyword` | string | Statement keyword (e.g. `leaf`, `container`, `module`). |
+| `location` | SourceLocation | Source location of the statement. |
 
 ### YangTaskEnvironment
 
@@ -1513,7 +1513,7 @@ The host supplies the DOM parser (browser `DOMParser`, xmldom in tests/SSR).
 
 | Member | Type | Description |
 | --- | --- | --- |
-| `parseXml(text` | string): Document | _(undocumented)_ |
+| `parseXml(text` | string): Document | Parser for instance XML (main-thread fallback and worker host glue both need one). |
 | `signal?` | AbortSignal \| undefined | Optional cooperative cancellation for `validate` (checked at every element visit). |
 
 ### YangValidateJsonRequest
@@ -1528,11 +1528,11 @@ Validate an RFC 7951 JSON body: the task turns it into a document (adapter) and 
 
 | Member | Type | Description |
 | --- | --- | --- |
-| `deadlineMs?` | number | _(undocumented)_ |
-| `id` | number | _(undocumented)_ |
+| `deadlineMs?` | number | Validation deadline in milliseconds. |
+| `id` | number | Request identifier (echoed in the reply). |
 | `includeState?` | boolean | validateDataTree options (plain subset: includeState, deadlineMs). |
 | `json` | unknown | The RFC 7951 JSON body (one top-level data node). |
-| `kind` | "validate-json" | _(undocumented)_ |
+| `kind` | "validate-json" | Always `validate-json`. |
 | `schema` | unknown | The compiled schema is plain data and clones natively through postMessage. |
 
 ### YangWorkerCancelledReply
@@ -1547,8 +1547,8 @@ The task was cancelled before completion (or after a `cancel`).
 
 | Member | Type | Description |
 | --- | --- | --- |
-| `id` | number | _(undocumented)_ |
-| `type` | "cancelled" | _(undocumented)_ |
+| `id` | number | Request identifier the reply answers. |
+| `type` | "cancelled" | Always `cancelled`. |
 
 ### YangWorkerErrorReply
 
@@ -1562,10 +1562,10 @@ Failed reply: name/message only (Error objects do not clone usefully).
 
 | Member | Type | Description |
 | --- | --- | --- |
-| `id` | number | _(undocumented)_ |
-| `message` | string | _(undocumented)_ |
-| `name` | string | _(undocumented)_ |
-| `type` | "error" | _(undocumented)_ |
+| `id` | number | Request identifier the reply answers. |
+| `message` | string | Failure detail safe to surface to the host (no stack, no internals). |
+| `name` | string | Error name (Error objects do not clone usefully). |
+| `type` | "error" | Always `error`. |
 
 ### YangWorkerResultReply
 
@@ -1579,9 +1579,9 @@ Successful reply for request `id`.
 
 | Member | Type | Description |
 | --- | --- | --- |
-| `id` | number | _(undocumented)_ |
-| `type` | "result" | _(undocumented)_ |
-| `value` | unknown | _(undocumented)_ |
+| `id` | number | Request identifier the reply answers. |
+| `type` | "result" | Always `result`. |
+| `value` | unknown | Task result (plain data). |
 
 ### YangWorkerSchemaPayload
 
@@ -1595,11 +1595,11 @@ Schema-carrying request payload (validate / candidates / form-model).
 
 | Member | Type | Description |
 | --- | --- | --- |
-| `deadlineMs?` | number | _(undocumented)_ |
-| `id` | number | _(undocumented)_ |
+| `deadlineMs?` | number | Validation deadline in milliseconds. |
+| `id` | number | Request identifier (echoed in the reply). |
 | `includeState?` | boolean | validateDataTree options (plain subset: includeState, deadlineMs). |
 | `instance?` | string | Instance XML text — parsed inside the task handler with the host's parser. |
-| `kind` | "validate" \| "candidates" \| "form-model" | _(undocumented)_ |
+| `kind` | "validate" \| "candidates" \| "form-model" | `validate`, `candidates` or `form-model`. |
 | `path?` | string | Candidate path (schema-node path, e.g. `/interfaces/interface/speed`). |
 | `schema` | unknown | The compiled schema is plain data and clones natively through postMessage. |
 
@@ -1615,9 +1615,9 @@ Minimal Worker-like surface (browser `Worker` satisfies it; tests emulate).
 
 | Member | Type | Description |
 | --- | --- | --- |
-| `get onmessage()` | ((event: { data: YangWorkerReply; }) => void) \| null; set onmessage(handler: ((event: { data: YangWorkerReply; }) => void) \| null) | _(undocumented)_ |
-| `postMessage(message` | YangWorkerRequest): void | _(undocumented)_ |
-| `terminate()` | void | _(undocumented)_ |
+| `get onmessage()` | ((event: { data: YangWorkerReply; }) => void) \| null; set onmessage(handler: ((event: { data: YangWorkerReply; }) => void) \| null) | Reply handler (get/set fuse into one member). |
+| `postMessage(message` | YangWorkerRequest): void | Send a worker request. |
+| `terminate()` | void | Release the underlying channel and stop delivering replies. |
 
 ## Type aliases
 
