@@ -1,0 +1,9 @@
+services:
+  rousette:
+    build:
+      # oven.yang lives at examples/oven.yang (outside this folder) — the
+      # context must be the repo root.
+      context: ../..
+      dockerfile: examples/rousette/Dockerfile
+    ports:
+      - "18084:80"

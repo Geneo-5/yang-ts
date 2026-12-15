@@ -8,10 +8,20 @@
  */
 import type { YangRunnerOptions } from "./runner.js";
 
+/** Spawn the module worker next to its own chunk (bundler-recognized spelling).
+ *
+ * @param options - Optional worker `name`.
+ * @returns Module `Worker` next to its chunk.
+ *
+ * @public
+ */
 export function spawnYangWorker(options?: { name?: string }): Worker {
   // `type` must stay static (Vite/webpack parse this shape literally); any
   // dynamic spawn options come after it.
-  return new Worker(new URL("./worker-glue.js", import.meta.url), { type: "module", name: options?.name ?? "" });
+  return new Worker(new URL("./worker-glue.js", import.meta.url), {
+    type: "module",
+    name: options?.name ?? "",
+  });
 }
 
 export type { YangRunnerOptions };

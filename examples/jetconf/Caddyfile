@@ -1,0 +1,19 @@
+# Demo reverse proxy: serves the built site and proxies /restconf to the
+# in-container Jetconf on 127.0.0.1:8080. Plain HTTP (the demo transport — a
+# browser cannot do mTLS); Caddy speaks HTTP/2 cleartext (h2c) to the server,
+# which is HTTP/2-only. nginx cannot do this: its proxy_http_version accepts
+# only 1.0/1.1 (recorded, verified against nginx 1.27.1 source).
+:80 {
+  root * /site
+  handle /restconf* {
+    # TLS-terminating identity, as a production proxy would inject: Jetconf
+    # identifies clients by CN when CLIENT_CN is set (demo has no client certs).
+    header x-ssl-client-cn demo-client
+    reverse_proxy 127.0.0.1:8080 {
+      transport http {
+        versions h2c
+      }
+    }
+  }
+  file_server
+}

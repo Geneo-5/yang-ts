@@ -6,17 +6,81 @@ on:
 
 jobs:
   test:
+    # Pinned, not ubuntu-latest: the RESTCONF server this engine feeds targets
+    # libyang 6, so the differential oracle must run a libyang-6 yanglint. The
+    # package name tracks the distribution — libyang2-tools (<= 24.04),
+    # libyang3-tools (26.04 LTS), libyang-tools (26.10+, libyang 6) — so a
+    # floating runner silently installs the wrong one. Pin and bump deliberately.
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
       - run: npm ci
       - run: npm run typecheck
+      - run: npm run format:check
+      - run: npm run lint
       - run: npx playwright install --with-deps chromium
+      # Differential oracle (tests/yanglint-oracle.test.ts): install yanglint so
+      # the parse-verdict agreement check actually runs instead of skipping.
+      # A wrong package name fails this step loudly — it never silently skips.
+      - run: |
+          cat /etc/os-release | head -2
+          sudo apt-get update && sudo apt-get install -y libyang3-tools && yanglint --version
       - run: npm test
+      - run: npm run test:coverage
       - run: npm run next-static:e2e
       - run: npm run next-static:e2e:basepath
       - run: npm audit
+
+  react-18:
+    # Reduced leg (10.4.10.5): the peer range claims >=18 <20, so prove the
+    # supported floor compiles and passes the jsdom suites. Lint, coverage and
+    # the audit stay in the main job; the example itself runs React 19 (Next 16).
+    # The Pages Router is the only route that consumes the installed react, so
+    # the browser leg exercises it alone (10.4.10.7).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: |
+          sudo apt-get update && sudo apt-get install -y libyang3-tools && yanglint --version
+      - run: npm install --no-save react@^18 react-dom@^18 @types/react@^18 @types/react-dom@^18
+      - name: Guard — the install must land on React 18
+        run: node -p "require('react/package.json').version" | grep -q '^18\.'
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run next-static:build
+      - run: node scripts/next-static-e2e.mjs pages
+
+  next-15:
+    # Reduced leg (10.5.8.0): everything that reads or runs the installed Next
+    # stays — typecheck, the suites (the init acceptance spawns the repo's next
+    # binary) and both e2e variants (the audit rides inside them). Lint and
+    # coverage drop out: they cannot vary with the Next major. Next 15 runs the
+    # installed React 19, so nothing is pinned per leg (10.5.8.2).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: |
+          sudo apt-get update && sudo apt-get install -y libyang3-tools && yanglint --version
+      - run: npm install --no-save next@^15
+      - name: Guard — the install must land on Next 15
+        run: node -p "require('next/package.json').version" | grep -q '^15\.'
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run next-static:e2e
+      - run: npm run next-static:e2e:basepath

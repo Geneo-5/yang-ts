@@ -1,0 +1,25 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/api-extractor/v7/config.schema.json",
+  "mainEntryPointFilePath": "<projectFolder>/dist/react/index.d.ts",
+  "apiReport": {
+    "enabled": false
+  },
+  "dtsRollup": {
+    "enabled": false
+  },
+  "docModel": {
+    "enabled": true,
+    "apiJsonFilePath": "<projectFolder>/temp/doc-model/yang-ts-react.api.json",
+    "projectFolderUrl": "https://github.com/Geneo-5/yang-ts/tree/main"
+  },
+  "tsdocMetadata": {
+    "enabled": false
+  },
+  "messages": {
+    "extractorMessageReporting": {
+      "default": {
+        "logLevel": "warning"
+      }
+    }
+  }
+}

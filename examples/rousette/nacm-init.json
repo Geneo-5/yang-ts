@@ -1,0 +1,109 @@
+{
+  "ietf-netconf-acm:nacm": {
+    "read-default": "deny",
+    "write-default": "deny",
+    "exec-default": "deny",
+    "enable-external-groups": false,
+    "groups": {
+      "group": [
+        {
+          "name": "yangnobody",
+          "user-name": ["yangnobody"]
+        },
+        {
+          "name": "oven-admins",
+          "user-name": ["oven-admin"]
+        }
+      ]
+    },
+    "rule-list": [
+      {
+        "name": "anonymous",
+        "group": ["yangnobody"],
+        "rule": [
+          {
+            "name": "oven-read",
+            "module-name": "oven",
+            "access-operations": "read",
+            "action": "permit",
+            "path": "/oven:oven"
+          },
+          {
+            "name": "oven-state-read",
+            "module-name": "oven",
+            "access-operations": "read",
+            "action": "permit",
+            "path": "/oven:oven-state"
+          },
+          {
+            "name": "schema-read",
+            "module-name": "ietf-yang-library",
+            "access-operations": "read",
+            "action": "permit",
+            "path": "/ietf-yang-library:yang-library/module-set[name='complete']/module/location"
+          },
+          {
+            "name": "oven-ready-notify",
+            "module-name": "oven",
+            "access-operations": "read",
+            "action": "permit",
+            "notification-name": "oven-ready"
+          },
+          {
+            "name": "deny-all",
+            "module-name": "*",
+            "access-operations": "*",
+            "action": "deny"
+          }
+        ]
+      },
+      {
+        "name": "oven-admins",
+        "group": ["oven-admins"],
+        "rule": [
+          {
+            "name": "oven-rw",
+            "module-name": "oven",
+            "access-operations": "create read update delete",
+            "action": "permit",
+            "path": "/oven:oven"
+          },
+          {
+            "name": "oven-state-read",
+            "module-name": "oven",
+            "access-operations": "read",
+            "action": "permit",
+            "path": "/oven:oven-state"
+          },
+          {
+            "name": "schema-read",
+            "module-name": "ietf-yang-library",
+            "access-operations": "read",
+            "action": "permit",
+            "path": "/ietf-yang-library:yang-library/module-set[name='complete']/module/location"
+          },
+          {
+            "name": "oven-rpc",
+            "module-name": "oven",
+            "access-operations": "exec",
+            "action": "permit",
+            "rpc-name": "*"
+          },
+          {
+            "name": "oven-ready-notify",
+            "module-name": "oven",
+            "access-operations": "read",
+            "action": "permit",
+            "notification-name": "oven-ready"
+          },
+          {
+            "name": "deny-all",
+            "module-name": "*",
+            "access-operations": "*",
+            "action": "deny"
+          }
+        ]
+      }
+    ]
+  }
+}

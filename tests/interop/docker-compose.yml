@@ -1,0 +1,43 @@
+# Stage 12 interop stack — red-first, opt-in (never part of npm test / CI by default).
+# Rousette is EXCLUDED: heavy source build (spdlog/date/nghttp2-asio/Boost/sysrepo/libyang-cpp/systemd/pam...),
+# recorded as a capability gap in ROADMAP.md.
+name: yang-ts-interop
+
+services:
+  jetconf:
+    build:
+      context: .
+      dockerfile: Dockerfile.jetconf
+    ports:
+      - "18443:8443"
+    volumes:
+      - ./certs/out:/certs:ro
+
+  clixon:
+    build:
+      context: .
+      dockerfile: Dockerfile.clixon
+    ports:
+      - "18444:8443"
+    volumes:
+      - ./certs/out:/certs:ro
+      - ./clixon-data:/datastore
+
+  freeconf:
+    build:
+      context: .
+      dockerfile: Dockerfile.freeconf
+    ports:
+      - "18445:8443"
+    volumes:
+      - ./certs/out:/certs:ro
+
+  proxy:
+    image: nginx:1.27-alpine
+    ports:
+      - "18080:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./certs/out:/certs:ro
+    depends_on:
+      - freeconf

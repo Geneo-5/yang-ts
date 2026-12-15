@@ -1,15 +1,33 @@
 {
-  "name": "yang-browser-engine",
-  "version": "0.1.0",
+  "name": "yang-ts",
+  "version": "1.0.0",
   "description": "Browser-first TypeScript foundation for YANG 1.1 schema compilation and UI introspection.",
+  "keywords": [
+    "yang",
+    "ietf",
+    "restconf",
+    "schema",
+    "typescript",
+    "browser",
+    "ui"
+  ],
+  "author": "Loïc Jourdheuil Sellin",
+  "license": "LGPL-3.0-or-later",
+  "homepage": "https://github.com/Geneo-5/yang-ts#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Geneo-5/yang-ts.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Geneo-5/yang-ts/issues"
+  },
   "type": "module",
   "bin": {
-    "yang-browser-engine": "./dist/bin/cli.js"
+    "yang-ts": "./dist/bin/cli.js"
   },
-  "license": "MIT",
   "sideEffects": false,
   "engines": {
-    "node": ">=20"
+    "node": ">=24"
   },
   "exports": {
     ".": {
@@ -29,18 +47,18 @@
     "dist",
     "examples",
     "README.md",
-    "ARCHITECTURE.md",
-    "CONFORMANCE.md",
-    "GUIDE.md",
-    "NEXTJS.md",
     "ROADMAP.md",
-    "TESTING.md",
-    "XPATH_SPIKE.md"
+    "doc"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json && node scripts/build-example.mjs",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.tests.json --noEmit",
+    "format:check": "prettier --check .",
+    "lint": "eslint .",
+    "docs:api": "npm run build && api-extractor run --local --config api-extractor.json && api-extractor run --local --config api-extractor.react.json && api-extractor run --local --config api-extractor.next.json",
+    "docs:generated": "npm run docs:api && node scripts/build-api-docs.mjs",
     "test": "vitest run",
+    "test:coverage": "npm test -- --coverage",
     "next-static:build": "npm run build && next build examples/next-static",
     "next-static:serve": "node examples/next-static/mock-restconf.mjs",
     "next-static:check": "node scripts/check-next-static.mjs",
@@ -50,29 +68,40 @@
     "test:watch": "vitest",
     "prepack": "npm run build"
   },
-  "devDependencies": {
-    "@types/node": "^26.6.10",
-    "@types/react": "^19.3.3",
-    "@types/react-dom": "^19.3.0",
-    "@xmldom/xmldom": "^0.9.12",
-    "esbuild": "^0.28.2",
-    "jsdom": "^26.1.0",
-    "next": "^16.4.6",
-    "playwright": "^1.65.1",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "typescript": "^5.9.3",
-    "vitest": "^4.1.12"
-  },
   "dependencies": {
     "xpath": "^0.0.36"
   },
   "peerDependencies": {
-    "react": ">=18"
+    "react": ">=18 <20"
   },
   "peerDependenciesMeta": {
     "react": {
       "optional": true
     }
+  },
+  "devDependencies": {
+    "@microsoft/api-extractor": "^7.61.0",
+    "@types/node": "^26.6.10",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitest/coverage-v8": "^4.1.12",
+    "@xmldom/xmldom": "^0.9.12",
+    "esbuild": "^0.28.2",
+    "eslint": "^10.16.0",
+    "eslint-plugin-complexity": "^1.0.2",
+    "eslint-plugin-jsdoc": "^65.8.2",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "jsdom": "^26.1.0",
+    "next": "^16.4.6",
+    "playwright": "^1.65.1",
+    "prettier": "^3.10.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.74.0",
+    "vitest": "^4.1.12"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true
   }
 }

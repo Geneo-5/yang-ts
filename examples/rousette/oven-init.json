@@ -1,0 +1,6 @@
+{
+  "oven:oven": {
+    "turned-on": false,
+    "temperature": 180
+  }
+}

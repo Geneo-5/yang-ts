@@ -1,0 +1,34 @@
+:80 {
+	root * /site
+	# rousette binds [::1]:10080 and speaks cleartext HTTP/2 only — translate
+	# browser HTTP/1.1 into h2c for every backend prefix.
+	handle /restconf* {
+		reverse_proxy [::1]:10080 {
+			transport http {
+				versions h2c
+			}
+		}
+	}
+	handle /yang* {
+		reverse_proxy [::1]:10080 {
+			transport http {
+				versions h2c
+			}
+		}
+	}
+	handle /streams* {
+		reverse_proxy [::1]:10080 {
+			transport http {
+				versions h2c
+			}
+		}
+	}
+	handle /.well-known* {
+		reverse_proxy [::1]:10080 {
+			transport http {
+				versions h2c
+			}
+		}
+	}
+	file_server
+}

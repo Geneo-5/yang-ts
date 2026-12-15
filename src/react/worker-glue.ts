@@ -8,7 +8,8 @@ import type { YangWorkerReply, YangWorkerRequest } from "./worker-protocol.js";
 
 /** The worker's `DOMParser` handles the instance XML (browser worker scope). */
 const environment = {
-  parseXml: (text: string): Document => new DOMParser().parseFromString(text, "application/xml"),
+  parseXml: (text: string): Document =>
+    new DOMParser().parseFromString(text, "application/xml"),
 };
 
 const scope = self as unknown as {
@@ -19,9 +20,17 @@ const scope = self as unknown as {
 scope.onmessage = (event): void => {
   const request = event.data;
   handleYangTask(request, environment).then(
-    value => scope.postMessage({ id: request.id, type: "result", value }),
-    (error: unknown) => scope.postMessage(error instanceof YangTaskCancelledError
-      ? { id: request.id, type: "cancelled" }
-      : { id: request.id, type: "error", name: (error as Error).name, message: (error as Error).message }),
+    (value) => scope.postMessage({ id: request.id, type: "result", value }),
+    (error: unknown) =>
+      scope.postMessage(
+        error instanceof YangTaskCancelledError
+          ? { id: request.id, type: "cancelled" }
+          : {
+              id: request.id,
+              type: "error",
+              name: (error as Error).name,
+              message: (error as Error).message,
+            },
+      ),
   );
 };

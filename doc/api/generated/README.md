@@ -1,0 +1,11 @@
+# API reference
+
+Doxygen-like reference pages generated from the commented sources — signatures, résumés, parameters, returns, members and examples. Narratives teach the guided path; these pages are the reference.
+
+| Surface | Page | Narrative |
+| --- | --- | --- |
+| `yang-ts` | [index.md](index.md) | [index.md](../index.md) |
+| `yang-ts-react` | [react.md](react.md) | [react.md](../react.md) |
+| `yang-ts-next` | [next.md](next.md) | [next.md](../next.md) |
+
+Generated locally by `npm run docs:generated` — never by CI.

@@ -1,0 +1,16 @@
+<clixon-config xmlns="http://clicon.org/config">
+  <CLICON_XMLDB_DIR>/datastore</CLICON_XMLDB_DIR>
+  <CLICON_YANG_DIR>/usr/local/share/clixon</CLICON_YANG_DIR>
+  <CLICON_YANG_MAIN_DIR>/yang-main</CLICON_YANG_MAIN_DIR>
+  <CLICON_FEATURE>clixon-restconf:allow-auth-none</CLICON_FEATURE>
+  <restconf>
+    <enable>true</enable>
+    <auth-type>none</auth-type>
+    <socket>
+      <namespace>default</namespace>
+      <address>127.0.0.1</address>
+      <port>8080</port>
+      <ssl>false</ssl>
+    </socket>
+  </restconf>
+</clixon-config>
