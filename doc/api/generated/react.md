@@ -2,7 +2,7 @@
 
 §208 — the engine's React layer, published under the `yang-ts/react` sub-path.
 
-_Reference page generated from the commented sources by `scripts/build-api-docs.mjs` (via `npm run docs:generated`). Narratives: [react.md](../react.md). Contract report: see `doc/api/`._
+_Reference page generated from the commented sources by `scripts/build-api-docs.mjs` (via `npm run docs:generated`). Narratives: [react.md](../react.md)._
 
 ## Interfaces
 

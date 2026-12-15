@@ -2,7 +2,7 @@
 
 The published public API: exactly the surface documented in README.md and exercised by `tests/public-api.test.ts` and `tests/bundle-smoke.test.ts`. Internal helpers stay reachable through `./internal.ts` only.
 
-_Reference page generated from the commented sources by `scripts/build-api-docs.mjs` (via `npm run docs:generated`). Narratives: [index.md](../index.md). Contract report: see `doc/api/`._
+_Reference page generated from the commented sources by `scripts/build-api-docs.mjs` (via `npm run docs:generated`). Narratives: [index.md](../index.md)._
 
 ## Interfaces
 

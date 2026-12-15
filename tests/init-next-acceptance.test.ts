@@ -40,11 +40,7 @@ describe("generated Next.js app (roadmap 10.5.7.2)", () => {
       // Simulate the installed dependency: the generated app resolves
       // "yang-ts" through node_modules exactly as a real one does.
       await mkdir(join(dir, "node_modules"), { recursive: true });
-      await symlink(
-        repoRoot,
-        join(dir, "node_modules", "yang-ts"),
-        "dir",
-      );
+      await symlink(repoRoot, join(dir, "node_modules", "yang-ts"), "dir");
 
       const build = await run("node", [nextBin, "build"], { cwd: dir }).catch(
         (error) => {

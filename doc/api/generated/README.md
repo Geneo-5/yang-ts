@@ -8,4 +8,4 @@ Doxygen-like reference pages generated from the commented sources — signatures
 | `yang-ts-react` | [react.md](react.md) | [react.md](../react.md) |
 | `yang-ts-next` | [next.md](next.md) | [next.md](../next.md) |
 
-Generated locally by `npm run docs:generated` — never by CI. Contract reports live one level up in `doc/api/`.
+Generated locally by `npm run docs:generated` — never by CI.

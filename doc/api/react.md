@@ -62,4 +62,3 @@ worker-side protocol.
 - Conformance is **partial** in places — see
   [`../CONFORMANCE.md`](../CONFORMANCE.md) before trusting a row.
 
-Signature-level surface: [yang-ts-react.api.md](./yang-ts-react.api.md).

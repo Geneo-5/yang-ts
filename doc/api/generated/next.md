@@ -2,7 +2,7 @@
 
 Stage 8.5 — the engine's Next.js deployment helpers, under `yang-ts/next`.
 
-_Reference page generated from the commented sources by `scripts/build-api-docs.mjs` (via `npm run docs:generated`). Narratives: [next.md](../next.md). Contract report: see `doc/api/`._
+_Reference page generated from the commented sources by `scripts/build-api-docs.mjs` (via `npm run docs:generated`). Narratives: [next.md](../next.md)._
 
 ## Interfaces
 

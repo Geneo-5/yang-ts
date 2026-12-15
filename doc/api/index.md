@@ -82,4 +82,3 @@ a server's library: `discoverRestconfRoot` / `readSchemaMounts` /
 - Conformance is **partial** in places — see
   [`../CONFORMANCE.md`](../CONFORMANCE.md) before trusting a row.
 
-Signature-level surface: [yang-ts.api.md](./yang-ts.api.md).

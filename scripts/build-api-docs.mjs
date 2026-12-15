@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Generates doxygen-like Markdown reference pages from api-extractor's doc
 // model (temp/doc-model/*.api.json). Zero dependencies; run AFTER
-// `npm run docs:api` has regenerated the reports and the doc model.
+// `npm run docs:api` has regenerated the doc model.
 // CI never generates these pages — they are committed locally.
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -353,7 +353,7 @@ function renderBarrel(barrel, doc) {
   if (pkgRemarks) out.push("", pkgRemarks);
   out.push("");
   out.push(
-    `_Reference page generated from the commented sources by \`scripts/build-api-docs.mjs\` (via \`npm run docs:generated\`). Narratives: [${barrel.narrative.replace("../", "")}](${barrel.narrative}). Contract report: see \`doc/api/\`._`,
+    `_Reference page generated from the commented sources by \`scripts/build-api-docs.mjs\` (via \`npm run docs:generated\`). Narratives: [${barrel.narrative.replace("../", "")}](${barrel.narrative})._`,
   );
   out.push("");
   const groups = groupSymbols(symbols);
@@ -389,9 +389,7 @@ function renderIndex(barrels) {
     );
   }
   out.push("");
-  out.push(
-    "Generated locally by `npm run docs:generated` — never by CI. Contract reports live one level up in `doc/api/`.",
-  );
+  out.push("Generated locally by `npm run docs:generated` — never by CI.");
   return out.join("\n").trimEnd() + "\n";
 }
 

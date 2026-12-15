@@ -38,5 +38,4 @@ the runtime config a static page consumes (`YangRuntimeConfig`,
 - Conformance is **partial** in places — see
   [`../CONFORMANCE.md`](../CONFORMANCE.md) before trusting a row.
 
-Signature-level surface: [yang-ts-next.api.md](./yang-ts-next.api.md).
 See [`../NEXTJS.md`](../NEXTJS.md) for the deployment walkthrough.

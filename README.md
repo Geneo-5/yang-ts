@@ -45,5 +45,5 @@ Requires Node.js 24+. `npm test` builds first via a `pretest` hook; the real-bro
 npm install
 npm test          # typecheck + lint + suites via the gate
 npm run build     # dist + examples/standalone.html
-npm run docs:api  # regenerate the API contract reports in doc/api/ (api-extractor)
+npm run docs:api  # regenerate the API doc model in temp/doc-model/ (api-extractor)
 ```

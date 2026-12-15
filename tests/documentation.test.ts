@@ -194,10 +194,9 @@ describe("usage guide", () => {
         `GUIDE.md must mention '${hook}'`,
       ).toBe(true);
       // The sub-path barrel decides existence; the core barrel stays React-free.
-      expect(
-        hook in reactApi,
-        `'${hook}' must exist in yang-ts/react`,
-      ).toBe(true);
+      expect(hook in reactApi, `'${hook}' must exist in yang-ts/react`).toBe(
+        true,
+      );
       expect(
         hook in publicApi,
         `'${hook}' must NOT be in the core barrel (sub-path only)`,
