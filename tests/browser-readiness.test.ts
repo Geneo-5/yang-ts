@@ -45,7 +45,7 @@ describe("browser readiness audit", () => {
     const sources = [
       ...walk(`${root}/src`),
       ...(existsSync(`${root}/dist`) ? walk(`${root}/dist`) : []),
-      // The `yang-browser-engine` CLI (Roadmap 8.1) is a build-time Node
+      // The `yang-ts` CLI (Roadmap 8.1) is a build-time Node
       // tool by design: it only ever runs in npm scripts and CI, never in
       // the browser runtime the engine ships.
     ].filter(

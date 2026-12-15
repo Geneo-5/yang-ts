@@ -13,19 +13,19 @@ const OUT_DIR = join(ROOT, "doc", "api", "generated");
 const BARRELS = [
   {
     slug: "index",
-    model: "yang-browser-engine",
+    model: "yang-ts",
     title: "Core API",
     narrative: "../index.md",
   },
   {
     slug: "react",
-    model: "yang-browser-engine-react",
+    model: "yang-ts-react",
     title: "React API",
     narrative: "../react.md",
   },
   {
     slug: "next",
-    model: "yang-browser-engine-next",
+    model: "yang-ts-next",
     title: "Next.js API",
     narrative: "../next.md",
   },

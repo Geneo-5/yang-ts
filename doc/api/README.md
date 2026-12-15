@@ -1,13 +1,13 @@
-# yang-browser-engine API
+# yang-ts API
 
 Three published surfaces, each with a narrative below and a generated contract
 report (signature-level, do not edit — regenerate with `npm run docs:api`):
 
 | Surface | Narrative | Reference (generated) | Contract report |
 | --- | --- | --- | --- |
-| `yang-browser-engine` (core) | [index.md](./index.md) | [generated/index.md](./generated/index.md) | [yang-browser-engine.api.md](./yang-browser-engine.api.md) |
-| `yang-browser-engine/react` | [react.md](./react.md) | [generated/react.md](./generated/react.md) | [yang-browser-engine-react.api.md](./yang-browser-engine-react.api.md) |
-| `yang-browser-engine/next` | [next.md](./next.md) | [generated/next.md](./generated/next.md) | [yang-browser-engine-next.api.md](./yang-browser-engine-next.api.md) |
+| `yang-ts` (core) | [index.md](./index.md) | [generated/index.md](./generated/index.md) | [yang-ts.api.md](./yang-ts.api.md) |
+| `yang-ts/react` | [react.md](./react.md) | [generated/react.md](./generated/react.md) | [yang-ts-react.api.md](./yang-ts-react.api.md) |
+| `yang-ts/next` | [next.md](./next.md) | [generated/next.md](./generated/next.md) | [yang-ts-next.api.md](./yang-ts-next.api.md) |
 
 The contract reports pin the public surface — they are signature-level and
 intentionally terse, not a tutorial. The narratives teach how to **use** the

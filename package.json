@@ -1,12 +1,30 @@
 {
-  "name": "yang-browser-engine",
-  "version": "0.1.0",
+  "name": "yang-ts",
+  "version": "1.0.0",
   "description": "Browser-first TypeScript foundation for YANG 1.1 schema compilation and UI introspection.",
+  "keywords": [
+    "yang",
+    "ietf",
+    "restconf",
+    "schema",
+    "typescript",
+    "browser",
+    "ui"
+  ],
+  "author": "Loïc Jourdheuil Sellin",
+  "license": "LGPL-3.0-or-later",
+  "homepage": "https://github.com/Geneo-5/yang-ts#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Geneo-5/yang-ts.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Geneo-5/yang-ts/issues"
+  },
   "type": "module",
   "bin": {
-    "yang-browser-engine": "./dist/bin/cli.js"
+    "yang-ts": "./dist/bin/cli.js"
   },
-  "license": "MIT",
   "sideEffects": false,
   "engines": {
     "node": ">=24"
@@ -50,6 +68,17 @@
     "test:watch": "vitest",
     "prepack": "npm run build"
   },
+  "dependencies": {
+    "xpath": "^0.0.36"
+  },
+  "peerDependencies": {
+    "react": ">=18 <20"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    }
+  },
   "devDependencies": {
     "@microsoft/api-extractor": "^7.61.0",
     "@types/node": "^26.6.10",
@@ -71,17 +100,6 @@
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.74.0",
     "vitest": "^4.1.12"
-  },
-  "dependencies": {
-    "xpath": "^0.0.36"
-  },
-  "peerDependencies": {
-    "react": ">=18 <20"
-  },
-  "peerDependenciesMeta": {
-    "react": {
-      "optional": true
-    }
   },
   "allowScripts": {
     "esbuild@0.28.2": true

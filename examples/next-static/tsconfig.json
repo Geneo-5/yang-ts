@@ -20,9 +20,9 @@
     ],
     "baseUrl": ".",
     "paths": {
-      "yang-browser-engine": ["../../dist/index.js"],
-      "yang-browser-engine/react": ["../../dist/react/index.js"],
-      "yang-browser-engine/next": ["../../dist/next/index.js"]
+      "yang-ts": ["../../dist/index.js"],
+      "yang-ts/react": ["../../dist/react/index.js"],
+      "yang-ts/next": ["../../dist/next/index.js"]
     }
   },
   "include": [

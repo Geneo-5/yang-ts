@@ -1,4 +1,4 @@
-# React — `yang-browser-engine/react`
+# React — `yang-ts/react`
 
 Headless React bindings (`>=18 <20`). No component kit — the single native-element
 `<YangField>` is the deliberate exception. Everything else is hooks and a
@@ -10,11 +10,11 @@ Reference (generated from the commented sources, signature-level):
 ## Install
 
 ```sh
-npm install yang-browser-engine react react-dom
+npm install yang-ts react react-dom
 ```
 
 ```ts
-import { YangProvider, useFormModel, useFieldValidation } from 'yang-browser-engine/react';
+import { YangProvider, useFormModel, useFieldValidation } from 'yang-ts/react';
 ```
 
 ## The wiring, end to end
@@ -62,4 +62,4 @@ worker-side protocol.
 - Conformance is **partial** in places — see
   [`../CONFORMANCE.md`](../CONFORMANCE.md) before trusting a row.
 
-Signature-level surface: [yang-browser-engine-react.api.md](./yang-browser-engine-react.api.md).
+Signature-level surface: [yang-ts-react.api.md](./yang-ts-react.api.md).

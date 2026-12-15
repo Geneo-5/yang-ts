@@ -9,7 +9,7 @@
  * an `out/` that silently requires a Node server), and passes everything
  * else through untouched — including `basePath`/`assetPrefix` the caller set.
  *
- * The precompiled schema (`yang-browser-engine precompile`) and the module
+ * The precompiled schema (`yang-ts precompile`) and the module
  * worker (`spawnYangWorker`) need no further configuration: `public/` assets
  * and `new Worker(new URL(…))` are handled by the bundler — see doc/NEXTJS.md.
  */

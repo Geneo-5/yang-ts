@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, version as reactVersion } from "react";
-import type * as YangEngine from "yang-browser-engine";
+import type * as YangEngine from "yang-ts";
 
 type Engine = typeof YangEngine;
 type Model = ReturnType<Engine["createFormModel"]>;
@@ -21,7 +21,7 @@ export default function YangConsole() {
     if (restconfUrl) return restconfUrl;
     try {
       const { loadYangRuntimeConfig, yangAssetUrl } =
-        await import("yang-browser-engine/next");
+        await import("yang-ts/next");
       // The one public asset the page fetches goes through yangAssetUrl — the
       // host never concatenates the prefix itself.
       const config = await loadYangRuntimeConfig(
@@ -45,7 +45,7 @@ export default function YangConsole() {
       return;
     }
     try {
-      const api = await import("yang-browser-engine");
+      const api = await import("yang-ts");
       const rootUrl = new URL(resolvedBase);
       const base = `${rootUrl.origin}${rootUrl.pathname.replace(/\/$/, "")}`;
       const libraryResponse = await fetch(

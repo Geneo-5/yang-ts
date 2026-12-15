@@ -1,5 +1,5 @@
 /**
- * 10.5.7.1 — `yang-browser-engine init next <dir>`: the generator writes a
+ * 10.5.7.1 — `yang-ts init next <dir>`: the generator writes a
  * minimal but real static-export Next.js app — next.config.mjs through
  * withYangEngine, a client-only console page, package.json scripts
  * (precompile, check-export) and the CSP meta built from the --connect-src
@@ -71,7 +71,7 @@ describe("initNext (roadmap 10.5.7.1)", () => {
     expect(layout).not.toContain("127.0.0.1");
     const page = await readFile(join(dir, "app/page.tsx"), "utf8");
     expect(page).toContain('"use client"');
-    expect(page).toContain('await import("yang-browser-engine")');
+    expect(page).toContain('await import("yang-ts")');
     expect(page).toContain("Connect and load schema");
     const pkg = JSON.parse(await readFile(join(dir, "package.json"), "utf8"));
     expect(pkg.private).toBe(true);
@@ -124,7 +124,7 @@ describe("initNext (roadmap 10.5.7.1)", () => {
   });
 });
 
-describe("yang-browser-engine init next (roadmap 10.5.7.1)", () => {
+describe("yang-ts init next (roadmap 10.5.7.1)", () => {
   const run = promisify(execFile) as unknown as (
     file: string,
     args: string[],

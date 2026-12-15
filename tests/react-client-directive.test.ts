@@ -2,7 +2,7 @@
  * 10.4.1 — the React sub-path ships as a client boundary: every module that
  * imports `react` (and the entry a Server Component imports) carries the
  * `"use client"` directive, so an App Router Server Component importing
- * `yang-browser-engine/react` gets a clear client boundary instead of a
+ * `yang-ts/react` gets a clear client boundary instead of a
  * hooks error. Worker glue stays directive-free on purpose: it runs inside a
  * Web Worker, not in a component.
  */

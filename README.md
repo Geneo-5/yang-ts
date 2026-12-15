@@ -1,11 +1,11 @@
-# yang-browser-engine
+# yang-ts
 
 Browser-first TypeScript foundation for compiling YANG 1.1 schemas and exposing them to user interfaces: parse, resolve module sets, compile an effective schema, evaluate `must`/`when` constraints, validate instance data, build typed forms and talk to RESTCONF servers — all in the browser, with no Node APIs at runtime.
 
 It is pre-1.0 and **not a conformance-tested YANG implementation**. Where an area is only partly implemented, the engine reports `indeterminate`/`pending` instead of a pass. [doc/CONFORMANCE.md](./doc/CONFORMANCE.md) is the authority on what is implemented and what is not.
 
 ```ts
-import { parseYang, resolveModuleSet, compileYangModules, validateDataTree } from "yang-browser-engine";
+import { parseYang, resolveModuleSet, compileYangModules, validateDataTree } from "yang-ts";
 
 const root = parseYang(myYangSource);
 const moduleSet = await resolveModuleSet([root], { loadModule, loadSubmodule });
@@ -16,16 +16,16 @@ const verdict = validateDataTree(schema, myXmlDocument); // valid | invalid | in
 ## Install
 
 ```sh
-npm install yang-browser-engine
+npm install yang-ts
 ```
 
 Three entry points, locked by `tests/public-api.test.ts`:
 
 | Import | What it is | API reference |
 | --- | --- | --- |
-| `yang-browser-engine` | Core: parser, module resolution, compiler, forms, validation, RESTCONF client/notifications, precompile CLI | [doc/api/index](./doc/api/index.md) |
-| `yang-browser-engine/react` | Headless React bindings (`>=18 <20`): schema/form/validation hooks, optimistic edit, worker glue | [doc/api/react](./doc/api/react.md) |
-| `yang-browser-engine/next` | Build-time helper for Next.js static exports | [doc/api/next](./doc/api/next.md) |
+| `yang-ts` | Core: parser, module resolution, compiler, forms, validation, RESTCONF client/notifications, precompile CLI | [doc/api/index](./doc/api/index.md) |
+| `yang-ts/react` | Headless React bindings (`>=18 <20`): schema/form/validation hooks, optimistic edit, worker glue | [doc/api/react](./doc/api/react.md) |
+| `yang-ts/next` | Build-time helper for Next.js static exports | [doc/api/next](./doc/api/next.md) |
 
 ## Documentation
 

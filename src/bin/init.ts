@@ -1,5 +1,5 @@
 /**
- * Stage 10.5.7 — `yang-browser-engine init next <dir>`: generate a minimal but
+ * Stage 10.5.7 — `yang-ts init next <dir>`: generate a minimal but
  * real static-export Next.js app that runs the whole engine in the browser.
  *
  * Writes: `next.config.mjs` through `withYangEngine`, an App Router layout
@@ -56,7 +56,7 @@ export function canonicalOrigin(value: string): string {
   }
 }
 
-const NEXT_CONFIG = `import { withYangEngine } from "yang-browser-engine/next";
+const NEXT_CONFIG = `import { withYangEngine } from "yang-ts/next";
 
 export default withYangEngine({}, { trailingSlash: true });
 `;
@@ -90,10 +90,10 @@ export default function ConsolePage() {
     setStatus("Discovering YANG Library…");
     setSummary("");
     try {
-      const { loadYangRuntimeConfig, yangAssetUrl } = await import("yang-browser-engine/next");
+      const { loadYangRuntimeConfig, yangAssetUrl } = await import("yang-ts/next");
       const config = await loadYangRuntimeConfig(yangAssetUrl("yang-config.json"));
       const base = config.restconfOrigin + config.restconfRoot;
-      const api = await import("yang-browser-engine");
+      const api = await import("yang-ts");
       const libraryResponse = await fetch(base + "/data/ietf-yang-library:yang-library", { headers: { Accept: "application/yang-data+json" } });
       if (!libraryResponse.ok) throw new Error("YANG Library returned HTTP " + libraryResponse.status);
       const inventory = api.yangLibraryInventory(await libraryResponse.json());
@@ -163,14 +163,14 @@ function packageJson(dir: string): string {
       scripts: {
         build: "next build",
         dev: "next dev",
-        precompile: "yang-browser-engine precompile ./yang/*.yang --out public",
-        "check-export": "yang-browser-engine check-export out",
+        precompile: "yang-ts precompile ./yang/*.yang --out public",
+        "check-export": "yang-ts check-export out",
       },
       dependencies: {
         next: "^16",
         react: "^19",
         "react-dom": "^19",
-        "yang-browser-engine": "^0.1.0",
+        "yang-ts": "^1.0.0",
       },
     },
     null,

@@ -14,7 +14,7 @@ import type { SourceLocation, YangModule, YangStatement } from "./ast.js";
  * JSON data with no live YangStatement graph, no DOM references and no
  * engine internals beyond the documented shape.
  */
-export const COMPILED_SCHEMA_FORMAT = "yang-browser-engine/compiled-schema";
+export const COMPILED_SCHEMA_FORMAT = "yang-ts/compiled-schema";
 
 /** Bump when the CompiledYangSchema shape changes incompatibly. */
 export const COMPILED_SCHEMA_VERSION = 1;

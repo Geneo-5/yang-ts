@@ -1,5 +1,5 @@
 /**
- * 10.5.5 — the export audit, shipped as `yang-browser-engine check-export`:
+ * 10.5.5 — the export audit, shipped as `yang-ts check-export`:
  * server artifacts rejected, exactly one dynamically split engine chunk within
  * the budget, engine code absent from the prerendered HTML and its initial
  * chunks. Fixtures are built in a temp directory — good and bad `out/` trees.
@@ -174,7 +174,7 @@ describe("auditStaticExport (roadmap 10.5.5)", () => {
   });
 });
 
-describe("yang-browser-engine check-export (roadmap 10.5.5)", () => {
+describe("yang-ts check-export (roadmap 10.5.5)", () => {
   const run = promisify(execFile) as unknown as (
     file: string,
     args: string[],

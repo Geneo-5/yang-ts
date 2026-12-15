@@ -1,4 +1,4 @@
-# Next.js — `yang-browser-engine/next`
+# Next.js — `yang-ts/next`
 
 Build-time helpers for Next.js static exports. The engine itself never runs
 at build time — these helpers wire its artifacts into a static site.
@@ -9,7 +9,7 @@ Reference (generated from the commented sources, signature-level):
 ## Install
 
 ```sh
-npm install yang-browser-engine next react react-dom
+npm install yang-ts next react react-dom
 ```
 
 ## The wiring, end to end
@@ -38,5 +38,5 @@ the runtime config a static page consumes (`YangRuntimeConfig`,
 - Conformance is **partial** in places — see
   [`../CONFORMANCE.md`](../CONFORMANCE.md) before trusting a row.
 
-Signature-level surface: [yang-browser-engine-next.api.md](./yang-browser-engine-next.api.md).
+Signature-level surface: [yang-ts-next.api.md](./yang-ts-next.api.md).
 See [`../NEXTJS.md`](../NEXTJS.md) for the deployment walkthrough.

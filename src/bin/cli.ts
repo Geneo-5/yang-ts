@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 /**
- * `yang-browser-engine` CLI — currently the `precompile` command of Roadmap
+ * `yang-ts` CLI — currently the `precompile` command of Roadmap
  * 8.1: compile YANG sources (with enabled features) at build time and write
  * the loadable artifacts to a directory the browser can serve:
  *
- *   yang-browser-engine precompile <sources.yang>... [--features a:f,b:g] [--out <dir>]
- *   yang-browser-engine check-export <out-dir> [--budget <bytes>] [--marker <text>] [--base-path <prefix>]
+ *   yang-ts precompile <sources.yang>... [--features a:f,b:g] [--out <dir>]
+ *   yang-ts check-export <out-dir> [--budget <bytes>] [--marker <text>] [--base-path <prefix>]
  *
  * `precompile` writes `yang-schema.json` (the versioned serialized schema),
  * `yang-modules/<name>@<revision>.yang` (module texts for the browser-side
@@ -31,7 +31,7 @@ import {
 } from "../yang/serialization.js";
 import type { YangModule } from "../yang/ast.js";
 
-const USAGE = `usage: yang-browser-engine <command> ...
+const USAGE = `usage: yang-ts <command> ...
 
 Commands:
   init next <dir> [--connect-src <origin>]...

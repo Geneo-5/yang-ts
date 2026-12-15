@@ -71,7 +71,7 @@ the static files only — the page picks it up on the next connect.
 
 ```js
 // next.config.mjs
-import { withYangEngine } from "yang-browser-engine/next";
+import { withYangEngine } from "yang-ts/next";
 
 export default withYangEngine(
   { reactStrictMode: true },
@@ -95,12 +95,12 @@ not set it — it has no implicit default: an omitted option keeps Next.js's own
 default (`false`), so existing configs build exactly as before.
 
 In a monorepo that compiles the engine from TypeScript sources, add
-`transpilePackages: ["yang-browser-engine"]` yourself; consuming the published
+`transpilePackages: ["yang-ts"]` yourself; consuming the published
 package (compiled to ES2022) needs no transpilation.
 
-## Starting from scratch: `yang-browser-engine init next`
+## Starting from scratch: `yang-ts init next`
 
-`yang-browser-engine init next <dir> [--connect-src <origin>]...` generates a
+`yang-ts init next <dir> [--connect-src <origin>]...` generates a
 minimal but real static-export Next.js app — not a stub:
 
 - `next.config.mjs` through `withYangEngine` (`output: 'export'`,
@@ -166,7 +166,7 @@ validates every origin before writing anything.
 ## 3. Routing guidance
 
 - **Data-node paths and list keys live in search parameters or the hash**, not
-  in path segments (see above). `useYangLocation()` (`yang-browser-engine/react`)
+  in path segments (see above). `useYangLocation()` (`yang-ts/react`)
   carries the selected data-resource path through `window.location` and
   `popstate`/`hashchange` — no `useSearchParams`, no `<Suspense>` boundary, no
   router, any `basePath`. Next.js's API reference is explicit about why that
@@ -200,7 +200,7 @@ validates every origin before writing anything.
 
 - **App Router**: no Server Component may call the engine's browser-dependent
   entries (`DOMParser`, `createFormModel` on a live document, worker glue).
-  The `yang-browser-engine/react` entry carries the `"use client"` directive
+  The `yang-ts/react` entry carries the `"use client"` directive
   itself (every module that imports `react` does too — `tests/react-client-directive.test.ts`
   pins it over the build output), so a Server Component that imports the entry
   gets a clear client boundary instead of a hooks error; engine-consuming
@@ -221,7 +221,7 @@ validates every origin before writing anything.
   example), so the export audit is invoked with `expectedChunks: 2` — each
   chunk still has to stay within the per-chunk budget, and the server-free
   guarantee (no server artifacts, no engine code in the prerendered HTML or
-  its initial chunks) is unchanged. `yang-browser-engine check-export` exposes
+  its initial chunks) is unchanged. `yang-ts check-export` exposes
   the same knob as `--expected-chunks <n>` (default 1).
 - The compiler/validation boundary: `createYangRunner({ worker:
   spawnYangWorker() })` moves compilation and validation to a module worker
@@ -251,7 +251,7 @@ CSP without `unsafe-eval` is supportable. The directives that matter:
 
 ## 6. Engine assets at deploy time
 
-- **Precompiled schema** (recommended): `yang-browser-engine precompile
+- **Precompiled schema** (recommended): `yang-ts precompile
   <sources> --out public/` writes `yang-schema.json`, verbatim module texts
   and `yang-manifest.json` into `public/`, so the browser fetches them as
   static files (`deserializeCompiledSchema`; under `basePath` the URL needs
@@ -261,7 +261,7 @@ CSP without `unsafe-eval` is supportable. The directives that matter:
   `createRestconfModuleLoader` and compile in the browser — same pages, no
   build-time artifact needed, at the cost of parsing untrusted-sized sources
   in the client (see the budgets in `GUIDE.md` §10).
-- **Audit the export** (`yang-browser-engine check-export`): after every
+- **Audit the export** (`yang-ts check-export`): after every
   `next build`, prove the output is still server-free and within budget —
   no server runtime artifacts (`*.nft.json`, `/server/`, `*.node`), no engine
   code in the prerendered HTML or its initial chunks, exactly the expected

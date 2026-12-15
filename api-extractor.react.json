@@ -3,7 +3,7 @@
   "mainEntryPointFilePath": "<projectFolder>/dist/react/index.d.ts",
   "apiReport": {
     "enabled": true,
-    "reportFileName": "yang-browser-engine-react.api.md",
+    "reportFileName": "yang-ts-react.api.md",
     "reportFolder": "<projectFolder>/doc/api"
   },
   "dtsRollup": {
@@ -11,7 +11,7 @@
   },
   "docModel": {
     "enabled": true,
-    "apiJsonFilePath": "<projectFolder>/temp/doc-model/yang-browser-engine-react.api.json",
+    "apiJsonFilePath": "<projectFolder>/temp/doc-model/yang-ts-react.api.json",
     "projectFolderUrl": "https://github.com/Geneo-5/yang-ts/tree/main"
   },
   "tsdocMetadata": {

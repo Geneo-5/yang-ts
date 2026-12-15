@@ -163,7 +163,7 @@ describe("usage guide", () => {
     }
   });
 
-  it("documents the React hooks of yang-browser-engine/react (§208)", () => {
+  it("documents the React hooks of yang-ts/react (§208)", () => {
     expect(markdown).toBeDefined();
     if (!markdown) {
       return;
@@ -196,7 +196,7 @@ describe("usage guide", () => {
       // The sub-path barrel decides existence; the core barrel stays React-free.
       expect(
         hook in reactApi,
-        `'${hook}' must exist in yang-browser-engine/react`,
+        `'${hook}' must exist in yang-ts/react`,
       ).toBe(true);
       expect(
         hook in publicApi,

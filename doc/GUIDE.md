@@ -1,6 +1,6 @@
-# Guide d'utilisation de yang-browser-engine
+# Guide d'utilisation de yang-ts
 
-`yang-browser-engine` est un moteur YANG 1.1 écrit en TypeScript et conçu pour
+`yang-ts` est un moteur YANG 1.1 écrit en TypeScript et conçu pour
 tourner **dans le navigateur, sans serveur** : il analyse des sources YANG
 (grammaire RFC 7950), construit l'ensemble de modules transitif, compile les
 modèles de données en schéma, puis valide des arbres d'instance XML contre ce
@@ -19,11 +19,11 @@ dans le baril public.
 ## 1. Installation et imports
 
 ```sh
-npm install yang-browser-engine
+npm install yang-ts
 ```
 
 Le paquet expose **deux points d'entrée** : la racine (`.`) pour le moteur, et
-`yang-browser-engine/react` (§6) pour les bindings React (peer dependency
+`yang-ts/react` (§6) pour les bindings React (peer dependency
 optionnelle). Les fichiers `.d.ts` sont
 embarqués, la bibliothèque reste utilisable en TypeScript sans configuration :
 
@@ -33,7 +33,7 @@ import {
   resolveModuleSet,
   compileYangModules,
   validateDataTree,
-} from "yang-browser-engine";
+} from "yang-ts";
 ```
 
 ## 2. Le pipeline complet
@@ -52,7 +52,7 @@ propres diagnostics et refuse d'inventer des données pour continuer.
 | Aides de formulaire | `createFormModel` | schéma compilé (ou `YangModule`) | champs typés, choices, opérations |
 
 ```ts
-import { parseYang } from "yang-browser-engine";
+import { parseYang } from "yang-ts";
 
 const source = `
   module acme-router {
@@ -97,7 +97,7 @@ dépassés interrompent la résolution, et les racines doivent être fournies
 comme modules déjà parsés (le chargeur sert uniquement les dépendances).
 
 ```ts
-import { parseYang, resolveModuleSet } from "yang-browser-engine";
+import { parseYang, resolveModuleSet } from "yang-ts";
 
 const root = parseYang(source);
 const controller = new AbortController();
@@ -144,7 +144,7 @@ diagnostics de compilation sont des problèmes **réparables** ou des fois où l
 moteur garde un comportement défini : lisez-les, décidez, puis validez.
 
 ```ts
-import { compileYangModules } from "yang-browser-engine";
+import { compileYangModules } from "yang-ts";
 
 const schema = compileYangModules(set, {
   enabledFeatures: new Set(["acme-router:dual-stack"]),
@@ -173,7 +173,7 @@ un statut à trois états :
   non supporté) ; le problème identifie les contraintes en cause.
 
 ```ts
-import { validateDataTree } from "yang-browser-engine";
+import { validateDataTree } from "yang-ts";
 
 const instanceDoc = new DOMParser().parseFromString(instanceXml, "text/xml");
 
@@ -228,7 +228,7 @@ chaque candidat possibles les contraintes du schéma et rend un statut par
 candidat.
 
 ```ts
-import { evaluateCandidates } from "yang-browser-engine";
+import { evaluateCandidates } from "yang-ts";
 
 const result2 = evaluateCandidates(
   schema,
@@ -258,7 +258,7 @@ le compilateur — le formulaire décrit le schéma développé complet. C'est u
 modèle neutre, sans aucun DOM : la couche UI (React, Lit, …) reste à votre charge.
 
 ```ts
-import { canonicalFormOf, compileYangModules, createFormModel, parseYang, resolveModuleSet, validateFormValue } from "yang-browser-engine";
+import { canonicalFormOf, compileYangModules, createFormModel, parseYang, resolveModuleSet, validateFormValue } from "yang-ts";
 
 const moduleSet = await resolveModuleSet([parseYang(source)], { loadModule });
 const schema = compileYangModules(moduleSet, { enabledFeatures: new Set(["acme-router:turbo"]) });
@@ -311,7 +311,7 @@ case actif et le ciblage d'une entrée de liste, alignée sur le contrat de
 enregistrement clé par les chemins complets des champs enfants) :
 
 ```ts
-import { activeCaseFields, activeRequiredValues, listEntryFields, listEntryValues, withListEntry } from "yang-browser-engine";
+import { activeCaseFields, activeRequiredValues, listEntryFields, listEntryValues, withListEntry } from "yang-ts";
 
 const visible = activeCaseFields(model, new Map([["/conn/transport", "tls"]]));
 const requiredNow = activeRequiredValues(model, new Map([["/conn/transport", "tls"]]));
@@ -325,14 +325,14 @@ choix ou un case inconnu est une erreur de binding signalée. La carte de
 sélection accepte `undefined` (aucun case actif). `withListEntry` ne modifie
 jamais la carte d'entrée (snapshot immuable).
 
-## 6. React (`yang-browser-engine/react`)
+## 6. React (`yang-ts/react`)
 
-Le sous-chemin `yang-browser-engine/react` fournit des hooks **headless** (roadmap Stage 8.4) : état sérialisable, sûr sous React strict mode et rendu
+Le sous-chemin `yang-ts/react` fournit des hooks **headless** (roadmap Stage 8.4) : état sérialisable, sûr sous React strict mode et rendu
 concurrent. React est une **peer dependency optionnelle** — le noyau du
 moteur n'en dépend pas et les projets non-React n'installent rien.
 
 ```ts
-import { YangProvider, useYangSchema, useFormModel, useFieldValidation } from "yang-browser-engine/react";
+import { YangProvider, useYangSchema, useFormModel, useFieldValidation } from "yang-ts/react";
 ```
 
 `YangProvider` initialise le moteur **dans un effet** (roadmap Stage 8.4) : le premier
@@ -369,7 +369,7 @@ identiques). Les schémas traversent la frontière en données pures (structured
 clone) et le XML d'instance passe en texte, parsé par le parser de l'hôte.
 
 ```ts
-import { createYangRunner, spawnYangWorker, YangTaskCancelledError } from "yang-browser-engine/react";
+import { createYangRunner, spawnYangWorker, YangTaskCancelledError } from "yang-ts/react";
 
 const runner = createYangRunner({ worker: spawnYangWorker(), parseXml: (text) => new DOMParser().parseFromString(text, "application/xml") });
 const task = runner.compile([source1, source2], { enabledFeatures: ["acme-router:turbo"] });
@@ -394,7 +394,7 @@ Le flux d'édition enchaîne validation locale → décision → `PATCH`/`PUT` �
 réconciliation serveur, chaque étape exposée en données pures :
 
 ```ts
-import { useOptimisticEdit } from "yang-browser-engine/react";
+import { useOptimisticEdit } from "yang-ts/react";
 
 const edit = useOptimisticEdit({
   model, client,
@@ -454,7 +454,7 @@ sous-arbre `/operations` ; les actions visent leur ressource de données avec
 les clés de liste.
 
 ```ts
-import { useRestconfOperation } from "yang-browser-engine/react";
+import { useRestconfOperation } from "yang-ts/react";
 
 const op = useRestconfOperation(client, operation, { path, timeoutMs: 5000 });
 // operation vient de createFormModel(...).operations — kind "rpc" ou "action"
@@ -479,7 +479,7 @@ double effets de StrictMode, les quatre états du flux et un tampon borné des
 derniers N notifications.
 
 ```ts
-import { useRestconfNotifications } from "yang-browser-engine/react";
+import { useRestconfNotifications } from "yang-ts/react";
 
 const notifications = useRestconfNotifications({
   baseUrl: "https://host",
@@ -512,7 +512,7 @@ sont des identités : gardez-les stables (module ou `useCallback`), comme la
 fabrique `compile`.
 
 ```ts
-import { useYangRestconfSchema } from "yang-browser-engine/react";
+import { useYangRestconfSchema } from "yang-ts/react";
 
 const yang = useYangRestconfSchema({
   baseUrl: "https://host",
@@ -542,7 +542,7 @@ hook est `ready` : le provider n'a plus qu'à exposer un schéma déjà compilé
 Un hook pour la ressource de souscription dynamique (§9, `createRestconfSubscription`) : un cycle de vie sûr sous les double effets de StrictMode, les quatre états de vie, un tampon borné des notifications brutes et des notifications d'état RFC 8639 §2.7, les échecs d'établissement ressortis en texte et la fermeture par signal hôte. La souscription précédente est morte dès que la session est perdue : `subscriptionId` et `uri` se vident à chaque réétablissement et reviennent à la prochaine ouverture.
 
 ```ts
-import { useRestconfSubscription } from "yang-browser-engine/react";
+import { useRestconfSubscription } from "yang-ts/react";
 
 const subscription = useRestconfSubscription({
   client,
@@ -564,7 +564,7 @@ La souscription est créée une fois par ensemble d'options sémantiques (`clien
 Un hook pour valider un corps de réponse GET sans bloquer l'interface : il transforme le corps RFC 7951 en document (adaptateur `yangJsonToDocument`, l'XML est produit dans la tâche) puis le valide via `createYangRunner` — worker quand il est disponible, repli identique sur le thread principal sinon. Un verdict invalide est des **données**, jamais une erreur : il ressort dans `result` avec le statut `done`.
 
 ```ts
-import { useValidatedGetBody } from "yang-browser-engine/react";
+import { useValidatedGetBody } from "yang-ts/react";
 
 const validation = useValidatedGetBody({
   schema: compiledSchema,
@@ -583,7 +583,7 @@ Une validation par ensemble d'options sémantiques : le corps voyage sous une cl
 Un hook pour porter le chemin du nœud de données sélectionné dans l'URL — sans `useSearchParams` ni sa frontière `<Suspense>`, sans routeur, sous n'importe quel `basePath`. Il lit et écrit `window.location` et écoute `popstate` et `hashchange` ; l'écriture empile une entrée d'historique (le bouton retour visite les sélections précédentes). L'état est le chemin du nœud de données tel que `parseRestconfDataPath` le parse — premier segment qualifié du module, clés encodées en pourcentage — jamais l'URL complète : l'origine et la racine vivent dans la configuration d'exécution (voir NEXTJS.md), pas ici.
 
 ```ts
-import { useYangLocation } from "yang-browser-engine/react";
+import { useYangLocation } from "yang-ts/react";
 
 const location = useYangLocation();
 // location.path : le chemin du nœud — ex. "round:site/device=a%2Fb,7" — null si rien de sélectionné
@@ -603,7 +603,7 @@ Le round-trip est garanti : l'état écrit relu donne les mêmes segments via `p
 Une seule balise native pour un nœud adressable par chemin — un `FormField.path` ou un `FormModel.choices[].path`, les mêmes chaînes que la machinerie instance-identifier et `error-path` échangent. `yangFieldSpec` (cœur, barre principale) décide du widget à partir du type YANG résolu et transporte les données de contrainte ; `useYangField` et `<YangField>` (sous-chemin React) rendent ce widget en éléments natifs — zéro style, pas de kit d'UI : le hôte possède la mise en page et l'apparence. Un prop `className` est transmis tel quel au contrôle émis (ou au `<fieldset>` des widgets de groupe) pour que l'hôte puisse l'habiller sans quitter la balise. C'est l'exception délibérée à la couche headless (décision utilisateur 2026-12-08).
 
 ```ts
-import { yangFieldSpec } from "yang-browser-engine";
+import { yangFieldSpec } from "yang-ts";
 
 const spec = yangFieldSpec(model, "/count");
 // spec.widget : "switch" | "presence" | "radio-group" | "select" | "checkbox-group" | "number" | "text" | "unsupported"
@@ -613,7 +613,7 @@ const spec = yangFieldSpec(model, "/count");
 
 ```ts
 import { createElement } from "react";
-import { YangField, useYangField } from "yang-browser-engine/react";
+import { YangField, useYangField } from "yang-ts/react";
 
 // Contrôlée : le hôte garde la valeur, la balise n'en possède pas d'état.
 createElement(YangField, { model, path: "/count", value, onChange: setValue });
@@ -629,7 +629,7 @@ Un chemin nommant une entrée de `model.choices` rend un **sélecteur de cas** (
 `useRestconfTree` lit une liste **paresseusement** : une lecture de liste (`fields=<liste>(<clés…>)` sur la ressource parente — jamais sur la liste elle-même, et jamais `depth=1` qui n'énumère pas les entrées, RFC 8040 §4.8.2/§B.3.2) puis, à la demande, une lecture par entrée. Les options littérales voyagent par clés sérialisées, `client` et `schema` par identité ; chaque lecture porte son propre `AbortController` ; le signal hôte est honoré ; le mode strict et le démontage sont sûrs.
 
 ```ts
-import { useRestconfTree } from "yang-browser-engine/react";
+import { useRestconfTree } from "yang-ts/react";
 
 const { status, entries, refreshList, expand, collapse, refresh } = useRestconfTree({
   client,
@@ -653,7 +653,7 @@ complète le contexte pour les contextes d'opération (`rpc-input`,
 `rpc-output`, `action-input`, `action-output`).
 
 ```ts
-import { buildAccessibleTree, createConstraintEvaluator } from "yang-browser-engine";
+import { buildAccessibleTree, createConstraintEvaluator } from "yang-ts";
 
 const tree = buildAccessibleTree(schema, instanceDoc, { context: "datastore-config" });
 // contextes d'opération : { context: "rpc-input", operation: "shutdown" }
@@ -682,7 +682,7 @@ monté arrive par un **provider injecté par l'hôte** — jamais par un fetch d
 cœur — et répond de façon **synchrone** :
 
 ```ts
-import { validateDataTree } from "yang-browser-engine";
+import { validateDataTree } from "yang-ts";
 
 const mounts = {
   // schéma déjà compilé et mis en cache par l'hôte — voir la section 9.2 ter et quater
@@ -722,7 +722,7 @@ import {
   parseYang,
   yangJsonToDocument,
   YangJsonError,
-} from "yang-browser-engine";
+} from "yang-ts";
 
 const tree2 = yangJsonToDocument(schema, await fetch("/restconf/data/x").then((r) => r.json()), {
   document: new DOMParser().parseFromString("<x/>", "text/xml"),
@@ -757,7 +757,7 @@ Avant tout autre accès, un client détermine où vit l'API RESTCONF : il lit
 `<Link rel='restconf'>` de l'XRD. `discoverRestconfRoot({ baseUrl, fetchImpl?, parseXml? })` fait cela et retourne la racine (ex. `/top/restconf`). Quand la découverte ne peut pas s'exécuter — réseau coupé, réponse non-OK, XML illisible, aucun lien `restconf` — elle retourne `/restconf` (repli documenté) ; deux liens `restconf` ou un `href` d'une autre origine sont des violations du serveur et lèvent une erreur au lieu d'être devinés. Le `parseXml` est injectable pour les hôtes hors navigateur ; sans lui, le navigateur `DOMParser` est utilisé. Avertissement CORS : dans un navigateur, la requête host-meta est cross-origin dès que la page et le serveur diffèrent — elle est bloquée sauf en-têtes CORS permissifs, et la découverte retombe alors sur `/restconf` ; un hôte derrière une racine personnalisée doit fixer la racine explicitement.
 
 ```ts
-import { discoverRestconfRoot } from "yang-browser-engine";
+import { discoverRestconfRoot } from "yang-ts";
 
 const root = await discoverRestconfRoot({ baseUrl: "https://host" });
 const loader = createRestconfModuleLoader({ baseUrl: "https://host", restconfRoot: root });
@@ -772,7 +772,7 @@ Un serveur RESTCONF expose sa librairie de schémas
 change.
 
 ```ts
-import { createRestconfModuleLoader, resolveModuleSet, parseYang } from "yang-browser-engine";
+import { createRestconfModuleLoader, resolveModuleSet, parseYang } from "yang-ts";
 
 const restconfLoader = createRestconfModuleLoader({
   baseUrl: "https://host",                 // origine du serveur
@@ -793,7 +793,7 @@ Une source de schéma injectée complète le chargeur : `schemaSource(module)` e
 Optionnellement, `getSchema: true` active le repli RFC 6022 `get-schema` entre `schemaUrlTemplate` et la sonde `yang?module=` : le chargeur envoie un POST sur `{racine}/operations/ietf-netconf-monitoring:get-schema` avec `identifier` (nom du module), `version` (révision de l'entrée, si connue) et `format: "yang"`, et lit le texte YANG depuis la sortie `data` (`anyxml`) de l'enveloppe `ietf-netconf-monitoring:output`. Le repli n'est actif que si la librairie liste `ietf-netconf-monitoring` comme implémenté (conformité autre qu'`import`) — la détection vient des données, jamais d'un simple drapeau. Une réponse 404/405/501 ou une sortie illisible rend la source indisponible : le module n'est pas chargé et le diagnostic nomme `get-schema` ; aucune exception ne sort du chargeur.
 
 ```ts
-import { createRestconfModuleLoader } from "yang-browser-engine";
+import { createRestconfModuleLoader } from "yang-ts";
 
 const loader = createRestconfModuleLoader({
   baseUrl: "https://host",
@@ -820,7 +820,7 @@ prochaine majeure avec une note de dépréciation unique ; la branche de repli
 `readYangLibraryId(client, { libraryResource?, restconfRoot? })` lit l'identifiant du schéma servi — `content-id` (RFC 8525, `yang-library`) ou `module-set-id` (RFC 7895, `modules-state`) — et retourne `{ id, flavour }` ; `libraryResource: "auto"` (défaut) détecte le format via `yang-library-version` comme le chargeur. `watchYangLibrary(client, { intervalMs?, libraryResource?, restconfRoot?, initialId?, onChange, onError?, signal? })` interroge à intervalle (défaut 60 000 ms, plancher 1 000 ms) et appelle `onChange({ previous, current, flavour })` uniquement sur une différence ultérieure ; sans `initialId`, la première interrogation établit silencieusement la référence, avec `initialId` elle signale immédiatement une différence ; une interrogation en échec va dans `onError` sans être rapportée comme changement et conserve la référence. Renvoie une fonction d'arrêt, aussi liée à `signal` ; aucune interrogation ne chevauche une autre.
 
 ```ts
-import { watchYangLibrary } from "yang-browser-engine";
+import { watchYangLibrary } from "yang-ts";
 
 const stop = watchYangLibrary(client, {
   initialId: embeddedContentId,
@@ -843,7 +843,7 @@ habituelle ; une découverte en échec dégrade silencieusement vers le polling 
 `trigger: false` désactive explicitement le déclencheur.
 
 ```ts
-import { watchYangLibrary } from "yang-browser-engine";
+import { watchYangLibrary } from "yang-ts";
 
 const stop = watchYangLibrary(client, {
   initialId: embeddedContentId,
@@ -865,7 +865,7 @@ import {
   deserializeCompiledSchema,
   findSchemaLibraryMismatches,
   yangLibraryInventory,
-} from "yang-browser-engine";
+} from "yang-ts";
 
 const artifact = await fetch("/schema/yang-schema.json").then((response) => response.json());
 const embedded = deserializeCompiledSchema(artifact);
@@ -895,7 +895,7 @@ les auto-références sont conservées — c'est au compilateur de juger). Le
 chargement lui-même reste au host : les noms sont répondus, jamais récupérés.
 
 ```ts
-import { compileInputsFromInventory, compileYangModules, resolveModuleSet, parseYang } from "yang-browser-engine";
+import { compileInputsFromInventory, compileYangModules, resolveModuleSet, parseYang } from "yang-ts";
 
 const inputs = compileInputsFromInventory(library);
 const deviationModules = [];
@@ -924,7 +924,7 @@ quand une racine n'a pas de `location`, ne peut être récupérée ou parsée, o
 quand la résolution signale un diagnostic ; il n'invente jamais de schéma.
 
 ```ts
-import { compileMountedSchema, createMountedSchemaCache } from "yang-browser-engine";
+import { compileMountedSchema, createMountedSchemaCache } from "yang-ts";
 
 const cache = createMountedSchemaCache();
 const result = await compileMountedSchema(inventory, {
@@ -954,7 +954,7 @@ instance. C'est ce provider qu'on passe à `validateDataTree` dans l'option
 `mounts`.
 
 ```ts
-import { prepareSchemaMounts, validateDataTree } from "yang-browser-engine";
+import { prepareSchemaMounts, validateDataTree } from "yang-ts";
 
 const prepared = await prepareSchemaMounts({
   client, schema, document,
@@ -991,7 +991,7 @@ consomment aucune — et les instances au-delà du budget sont rapportées
 `unavailable` avec le budget nommé, jamais servies :
 
 ```ts
-import { prepareSchemaMounts, validateDataTree } from "yang-browser-engine";
+import { prepareSchemaMounts, validateDataTree } from "yang-ts";
 
 const controller = new AbortController();
 const prepared = await prepareSchemaMounts({
@@ -1020,7 +1020,7 @@ import {
   createRestconfAddRequest,
   createRestconfUpdateRequest,
   createRestconfDeleteRequest,
-} from "yang-browser-engine";
+} from "yang-ts";
 
 const path = [
   { module: "acme-router", name: "interfaces" },
@@ -1068,7 +1068,7 @@ l'équivalence avec `documentToYangJson`.
 module-qualifié attendu d'un corps JSON :
 
 ```ts
-import { readRestconfData } from "yang-browser-engine";
+import { readRestconfData } from "yang-ts";
 
 const interface2 = readRestconfData(await (await send(read)).json(), "acme-router", "interface");
 interface2.speed;
@@ -1093,7 +1093,7 @@ import {
   nodeToRestconfDataPath,
   nodeToXPath,
   readRestconfRpcOutput,
-} from "yang-browser-engine";
+} from "yang-ts";
 
 const shutdown = model.operations.find((operation) => operation.name === "shutdown")!;
 const rpcRequest = createRestconfRpcRequest(shutdown, { reason: "maintenance" });
@@ -1120,7 +1120,7 @@ correspondre structurellement aux ancêtres déclarés de l'action (les clés so
 fournies par instance) ; `createRestconfRpcRequest` refuse toute action.
 
 ```ts
-import { createRestconfActionRequest } from "yang-browser-engine";
+import { createRestconfActionRequest } from "yang-ts";
 
 const rewind = model.operations.find((operation) => operation.name === "rewind")!;
 // rewind vit sous /player/track — le chemin parent porte les clés de l'instance
@@ -1146,7 +1146,7 @@ doivent porter le préfixe `x-`. `buildRestconfFields` assemble une expression
 en parenthèses, continuations `;`).
 
 ```ts
-import { buildRestconfFields, createRestconfGetRequest, createRestconfAddRequest } from "yang-browser-engine";
+import { buildRestconfFields, createRestconfGetRequest, createRestconfAddRequest } from "yang-ts";
 
 const read = createRestconfGetRequest(path, "/restconf", {
   content: "config",
@@ -1161,7 +1161,7 @@ const added = createRestconfAddRequest(parentPath, resource, "/restconf", { inse
 L'inverse des constructeurs existe : `parseRestconfDataPath(url, schema)` transforme une URI de ressource de données (absolue, chemin nu ou forme RFC 8527 `<root>/ds/<datastore>/data/…`) en segments — clés décodées selon le type déclaré (booléen, entier, décimal deviennent des valeurs JS, le reste reste une chaîne), qualification normalisée comme le constructeur (premier segment seulement). Les chemins d'opérations sont refusés. `parseLocationHeader(location, schema)` applique la même logique à l'en-tête `Location` d'une réponse POST/PUT (RFC 8040 §4.4.1).
 
 ```ts
-import { parseLocationHeader, parseRestconfDataPath } from "yang-browser-engine";
+import { parseLocationHeader, parseRestconfDataPath } from "yang-ts";
 
 const segments = parseRestconfDataPath("/restconf/data/acme-router:interfaces/interface=eth0", schema);
 const created = parseLocationHeader(response.headers.get("Location")!, schema);
@@ -1170,7 +1170,7 @@ const created = parseLocationHeader(response.headers.get("Location")!, schema);
 Quand le serveur refuse une édition, l'en-tête d'erreur porte un `error-path` (instance-identifier, RFC 8040 §7). `restconfErrorToFieldPath(model, errorPath)` le résout vers le champ du formulaire visé — chemin nu du champ plus une entrée par liste traversée (clés rapportées par le serveur, valeurs en chaînes) — ou retourne `undefined` quand le chemin ne se parse pas, vise un nœud non-champ ou ne correspond à aucun champ. Les chemins d'exemple du RFC (`/<prefix>:restconf/<prefix>:data/…`) sont acceptés.
 
 ```ts
-import { restconfErrorToFieldPath, RestconfRequestError } from "yang-browser-engine";
+import { restconfErrorToFieldPath, RestconfRequestError } from "yang-ts";
 
 try {
   await client.send(editRequest);
@@ -1186,7 +1186,7 @@ try {
 Pour éditer de façon conditionnelle, `conditionalHeaders(response)` transforme l'`ETag` et le `Last-Modified` d'une lecture en `If-Match` et `If-Unmodified-Since` ; l'édition qui part avec ces en-têtes échoue bruyamment (412 typé) si la ressource a bougé entre la lecture et l'écriture.
 
 ```ts
-import { conditionalHeaders } from "yang-browser-engine";
+import { conditionalHeaders } from "yang-ts";
 
 const read = await client.send(createRestconfGetRequest(path));
 await client.send(editRequest, { headers: conditionalHeaders(read) });
@@ -1195,7 +1195,7 @@ await client.send(editRequest, { headers: conditionalHeaders(read) });
 Pour des éditions atomiques multi-nœuds, `createRestconfYangPatchRequest(edits, options)` construit un `PATCH` en `application/yang-patch+json` (RFC 8072) : chaque édition porte un `edit-id` unique, une opération (`create`, `delete`, `insert`, `merge`, `move`, `replace`, `remove`) et une cible — absolue commençant par `/` dont le premier nœud est de premier niveau pour la cible données (jamais `/` seul), ou `/` (la ressource visée elle-même) ou `/<enfant>…` pour une cible de configuration. `point` est requis pour `insert`|`move` avec `where` `before`|`after` et refusé sinon ; `where` n'existe que pour `insert`|`move` ; `value` est requis pour `create`|`merge`|`replace`|`insert` et refusé pour les autres. Le `patch-id` est obligatoire (traçabilité) ; `targetPath` vise une ressource de configuration (vide = racine données). Le plain PATCH reste la valeur par défaut. `readYangPatchStatus(body)` lit la réponse `yang-patch-status` : `patchId`, `ok` (vrai seulement si le wrapper porte `ok` et qu'aucune erreur globale ou par édition n'existe), `globalErrors` et `edits` (chaque édition porte son `edit-id`, son `ok` et ses erreurs typées) ; retourne `undefined` sans le wrapper.
 
 ```ts
-import { createRestconfYangPatchRequest, readYangPatchStatus } from "yang-browser-engine";
+import { createRestconfYangPatchRequest, readYangPatchStatus } from "yang-ts";
 
 const patch = createRestconfYangPatchRequest([
   { editId: "edit1", operation: "create", target: "/jb:song=Rope", value: { song: [{ index: 7 }] } },
@@ -1223,7 +1223,7 @@ mémoire de l'application (jamais `localStorage`, jamais une variable
 passent par `credentials: "include"`.
 
 ```ts
-import { createRestconfClient, RestconfRequestError } from "yang-browser-engine";
+import { createRestconfClient, RestconfRequestError } from "yang-ts";
 
 const client = createRestconfClient({
   baseUrl: window.location.origin,
@@ -1275,7 +1275,7 @@ l'application (les payloads comme le XML de notification s'analysent avec le
 `DOMParser` de l'hôte).
 
 ```ts
-import { createRestconfNotificationStream } from "yang-browser-engine";
+import { createRestconfNotificationStream } from "yang-ts";
 
 const stream = createRestconfNotificationStream({
   baseUrl: window.location.origin,   // origine ; la racine vit dans restconfRoot
@@ -1327,7 +1327,7 @@ d'attente exponentielle plafonnée que le flux. Il pilote sa propre reconnexion 
 pour le wrapper (qui gère son propre cycle de vie) mais un consommateur autonome.
 
 ```ts
-import { createFetchEventSource } from "yang-browser-engine";
+import { createFetchEventSource } from "yang-ts";
 
 const source = createFetchEventSource({
   url: streamUrl,
@@ -1363,7 +1363,7 @@ attachées (`error.issues`) ; une notification absente du schéma lève
 este structurel.
 
 ```ts
-import { parseRestconfNotification, RestconfNotificationError } from "yang-browser-engine";
+import { parseRestconfNotification, RestconfNotificationError } from "yang-ts";
 
 const notification = parseRestconfNotification(sseData);
 // notification.eventTime, notification.notification, notification.data
@@ -1394,7 +1394,7 @@ réponse non-OK ou un corps illisible lève une erreur. Les lignes sans `name`
 chaîne sont ignorées.
 
 ```ts
-import { discoverSubscribedNotificationStreams } from "yang-browser-engine";
+import { discoverSubscribedNotificationStreams } from "yang-ts";
 
 const streams = await discoverSubscribedNotificationStreams({
   baseUrl: window.location.origin,
@@ -1412,7 +1412,7 @@ identité de la Table 1 ; `errorAppTag` conserve toujours la valeur brute, même
 inconnue. Sans `error-app-tag`, les deux sont `undefined`.
 
 ```ts
-import { createRestconfClient, RestconfRequestError } from "yang-browser-engine";
+import { createRestconfClient, RestconfRequestError } from "yang-ts";
 
 try {
   await client.send(establishSubscriptionRequest);
@@ -1429,7 +1429,7 @@ try {
 `establishRestconfSubscription` envoie le RPC `establish-subscription` de RFC 8650 / RFC 8639 — POST sur `{root}/operations/ietf-subscribed-notifications:establish-subscription` — et lit l'`id` et le `uri` de la réponse HTTP 200 (jamais un 204 : le corps doit porter les deux). L'entrée est aplatie comme dans l'exemple A.1.1 de RFC 8650 : `stream` (obligatoire), puis au choix `stream-xpath-filter`, `stream-subtree-filter` ou `stream-filter-name` (les trois formes de filtre de RFC 8639 §2.4.2), `replay-start-time`, `stop-time` et `encoding`, tous à l'intérieur de `ietf-subscribed-notifications:input`. La sortie est tolérée nue (`{ id, uri }`) ou enveloppée dans `ietf-subscribed-notifications:output` ; si le serveur a revu le début de relecture, `replay-start-time-revision` est renvoyé en `replayStartTimeRevision`. Un `id` non numérique ou un `uri` manquant lève une erreur ; les erreurs RPC arrivent telles quelles via le client (voir les identités typées ci-dessus).
 
 ```ts
-import { establishRestconfSubscription } from "yang-browser-engine";
+import { establishRestconfSubscription } from "yang-ts";
 
 const subscription = await establishRestconfSubscription(client, {
   stream: "NETCONF",
@@ -1446,7 +1446,7 @@ const subscription = await establishRestconfSubscription(client, {
 `createRestconfSubscription` enchaîne l'établissement (ci-dessus) et le GET unique sur l'URI retournée, à travers la couche SSE partagée (rythme plafonné + analyse des trames, pas le transport) : un seul GET par souscription — un second GET simultané serait rejeté par le serveur en 409. La session perdue — échec de transport, flux rompu ou 404 — signifie une **nouvelle** souscription (une souscription dynamique s'achève avec sa session de transport) : chaque tentative passe par l'ordonnanceur rythmé et passe par `connecting → open → reconnecting → closed`. Un 409 sur le GET ressort en `SubscriptionUriInUseError` (champ `uri`) et n'est **jamais** rejoué ; toute autre réponse non-OK ressort via `onError` sans rejeu ; les échecs d'établissement ressortent via `onError` et rejettent `ready` à la première tentative. `close()` annule le GET et appelle `delete-subscription` avec l'`id` courant ; une réponse `no-such-subscription` compte comme succès (le serveur peut déjà l'avoir supprimée), toute autre erreur de suppression va dans `onError` ; l'annulation du signal hôte déclenche la même fermeture. `ready` résout à la première ouverture, rejette sur un échec de la première tentative, et résout si `close()` arrive avant l'ouverture.
 
 ```ts
-import { createRestconfSubscription, SubscriptionUriInUseError } from "yang-browser-engine";
+import { createRestconfSubscription, SubscriptionUriInUseError } from "yang-ts";
 
 const subscription = createRestconfSubscription({
   client,
@@ -1472,7 +1472,7 @@ Deux helpers ferment la boucle des souscriptions dynamiques de RFC 8650 / RFC 86
 - `deleteRestconfSubscription(client, { id, restconfRoot? })` envoie uniquement le `id` obligatoire ; les erreurs ressortent telles quelles — c'est à l'appelant de décider (`close()` avale seulement un `no-such-subscription` idempotent).
 
 ```ts
-import { modifyRestconfSubscription, deleteRestconfSubscription } from "yang-browser-engine";
+import { modifyRestconfSubscription, deleteRestconfSubscription } from "yang-ts";
 
 await modifyRestconfSubscription(client, {
   id: subscription.subscriptionId,
@@ -1526,7 +1526,7 @@ source pour le fallback) et `yang-manifest.json` (inventaire nom/révision/
 namespace/fichier).
 
 ```sh
-npx yang-browser-engine precompile yang/*.yang --features acme-router:dual-stack --out dist/schema
+npx yang-ts precompile yang/*.yang --features acme-router:dual-stack --out dist/schema
 ```
 
 Codes de sortie : `0` OK, `1` usage ou fichier manquant, `2` diagnostics YANG/
@@ -1542,7 +1542,7 @@ valeurs non finies sont des erreurs, pas des omissions) — parfait pour un
 autolog en `localStorage`, cachez le prototypage suivant :
 
 ```ts
-import { deserializeCompiledSchema, serializeCompiledSchema } from "yang-browser-engine";
+import { deserializeCompiledSchema, serializeCompiledSchema } from "yang-ts";
 
 const response = await fetch("/schema/yang-schema.json");
 const schema = deserializeCompiledSchema(await response.json());
@@ -1563,7 +1563,7 @@ de marqueur peut être surchargé (`--marker <texte>`) et un `basePath` passé
 manquant, `2` constats d'audit.
 
 ```sh
-npx yang-browser-engine check-export out --expected-chunks 2
+npx yang-ts check-export out --expected-chunks 2
 ```
 
 ## 12. Ce que le projet ne fait pas (et où chercher)

@@ -1,6 +1,6 @@
 /**
  * Stage 10.5.5 — `auditStaticExport(outDir, { budgetBytes?, marker?, basePath? })`:
- * the static-export audit shipped as `yang-browser-engine check-export`. A
+ * the static-export audit shipped as `yang-ts check-export`. A
  * static export must be server-free: no server runtime artifacts anywhere in
  * the tree, exactly one dynamically split engine chunk within the raw-size
  * budget, and no engine code in the prerendered HTML or its initial chunks.

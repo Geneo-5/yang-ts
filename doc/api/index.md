@@ -1,4 +1,4 @@
-# Core — `yang-browser-engine`
+# Core — `yang-ts`
 
 The browser-first YANG 1.1 engine. Accepts module text and configuration;
 transport and UI stay at the edges. No Node, no network at import time —
@@ -11,13 +11,13 @@ Reference (generated from the commented sources, signature-level):
 ## Install
 
 ```sh
-npm install yang-browser-engine
+npm install yang-ts
 ```
 
 Import from the root — no sub-path needed for the core:
 
 ```ts
-import { parseYang, resolveModuleSet, compileYangModules } from 'yang-browser-engine';
+import { parseYang, resolveModuleSet, compileYangModules } from 'yang-ts';
 ```
 
 ## The pipeline, end to end
@@ -82,4 +82,4 @@ a server's library: `discoverRestconfRoot` / `readSchemaMounts` /
 - Conformance is **partial** in places — see
   [`../CONFORMANCE.md`](../CONFORMANCE.md) before trusting a row.
 
-Signature-level surface: [yang-browser-engine.api.md](./yang-browser-engine.api.md).
+Signature-level surface: [yang-ts.api.md](./yang-ts.api.md).
