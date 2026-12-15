@@ -35,6 +35,9 @@ export interface YangRuntimeConfig {
 const KNOWN_KEYS = ["restconfOrigin", "restconfRoot", "schemaUrl"] as const;
 
 /** Validate and normalize a raw runtime-config object.
+ *
+ * @param value - Raw parsed JSON (any shape) to validate.
+ * @returns - Normalized config: absent keys stay absent; origins canonicalized, roots made absolute and trailing-slash-free, schema URLs routed through `yangAssetUrl`.
  * @public
  */
 export function parseYangRuntimeConfig(value: unknown): YangRuntimeConfig {
@@ -217,6 +220,10 @@ async function parseAndResolve(
 }
 
 /** Fetch and resolve the runtime config file against the defaults.
+ *
+ * @param url - Optional explicit config-file URL; absent = the inlined `yangAssetUrl("yang-config.json", { basePath })`.
+ * @param options - Injected fetch, basePath override and explicit origin; absent = ambient fetch + inlined basePath + browser origin.
+ * @returns - Resolved config: `restconfOrigin` always present, `restconfRoot` defaults to `/restconf`, `schemaUrl` absent when the file carries none.
  * @public
  */
 export async function loadYangRuntimeConfig(

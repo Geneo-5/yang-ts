@@ -93,6 +93,9 @@ interface PendingTask {
 }
 
 /** Create a long-lived task runner (worker or main-thread fallback).
+ *
+ * @param options - `worker` (absent → tasks run on the main thread) plus `parseXml` for instance XML.
+ * @returns - Long-lived runner: `submit`/`cancel` per task, settling as results, errors or cancellations.
  * @public
  */
 export function createYangRunner(options: YangRunnerOptions): YangRunner {

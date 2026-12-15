@@ -8,6 +8,10 @@
  * Takes a path relative to `public/` and returns `<basePath>/<path>` with no
  * scheme or origin — no double slash; an empty basePath gives `/<path>`. An
  * absolute `http(s)://` or protocol-relative URL passes through untouched.
+ *
+ * @param path - Asset path relative to `public/`; absolute `http(s)://` and protocol-relative URLs pass through untouched.
+ * @param options - `basePath` override; absent = the inlined `NEXT_PUBLIC_BASE_PATH` (empty off-Next hosts).
+ * @returns - `<basePath>/<path>` with no double slash; absolute URLs returned unchanged.
  * @public
  */
 export function yangAssetUrl(

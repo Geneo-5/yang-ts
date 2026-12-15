@@ -36,6 +36,9 @@ import type {
 import { useYangSchema } from "./provider.js";
 
 /** Form metadata of the current schema; `undefined` while loading/errored.
+ *
+ * @param options - `module`/`modules` filter for the form model; absent = the whole schema.
+ * @returns - Form metadata of the current schema; `undefined` while loading/errored.
  * @public
  */
 export function useFormModel(
@@ -56,6 +59,11 @@ export function useFormModel(
 }
 
 /** Form-level validation of one field value; `undefined` without a field.
+ *
+ * @param field - The field to validate; absent → `undefined`.
+ * @param value - Raw field value.
+ * @param crossReference - Optional cross-field reference; absent = field-local validation only.
+ * @returns - Validation verdict; `undefined` without a field.
  * @public
  */
 export function useFieldValidation(
@@ -70,6 +78,10 @@ export function useFieldValidation(
 }
 
 /** Tree-level validation of an instance document against the provider's schema.
+ *
+ * @param instance - RFC 7951 XML document to validate; absent → `undefined`.
+ * @param options - `includeState`/`mounts`/`signal`/`deadlineMs` passthrough to `validateDataTree`.
+ * @returns - Tree-level verdict; `undefined` while loading/errored or without an instance.
  * @public
  */
 export function useDataValidation(
@@ -93,6 +105,11 @@ export function useDataValidation(
 }
 
 /** Contextual candidates for one node path (enum/bits/boolean domains).
+ *
+ * @param instance - RFC 7951 XML document.
+ * @param path - Node path to compute candidates for; absent → `undefined`.
+ * @param options - `bitsSelection`/`signal`/`deadlineMs` passthrough to `evaluateCandidates`.
+ * @returns - Contextual candidates; `undefined` while loading/errored or without instance/path.
  * @public
  */
 export function useCandidates(
@@ -163,6 +180,11 @@ interface RawRead {
 }
 
 /** GET a RESTCONF data resource with loading/error state and an explicit `refetch`.
+ *
+ * @param client - RESTCONF client; absent → idle state.
+ * @param path - Path segments to the resource (keys / leaf-list values included).
+ * @param options - `resource`/`select` extraction, `send` options, `restconfRoot` and `query` for the GET.
+ * @returns - Loading/error/data state plus an explicit `refetch`.
  * @public
  */
 export function useRestconfResource(

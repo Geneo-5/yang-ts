@@ -109,6 +109,10 @@ function libraryId(
  * `undefined` when the instance carries no library data (every probe 404s —
  * including a fixed `libraryResource`); any other failure propagates, so the
  * preparation step can map it to `unavailable` with the reason.
+ * @param client - The RESTCONF client used to probe the instance.
+ * @param instancePath - The mount-point instance path to read.
+ * @param options - Optional library resource, datastore and cancellation signal.
+ * @returns The mounted YANG library, or `undefined` when the instance carries none.
  * @public
  */
 export async function readMountedYangLibrary(

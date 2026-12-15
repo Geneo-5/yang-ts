@@ -10,7 +10,9 @@
     "enabled": false
   },
   "docModel": {
-    "enabled": false
+    "enabled": true,
+    "apiJsonFilePath": "<projectFolder>/temp/doc-model/yang-browser-engine.api.json",
+    "projectFolderUrl": "https://github.com/Geneo-5/yang-ts/tree/main"
   },
   "tsdocMetadata": {
     "enabled": false

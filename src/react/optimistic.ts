@@ -153,6 +153,10 @@ function visitScope(
 }
 
 /** Validate submitted values against the model's fields (local pass).
+ *
+ * @param fields - Model fields to validate.
+ * @param values - Submitted values.
+ * @returns - Local verdict: `status` (`valid` | `indeterminate` | `invalid`) plus the problems found.
  * @public
  */
 export function validateOptimisticValues(
@@ -517,6 +521,9 @@ function errorOutcome(
 }
 
 /** Submit form values optimistically with local validation and reconciliation.
+ *
+ * @param options - `client`/`model`/`resource`/`path`/`method`/`schema`/`etag`/`headers`/`signal`/`onIndeterminate`.
+ * @returns - Lifecycle state plus `submit(values, submitOptions?)`.
  * @public
  */
 export function useOptimisticEdit(options: OptimisticEditOptions) {

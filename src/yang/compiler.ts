@@ -756,6 +756,9 @@ function applyOperationAugments(
 }
 
 /** Compile a resolved module set into a {@link CompiledYangSchema} — the single entry point of the YANG pipeline.
+ * @param moduleSet - The resolved module set to compile.
+ * @param options - Enabled feature identifiers and an untrusted-module resource budget.
+ * @returns The compiled schema; inspect `schema.diagnostics` before relying on it.
  * @public
  * @remarks
  * Compiles a resolved module set into a `CompiledYangSchema` ready for validation and forms. Inspect `schema.diagnostics` before relying on it.

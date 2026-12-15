@@ -81,6 +81,9 @@ function xpathString(value: string): string {
 }
 
 /** Convert a schema-node path to an absolute YANG XPath expression.
+ * @param contextModule - The module whose prefix drives the XPath expression.
+ * @param path - The schema-node path segments to convert.
+ * @returns The absolute YANG XPath expression.
  * @public
  */
 export function nodeToXPath(
@@ -119,7 +122,9 @@ function encodeKeyValue(value: RestconfScalar): string {
 /**
  * Convert schema/data path segments to an RFC 8040 data resource URI path.
  * This is a RESTCONF URI, not an XPath expression.
- 
+ * @param path - The schema/data path segments to convert.
+ * @param restconfRoot - The RESTCONF root prefix (default `/restconf`).
+ * @returns The RFC 8040 data resource URI path.
  * @public
  */
 export function nodeToRestconfDataPath(
@@ -206,6 +211,10 @@ function schemaChild(
  * builtins become JS values, everything else stays a string. Output normalizes
  * like the builder — qualification on the first segment only, module carried
  * on every segment.
+ * @param url - The RESTCONF data-resource URI (absolute URL, bare path or RFC 8527 datastore form).
+ * @param schema - The compiled schema used to resolve segments back to nodes.
+ * @param restconfRoot - The RESTCONF root prefix (default `/restconf`).
+ * @returns The parsed path segments, or throws when the URI cannot be resolved.
  * @public
  */
 export function parseRestconfDataPath(
@@ -324,6 +333,10 @@ function parseDataPathSegment(
 }
 
 /** Parse a POST/PUT `Location` header back into path segments (RFC 8040 §4.4.1).
+ * @param location - The `Location` header value to parse.
+ * @param schema - The compiled schema used to resolve segments back to nodes.
+ * @param restconfRoot - The RESTCONF root prefix (default `/restconf`).
+ * @returns The parsed path segments.
  * @public
  */
 export function parseLocationHeader(
@@ -335,6 +348,10 @@ export function parseLocationHeader(
 }
 
 /** Build a RFC 8527 datastore resource path, optionally followed by a data-node path.
+ * @param datastore - The datastore qualifier (e.g. `ietf-datastores:running`).
+ * @param path - Optional data-node path appended after the datastore segment.
+ * @param restconfRoot - The RESTCONF root prefix (default `/restconf`).
+ * @returns The RFC 8527 datastore resource path.
  * @public
  */
 export function nodeToRestconfDatastorePath(
@@ -356,6 +373,9 @@ export function nodeToRestconfDatastorePath(
 }
 
 /** RFC 8040 operation resource for a YANG rpc statement.
+ * @param operation - The RPC operation whose resource is built.
+ * @param restconfRoot - The RESTCONF root prefix (default `/restconf`).
+ * @returns The `/operations/<module>:<name>` resource path.
  * @public
  */
 export function restconfRpcPath(
@@ -471,6 +491,8 @@ function isValidFieldsExpr(expr: string): boolean {
 }
 
 /** Build a RFC 8040 §4.8.3 `fields` expression from a list of selections (paths or sub-selectors).
+ * @param selections - Field paths or sub-selectors to join.
+ * @returns The `fields` expression value.
  * @public
  */
 export function buildRestconfFields(selections: readonly string[]): string {
@@ -700,6 +722,13 @@ export interface RestconfDataRequest {
 }
 
 /** Prepare RFC 8527 datastore operations. HEAD is useful for NMDA capability probing.
+ * @param method - The HTTP method (HEAD, GET, POST, PUT, PATCH, DELETE).
+ * @param datastore - The datastore qualifier (e.g. `ietf-datastores:operational`).
+ * @param path - Optional data-node path within the datastore.
+ * @param resource - Optional resource to carry in the body (POST/PUT/PATCH).
+ * @param query - Optional query parameters.
+ * @param restconfRoot - The RESTCONF root prefix (default `/restconf`).
+ * @returns The prepared data request.
  * @public
  */
 export function createRestconfDatastoreRequest(
@@ -774,6 +803,8 @@ function validateDatastoreRequest(
 }
 
 /** Probe whether a server exposes the mandatory NMDA operational datastore (RFC 8527 §2).
+ * @param restconfRoot - The RESTCONF root prefix (default `/restconf`).
+ * @returns A HEAD request against the operational datastore root.
  * @public
  */
 export function createRestconfNmdaProbeRequest(
@@ -834,6 +865,10 @@ function dataEnvelope(
 }
 
 /** Prepare a GET request for a data resource or collection.
+ * @param path - The data resource path (empty = the RESTCONF root).
+ * @param restconfRoot - The RESTCONF root prefix (default `/restconf`).
+ * @param query - Optional query parameters.
+ * @returns The prepared GET request.
  * @public
  */
 export function createRestconfGetRequest(
@@ -929,6 +964,11 @@ function qualifiedKeyRefs(listNode: CompiledSchemaNode): string[] {
 }
 
 /** Build an RFC 8040 listing-read request — fields expression owned by the read, depth rides the host query.
+ * @param parentPath - The path of the parent node holding the list.
+ * @param list - The list name to read.
+ * @param schema - The compiled schema used to resolve the list node.
+ * @param options - Root, content and host query parameters (`fields` is refused — the read owns it).
+ * @returns The prepared listing-read request.
  * @public
  */
 export function createRestconfListingRequest(
@@ -1054,6 +1094,10 @@ function locateListMember(
 }
 
 /** Read and decode a listing-read response into key-aligned entries — incomplete entries kept, never repaired.
+ * @param body - The parsed listing response body.
+ * @param list - The list name the body carries.
+ * @param schema - The compiled schema used to align entries to keys.
+ * @returns Key-aligned list entries (incomplete entries kept).
  * @public
  */
 export function readRestconfListEntries(
@@ -1094,6 +1138,11 @@ export function readRestconfListEntries(
 }
 
 /** Create a child resource by POSTing it to its parent resource (RFC 8040 §4.4.1).
+ * @param parentPath - The path of the parent resource.
+ * @param resource - The child resource (module, name and data) to create.
+ * @param restconfRoot - The RESTCONF root prefix (default `/restconf`).
+ * @param query - Optional query parameters.
+ * @returns The prepared POST request.
  * @public
  */
 export function createRestconfAddRequest(
@@ -1113,6 +1162,10 @@ export function createRestconfAddRequest(
 }
 
 /** Delete the target data resource (RFC 8040 §4.7).
+ * @param path - The data resource path to delete.
+ * @param restconfRoot - The RESTCONF root prefix (default `/restconf`).
+ * @param query - Optional query parameters.
+ * @returns The prepared DELETE request.
  * @public
  */
 export function createRestconfDeleteRequest(
@@ -1133,6 +1186,11 @@ export function createRestconfDeleteRequest(
 }
 
 /** Create or replace the target data resource using PUT (RFC 8040 §4.5).
+ * @param path - The data resource path to create or replace.
+ * @param resource - The resource (module, name and data) to carry.
+ * @param restconfRoot - The RESTCONF root prefix (default `/restconf`).
+ * @param query - Optional query parameters.
+ * @returns The prepared PUT request.
  * @public
  */
 export function createRestconfSetRequest(
@@ -1157,6 +1215,11 @@ export function createRestconfSetRequest(
 /**
  * Merge supplied nodes into an existing data resource using plain PATCH.
  * RESTCONF POST creates a child resource; PATCH is the partial update method.
+ * @param path - The data resource path to merge into.
+ * @param resource - The resource (module, name and data) to merge.
+ * @param restconfRoot - The RESTCONF root prefix (default `/restconf`).
+ * @param query - Optional query parameters.
+ * @returns The prepared PATCH request.
  * @public
  */
 export function createRestconfUpdateRequest(
@@ -1179,6 +1242,10 @@ export function createRestconfUpdateRequest(
 }
 
 /** Extract one module-qualified node from a RESTCONF JSON response body.
+ * @param response - The parsed RESTCONF response body.
+ * @param module - The module qualifier of the node to extract.
+ * @param name - The node name to extract.
+ * @returns The extracted node value, or `undefined` when absent.
  * @public
  */
 export function readRestconfData(
@@ -1221,6 +1288,12 @@ function validateActionParentPath(
 }
 
 /** Build an RFC 8040 action request — POST to the action resource, with the parent path folded in.
+ * @param operation - The action operation to invoke.
+ * @param parentPath - The path of the parent node holding the action.
+ * @param input - Optional input object (required when the action declares an input).
+ * @param restconfRoot - The RESTCONF root prefix (default `/restconf`).
+ * @param query - Optional query parameters.
+ * @returns The prepared action request.
  * @public
  */
 export function createRestconfActionRequest(
@@ -1259,6 +1332,11 @@ export function createRestconfActionRequest(
 }
 
 /** Prepare an RFC 8040 JSON RPC request body; it does not send the request.
+ * @param operation - The RPC operation to invoke.
+ * @param input - Optional input object (required when the RPC declares an input).
+ * @param restconfRoot - The RESTCONF root prefix (default `/restconf`).
+ * @param query - Optional query parameters.
+ * @returns The prepared RPC request.
  * @public
  */
 export function createRestconfRpcRequest(
@@ -1294,6 +1372,9 @@ export function createRestconfRpcRequest(
 }
 
 /** Extract the RFC 8040 JSON output wrapper from a successful RPC response.
+ * @param operation - The RPC operation whose output wrapper is extracted.
+ * @param response - The parsed RPC response body.
+ * @returns The output object, or `undefined` when the operation has no output or the body carries none.
  * @public
  */
 export function readRestconfRpcOutput(

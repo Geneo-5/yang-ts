@@ -226,6 +226,9 @@ function parseMountPoint(row: unknown, index: number): SchemaMountEntry {
  * Read and type /schema-mounts through a RESTCONF client. A missing container
  * (404) answers with no mounts; any other failure propagates. Malformed
  * payloads throw — a helper must not invent entries.
+ * @param client - The RESTCONF client used to read /schema-mounts.
+ * @param options - Optional resource path and cancellation signal.
+ * @returns The schema-mounts result (mounts, or an honest empty verdict).
  * @public
  */
 export async function readSchemaMounts(

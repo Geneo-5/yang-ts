@@ -43,6 +43,9 @@ export interface YangProviderProps {
 const YangSchemaContext = createContext<YangSchemaState | undefined>(undefined);
 
 /** Exposes a compiled schema; initialization happens in an effect, never in render.
+ *
+ * @param props - `schema` (exposed from the first render) or `compile` (run in an effect; stale runs dropped) plus `children`.
+ * @returns - Context provider element.
  * @public
  */
 export function YangProvider(props: YangProviderProps): ReactElement {
@@ -94,6 +97,8 @@ export function YangProvider(props: YangProviderProps): ReactElement {
 }
 
 /** Current schema state; using hooks outside a provider reports an explicit error state.
+ *
+ * @returns - `{ status: "loading" }` | `{ status: "ready"; schema }` | `{ status: "error"; error }`.
  * @public
  */
 export function useYangSchema(): YangSchemaState {

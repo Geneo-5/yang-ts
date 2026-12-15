@@ -364,6 +364,9 @@ function validateBody(
 }
 
 /** Decode a raw notification payload into its event time, qualified name and payload — validating against the schema when one is supplied. Throws {@link RestconfNotificationError}.
+ * @param data - The raw notification payload (JSON string or parsed object).
+ * @param options - Optional schema to validate against and other decode options.
+ * @returns The decoded notification (event time, qualified name, payload).
  * @public
  */
 export function parseRestconfNotification(
@@ -537,6 +540,8 @@ const joinUrl = (base: string, path: string): string =>
   `${base.replace(/\/+$/, "")}/${path.replace(/^\/+/, "")}`;
 
 /** Open an SSE notification stream against a RESTCONF server — discovery, connection and teardown, with reconnect and query support.
+ * @param options - Base URL, stream selection, reconnect policy and cancellation signal.
+ * @returns The notification stream (events, errors, teardown).
  * @public
  * @remarks
  * Opens a subscribed-notifications stream against a RESTCONF endpoint.

@@ -79,6 +79,9 @@ function parseInstanceIdentifier(
  * `undefined` when the path cannot be parsed, ends at a non-field node, or
  * matches no form field. Choice/case segments are transparent, exactly as in
  * the form model's bare paths.
+ * @param model - The form model whose fields are matched against the error path.
+ * @param errorPath - The RFC 8040 §7 `error-path` to resolve.
+ * @returns The target field path plus list-entry predicates, or `undefined` when unresolvable.
  * @public
  */
 export function restconfErrorToFieldPath(

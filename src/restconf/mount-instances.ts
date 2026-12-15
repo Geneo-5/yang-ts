@@ -128,6 +128,9 @@ function segmentOf(
  * `segments` is `undefined` once an ancestor's keys could not be read: every
  * descendant is still discovered, but its path stays undefined with the
  * ancestor's reason — never a guessed one.
+ * @param schema - The compiled schema whose mount points are walked.
+ * @param document - The XML `Document` to discover instances in.
+ * @returns The discovered mount-point instances (segments may be `undefined` with a reason).
  * @public
  */
 export function discoverMountPointInstances(

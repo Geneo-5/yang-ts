@@ -401,6 +401,8 @@ function buildReport(
 }
 
 /** Discover mount-point instances, compile their libraries and build a synchronous provider for `validateDataTree` — honest verdicts, never silent passes.
+ * @param options - Client, parent schema, operational document, optional NMDA datastore and signal.
+ * @returns The synchronous provider plus the per-instance report.
  * @public
  */
 export async function prepareSchemaMounts(

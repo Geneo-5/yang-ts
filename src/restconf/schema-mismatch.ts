@@ -83,6 +83,9 @@ const revisionOf = (module: YangModule): string | undefined =>
  * decided what it needs, and imports constrain form building nothing.
  * The page decides what to do — switch to the discovered-schema loader
  * path, warn, or refuse.
+ * @param schema - The precompiled bundle schema to compare against.
+ * @param inventory - The device's reported module inventory.
+ * @returns One entry per actionable difference (revision, dropped module, missing implement).
  * @public
  */
 export function findSchemaLibraryMismatches(

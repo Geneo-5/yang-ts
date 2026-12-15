@@ -183,6 +183,8 @@ export interface YangLibraryInventory {
  * inside each `module` — and RFC 8525 also inside each `import-only-module`
  * — row, and RFC 8525 lists import-only modules under their own
  * `import-only-module` list; both are flattened into the inventory.
+ * @param payload - The RESTCONF yang-library response body (any supported shape).
+ * @returns The flattened library inventory (modules, features, deviations).
  * @public
  */
 export function yangLibraryInventory(payload: unknown): YangLibraryInventory {
@@ -286,6 +288,8 @@ export interface InventoryCompileInputs {
  * feature defined in an included submodule is keyed by the parent module)
  * and the deviation module names to load alongside the implement modules.
  * Loading itself is the host's job: the names are answered, never fetched.
+ * @param inventory - The library inventory to derive compiler inputs from.
+ * @returns The enabled-features set and deviation module names.
  * @public
  */
 export function compileInputsFromInventory(
@@ -518,6 +522,8 @@ async function detectLibraryFlavour(
  * `loadModule` uses — so hosts that need features, deviations or revision
  * mismatches (10.2.1, 10.2.2) share one request instead of fetching the
  * library a second time.
+ * @param options - Base URL, mount kind, fetch injection and schema template.
+ * @returns A `YangModuleLoader` plus an `inventory()` accessor sharing one cached request.
  * @public
  */
 export function createRestconfModuleLoader(

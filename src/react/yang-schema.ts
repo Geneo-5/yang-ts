@@ -221,6 +221,9 @@ function errorState(
 }
 
 /** Discover the server, load its YANG Library and compile the root module.
+ *
+ * @param options - `baseUrl`/`rootSource`/`restconfRoot`/`libraryResource`/`fetchImpl`/`parseXml`/`schemaSource`/`schemaUrlTemplate`/`getSchema`/`signal`/`budget`.
+ * @returns - Discovery/compile state (`loading` | `ready` | `error`).
  * @public
  */
 export function useYangRestconfSchema(

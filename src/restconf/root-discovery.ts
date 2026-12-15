@@ -103,6 +103,8 @@ function resolveHref(link: Element, base: URL): string {
 }
 
 /** Discover the RESTCONF root from the server's host-meta (`/.well-known/host-meta`) — falls back to `/restconf` honestly when discovery is impossible.
+ * @param options - Server origin, fetch injection and XML parser.
+ * @returns The discovered RESTCONF root (`/restconf` fallback when discovery is impossible).
  * @public
  */
 export async function discoverRestconfRoot(

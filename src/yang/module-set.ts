@@ -422,6 +422,10 @@ function finalDeadlineDiagnostic(
 }
 
 /** Resolve a transitive module and submodule closure without depending on browser transport APIs.
+ * @param roots - The root modules whose closure is resolved.
+ * @param loader - Async loader that fetches a module by name.
+ * @param constraints - Resource budget and cancellation signal.
+ * @returns The resolved module set (roots, modules, submodules, diagnostics).
  * @public
  * @remarks
  * Resolves the transitive closure of `roots`: every module referenced by a root is loaded through `loader` until no new module appears. Enforces the node budget via `constraints.budget`.

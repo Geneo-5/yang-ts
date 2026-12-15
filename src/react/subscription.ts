@@ -134,6 +134,9 @@ function subscriptionOptions(
 }
 
 /** Establish a RESTCONF subscription and buffer its notifications.
+ *
+ * @param options - `baseUrl`/`restconfRoot`/`filter`/`encoding`/`bufferSize`/`reconnect`/`query`/`fetchImpl`/`stream`/`createEventSource`/`signal`.
+ * @returns - Bounded notification buffer plus state-change buffer, subscription id/uri and a `close()`.
  * @public
  */
 export function useRestconfSubscription(

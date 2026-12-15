@@ -157,6 +157,10 @@ export interface InstanceValidationOptions {
  * Elements outside the effective schema are invisible to the pass. Nodes
  * gated by a `when` whose condition cannot be proven for absent data make the
  * result indeterminate instead of false positives.
+ * @param schema - The compiled schema to validate against.
+ * @param instance - The XML `Document` to validate.
+ * @param options - Validation options (e.g. whether state nodes are included).
+ * @returns The validation verdict: status plus issues.
  * @public
  * @remarks
  * Validates an XML `Document` against a compiled schema. Never throws for invalid data — inspect `result.status` and `result.issues` instead.

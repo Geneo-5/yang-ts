@@ -30,6 +30,10 @@ function choicesOf(model: FormModel): Map<string, Map<string, string>> {
  * The fields to render for the current case selection: always-on fields plus
  * the fields of each selected case. An unknown choice path or case name is a
  * binding bug and throws (fail loudly instead of silently hiding fields).
+ *
+ * @param model - The form model to filter.
+ * @param selected - Choice path → case name selections; absent = no selections (always-on fields only).
+ * @returns - The fields active under the given case selections.
  * @public
  * @remarks
  * Returns the fields active under the given case selections.
@@ -69,6 +73,10 @@ export function activeCaseFields(
  * (mandatory, list keys) plus the mandatory leaves of the selected cases'
  * own `requiredFieldPaths` (RFC 7950 §7.9: only the active case's mandatory
  * leaves must be present).
+ *
+ * @param model - The form model to read.
+ * @param selected - Choice path → case name selections; absent = no selections.
+ * @returns - Required value paths: always-required fields plus the selected cases' mandatory leaves.
  * @public
  */
 export function activeRequiredValues(
@@ -92,6 +100,10 @@ export function activeRequiredValues(
 }
 
 /** The fields of every entry of one list, in path order (full paths, `[*]` included).
+ *
+ * @param model - The form model to read.
+ * @param listPath - Full path of the list (e.g. `/oven/items[*]`).
+ * @returns - The fields under the list, in path order; throws when the list is unknown or childless.
  * @public
  */
 export function listEntryFields(
@@ -109,6 +121,11 @@ export function listEntryFields(
 }
 
 /** The entry record at `index` (the values map's own contract); missing entry = `{}`.
+ *
+ * @param values - The values map.
+ * @param listPath - Full path of the list.
+ * @param index - Entry index; missing entry = `{}`.
+ * @returns - The entry record at `index`; throws when the list value is not an array.
  * @public
  */
 export function listEntryValues(
@@ -132,6 +149,12 @@ export function listEntryValues(
  * Replace (or append, when `index === entries.length`) one entry record and
  * return a NEW values map — the input is never mutated, so React state can
  * treat the result as the next snapshot.
+ *
+ * @param values - The values map (never mutated).
+ * @param listPath - Full path of the list.
+ * @param index - Entry index; `entries.length` appends.
+ * @param entry - The replacement entry record.
+ * @returns - A NEW values map with the entry replaced/appended.
  * @public
  */
 export function withListEntry(

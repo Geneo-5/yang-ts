@@ -165,6 +165,9 @@ function goneExpansion(error: unknown): RestconfTreeExpansion {
 }
 
 /** Enumerate a RESTCONF list and expand entries on demand.
+ *
+ * @param options - `client`/`schema`/`parentPath`/`list`/`content`/`query`/`restconfRoot`/`signal`.
+ * @returns - Listing state plus per-entry expansions and `refreshList`/`expand`/`collapse`/`refresh`.
  * @public
  */
 export function useRestconfTree(

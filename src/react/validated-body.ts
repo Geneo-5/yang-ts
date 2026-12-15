@@ -57,6 +57,9 @@ export interface ValidatedGetBodyState {
 }
 
 /** Validate an RFC 7951 body against a compiled schema (main thread or worker).
+ *
+ * @param options - `schema`/`body`/`worker`/`parseXml`/`includeState`/`mounts`/`signal`/`deadlineMs`.
+ * @returns - Validation state plus a `cancel()`.
  * @public
  */
 export function useValidatedGetBody(

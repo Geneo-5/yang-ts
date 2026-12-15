@@ -519,6 +519,11 @@ function evaluateOneCandidate(
 }
 
 /** Evaluate every candidate value of a node against must/when constraints — allowed, blocked or indeterminate, never silently passed.
+ * @param schema - The compiled schema whose nodes carry the constraints.
+ * @param instance - The XML `Document` providing the instance context.
+ * @param path - The schema path of the node whose candidates are evaluated.
+ * @param options - Candidate evaluation options.
+ * @returns The candidate verdict: allowed, blocked or indeterminate values with reasons.
  * @public
  * @remarks
  * Evaluates which choice/case candidates apply at `path` in `instance`.

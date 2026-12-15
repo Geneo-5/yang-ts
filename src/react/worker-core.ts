@@ -32,6 +32,9 @@ export interface YangTaskEnvironment {
 }
 
 /** Compiled schema (incl. diagnostics) for a set of inline sources.
+ *
+ * @param request - `sources` (complete YANG texts)/`enabledFeatures`/`maxSchemaNodes`.
+ * @returns - `{ schema, diagnostics }`.
  * @public
  */
 export async function compileSources(
@@ -116,6 +119,10 @@ async function handleCandidates(
 }
 
 /** Dispatch one request to the engine; throws on unknown kinds (protocol bugs are loud).
+ *
+ * @param request - Worker request (`compile`/`validate`/`candidates`/`form-model`/`validate-json`/`cancel`).
+ * @param env - `parseXml` plus optional cooperative `signal`.
+ * @returns - Task result: schema+diagnostics, validation verdict, candidates, form model…
  * @public
  */
 export async function handleYangTask(

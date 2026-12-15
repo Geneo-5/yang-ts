@@ -196,6 +196,9 @@ function validatePatchOptions(
 }
 
 /** Build an RFC 8072 yang-patch request from validated edits.
+ * @param edits - The validated yang-patch edits to carry.
+ * @param options - Target path, patch id and comment.
+ * @returns The prepared yang-patch request.
  * @public
  */
 export function createRestconfYangPatchRequest(
@@ -410,6 +413,8 @@ function statusWrapper(body: unknown): Record<string, unknown> | undefined {
 }
 
 /** Read a yang-patch-status reply; undefined when the wrapper is absent.
+ * @param body - The parsed yang-patch-status response body.
+ * @returns The patch status, or `undefined` when the wrapper is absent.
  * @public
  */
 export function readYangPatchStatus(

@@ -76,6 +76,10 @@ function applyBasePath(config: YangNextConfig, basePath: string): void {
 }
 
 /** Wire a static-export Next.js config for the engine (images unoptimized, basePath propagation).
+ *
+ * @param nextConfig - The caller's Next.js config; copied, never mutated in place.
+ * @param options - `basePath` propagation and `trailingSlash` forwarding; absent = no propagation.
+ * @returns - A new config with `output: "export"`, `images.unoptimized: true` and propagated `basePath`/`assetPrefix`/`NEXT_PUBLIC_BASE_PATH`; everything else passes through untouched.
  * @public
  */
 export function withYangEngine(

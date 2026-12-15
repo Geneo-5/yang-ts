@@ -48,6 +48,9 @@ export interface ConstraintEvaluator {
  * a tree built with `buildAccessibleTree`). Expressions compile per declaring
  * module prefix map and evaluate with the RFC 7950 function library; failures
  * surface as `indeterminate`, never as silently satisfied constraints.
+ * @param schema - The compiled schema whose must/when constraints are evaluated.
+ * @param options - Optional instance-identifier store and virtual root for scope resolution.
+ * @returns A `ConstraintEvaluator` whose `evaluateNode` runs every recorded constraint on an element.
  * @public
  */
 export function createConstraintEvaluator(

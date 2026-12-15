@@ -109,6 +109,10 @@ function fail(message: string, path: string): never {
  * implementation (the engine ships without one); its documentElement is
  * replaced by the built root. Throws `YangJsonError` with the JSON path of
  * the offending member for unknown or malformed shapes.
+ * @param schema - The compiled schema used to decode the JSON.
+ * @param json - The RFC 7951 JSON body to decode.
+ * @param options - DOM implementation to build the document with.
+ * @returns The XML `Document` decoded from the JSON.
  * @public
  */
 export function yangJsonToDocument(
@@ -660,6 +664,9 @@ function memberKey(
  * member for the document root (always module-qualified), the §4–§6 rules in
  * reverse. Elements without a schema node raise `YangJsonError` — encode
  * what the schema knows, never guess.
+ * @param schema - The compiled schema used to encode the document.
+ * @param doc - The XML `Document` to encode.
+ * @returns The RFC 7951 JSON body.
  * @public
  */
 export function documentToYangJson(

@@ -289,6 +289,9 @@ function topListBody(
 }
 
 /** Build the RESTCONF request body from a values map — full field paths to values (or list paths to entry records), grouped under the model's top nodes.
+ * @param model - The form model whose top nodes the body is grouped under.
+ * @param values - Full field paths to values (or list paths to entry records).
+ * @returns The nested RESTCONF request body.
  * @public
  * @remarks
  * Serializes form values into the RESTCONF request body (nested object).
@@ -326,6 +329,9 @@ export function formValuesToRestconfBody(
  * Build the RFC 7951 input object for one RPC/action operation (without the
  * `module:input` wrapper — `createRestconfRpcRequest` / `createRestconfActionRequest` add it).
  * The prefix follows the operation's full schema path, so nested actions work too.
+ * @param operation - The RPC/action operation whose input is built.
+ * @param values - Full field paths to values for the operation's input fields.
+ * @returns The RFC 7951 input object (without the `module:input` wrapper).
  * @public
  */
 export function formInputToRestconfBody(
@@ -355,6 +361,10 @@ export interface FormPathOptions {
  * Map a form path (`/top/items[*]/v`, the `FormField.path` shape) to
  * `YangPathSegment[]` for the RESTCONF request builders; every step is
  * module-qualified with the given module (form models are single-module).
+ * @param path - The form path to map (`/top/items[*]/v` shape).
+ * @param module - The module qualifier applied to every segment.
+ * @param options - Key records for each `[*]` step and leaf-list selectors.
+ * @returns The module-qualified path segments.
  * @public
  */
 export function formPathToYangPathSegments(

@@ -144,6 +144,11 @@ function failureOutcome(error: unknown): RestconfOperationOutcome {
 }
 
 /** Invoke a RESTCONF RPC or action and buffer the outcome.
+ *
+ * @param client - RESTCONF client; absent → `invoke` reports a missing-client outcome.
+ * @param operation - RPC/action to invoke; absent → idle.
+ * @param options - `path` (actions only)/`restconfRoot`/`headers`/`timeoutMs`/`signal`.
+ * @returns - State plus `invoke(input?)` and `cancel()`.
  * @public
  */
 export function useRestconfOperation(
