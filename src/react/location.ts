@@ -81,7 +81,8 @@ function writeState(mode: YangLocationMode, next: string | null): void {
 /** Read and write the selected data-resource path through the URL.
  *
  * @param options - `mode` override (`"hash"` default | `"search"`).
- * @returns - `{ path, setPath }` — the selected path plus its writer (pushState; null clears it).
+ * @returns `{ path, setPath }` — the selected path plus its writer (pushState; null clears it).
+ *
  * @public
  */
 export function useYangLocation(

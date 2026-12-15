@@ -1,4 +1,7 @@
-/** Stage 8.5 — the engine's Next.js deployment helpers, under `yang-browser-engine/next`. */
+/** Stage 8.5 — the engine's Next.js deployment helpers, under `yang-browser-engine/next`.
+ *
+ * @packageDocumentation
+ */
 export {
   withYangEngine,
   type YangNextConfig,

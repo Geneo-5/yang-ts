@@ -229,6 +229,7 @@ function parseMountPoint(row: unknown, index: number): SchemaMountEntry {
  * @param client - The RESTCONF client used to read /schema-mounts.
  * @param options - Optional resource path and cancellation signal.
  * @returns The schema-mounts result (mounts, or an honest empty verdict).
+ *
  * @public
  */
 export async function readSchemaMounts(

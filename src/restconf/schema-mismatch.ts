@@ -86,6 +86,7 @@ const revisionOf = (module: YangModule): string | undefined =>
  * @param schema - The precompiled bundle schema to compare against.
  * @param inventory - The device's reported module inventory.
  * @returns One entry per actionable difference (revision, dropped module, missing implement).
+ *
  * @public
  */
 export function findSchemaLibraryMismatches(

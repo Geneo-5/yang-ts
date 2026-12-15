@@ -372,17 +372,20 @@ function fieldSpec(field: FormField, radioThreshold: number): YangFieldSpec {
  * `FormModel.choices` entry yields the CASE-SELECTOR spec; a path naming a
  * `FormField` yields the field spec; anything else returns `undefined` —
  * never a guessed verdict.
+ * @remarks
+ * Picks the widget spec (text, number, select, radio, ...) for a field, applying thresholds such as `radioThreshold`.
+ *
  * @param model - The form model whose fields and choices are inspected.
  * @param path - The field or choice path to spec.
  * @param options - Spec options (e.g. the radio threshold).
  * @returns The widget spec for the path, or `undefined` when the path matches nothing.
- * @public
- * @remarks
- * Picks the widget spec (text, number, select, radio, ...) for a field, applying thresholds such as `radioThreshold`.
  *
+ * @example
  * ```ts
  * const spec = yangFieldSpec(model, '/top/temperature');
  * ```
+ *
+ * @public
  */
 export function yangFieldSpec(
   model: FormModel,

@@ -111,6 +111,7 @@ function streamRowFor(
 /** Discover the event streams a server offers (RFC 8639 §4) — leaves of the `stream` list, with honest empty verdicts.
  * @param options - Base URL, fetch injection and other discovery options.
  * @returns The offered event streams (honest empty verdicts when none).
+ *
  * @public
  */
 export async function discoverSubscribedNotificationStreams(
@@ -284,6 +285,7 @@ function establishedFromOutput(
  * @param client - The RESTCONF client used to send the establish RPC.
  * @param options - Stream, filter, replay and stop-time options.
  * @returns The established subscription (id, URI, optional replay revision).
+ *
  * @public
  */
 export async function establishRestconfSubscription(
@@ -373,6 +375,7 @@ function requireSubscriptionId(caller: string, id: number): void {
  * @param client - The RESTCONF client used to send the modify RPC.
  * @param options - Subscription id plus optional filter and stop-time.
  * @returns Resolves when the subscription is modified.
+ *
  * @public
  */
 export async function modifyRestconfSubscription(
@@ -410,6 +413,7 @@ export async function modifyRestconfSubscription(
  * @param client - The RESTCONF client used to send the delete RPC.
  * @param options - Subscription id and optional RESTCONF root.
  * @returns Resolves when the subscription is deleted (or already gone).
+ *
  * @public
  */
 export async function deleteRestconfSubscription(
@@ -561,6 +565,7 @@ export interface RestconfSubscription {
  * other delete error goes to `onError`.
  * @param options - Client, stream, filter, replay/stop times, encoding and handlers.
  * @returns A subscription handle (ready, subscriptionId, uri, close).
+ *
  * @public
  */
 export function createRestconfSubscription(

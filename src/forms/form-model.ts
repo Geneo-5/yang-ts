@@ -226,16 +226,19 @@ export interface FormModelOptions {
  * compiler's feature knowledge (feature-gated enum/bit options are dropped);
  * feature-gated nodes survive as `if-feature` pending constraints unless the
  * schema was compiled with an `enabledFeatures` set.
- * @param input - A compiled schema, or a parsed module (compiled internally with its import closure).
- * @param options - `module` filter (single module) / `modules` import closure for raw-module input.
- * @returns - Flat form model: fields, choices, operations, completeness.
- * @public
  * @remarks
  * Builds a flat form model (fields, choices, constraints) from a compiled schema or a parsed module — the entry point for generated forms.
  *
+ * @param input - A compiled schema, or a parsed module (compiled internally with its import closure).
+ * @param options - `module` filter (single module) / `modules` import closure for raw-module input.
+ * @returns Flat form model: fields, choices, operations, completeness.
+ *
+ * @example
  * ```ts
  * const model = createFormModel(schema);
  * ```
+ *
+ * @public
  */
 export function createFormModel(
   input: CompiledYangSchema | YangModule,
@@ -310,17 +313,20 @@ function schemaOfModule(
 
 /** Validate requiredness and the built-in type/restrictions we can evaluate safely.
  *
- * @param field - The field to validate.
- * @param value - Raw field value.
- * @param crossReference - Optional cross-field reference (other fields + values) for `must`/`when`-style checks.
- * @returns - Validation verdict: `valid` | `invalid` | `pending` plus issues.
- * @public
  * @remarks
  * Validates a single field value against its constraints. Pure — no I/O.
  *
+ * @param field - The field to validate.
+ * @param value - Raw field value.
+ * @param crossReference - Optional cross-field reference (other fields + values) for `must`/`when`-style checks.
+ * @returns Validation verdict: `valid` | `invalid` | `pending` plus issues.
+ *
+ * @example
  * ```ts
  * const verdict = validateFormValue(field, value);
  * ```
+ *
+ * @public
  */
 export function validateFormValue(
   field: FormField,
@@ -454,16 +460,19 @@ function canonicalIntegerLike(
 }
 
 /** Canonical string form of a field value — the exact form the RESTCONF body carries (or `undefined` when unevaluable).
- * @param field - The form field whose value is rendered.
- * @param value - The raw value to render.
- * @returns The canonical wire form, or `undefined` when the value cannot be evaluated.
- * @public
  * @remarks
  * Renders a value in the canonical on-the-wire form for `field` (e.g. bits as a space-separated list).
  *
+ * @param field - The form field whose value is rendered.
+ * @param value - The raw value to render.
+ * @returns The canonical wire form, or `undefined` when the value cannot be evaluated.
+ *
+ * @example
  * ```ts
  * const wire = canonicalFormOf(field, value);
  * ```
+ *
+ * @public
  */
 export function canonicalFormOf(
   field: FormField,

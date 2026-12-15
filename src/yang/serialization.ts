@@ -174,6 +174,7 @@ function cloneData(
  * non-finite numbers) rather than silently dropping it.
  * @param schema - The compiled schema to serialize.
  * @returns The versioned JSON envelope.
+ *
  * @public
  */
 export function serializeCompiledSchema(
@@ -526,6 +527,7 @@ function revMountPoints(raw: unknown): Record<string, CompiledSchemaNode[]> {
 /** Reverse of {@link serializeCompiledSchema}: validates the envelope strictly and returns the compiled schema. Throws {@link CompiledSchemaFormatError} on any malformed input.
  * @param payload - The JSON envelope to validate and revive.
  * @returns The revived compiled schema.
+ *
  * @public
  */
 export function deserializeCompiledSchema(

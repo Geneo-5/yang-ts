@@ -113,6 +113,7 @@ function fail(message: string, path: string): never {
  * @param json - The RFC 7951 JSON body to decode.
  * @param options - DOM implementation to build the document with.
  * @returns The XML `Document` decoded from the JSON.
+ *
  * @public
  */
 export function yangJsonToDocument(
@@ -667,6 +668,7 @@ function memberKey(
  * @param schema - The compiled schema used to encode the document.
  * @param doc - The XML `Document` to encode.
  * @returns The RFC 7951 JSON body.
+ *
  * @public
  */
 export function documentToYangJson(

@@ -73,6 +73,4 @@ export interface YangRuntimeConfigOptions {
     origin?: string;
 }
 
-// (No @packageDocumentation comment for this package)
-
 ```

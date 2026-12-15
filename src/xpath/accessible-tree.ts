@@ -207,6 +207,7 @@ function operationTree(
  * @param instance - The XML `Document` to filter.
  * @param options - The context (datastore-config, datastore-state, RPC scope or operation) to build.
  * @returns The filtered tree plus its synthetic context node.
+ *
  * @public
  */
 export function buildAccessibleTree(

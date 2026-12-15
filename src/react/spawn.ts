@@ -11,7 +11,8 @@ import type { YangRunnerOptions } from "./runner.js";
 /** Spawn the module worker next to its own chunk (bundler-recognized spelling).
  *
  * @param options - Optional worker `name`.
- * @returns - Module `Worker` next to its chunk.
+ * @returns Module `Worker` next to its chunk.
+ *
  * @public
  */
 export function spawnYangWorker(options?: { name?: string }): Worker {

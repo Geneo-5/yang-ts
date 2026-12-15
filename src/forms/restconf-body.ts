@@ -289,16 +289,19 @@ function topListBody(
 }
 
 /** Build the RESTCONF request body from a values map — full field paths to values (or list paths to entry records), grouped under the model's top nodes.
- * @param model - The form model whose top nodes the body is grouped under.
- * @param values - Full field paths to values (or list paths to entry records).
- * @returns The nested RESTCONF request body.
- * @public
  * @remarks
  * Serializes form values into the RESTCONF request body (nested object).
  *
+ * @param model - The form model whose top nodes the body is grouped under.
+ * @param values - Full field paths to values (or list paths to entry records).
+ * @returns The nested RESTCONF request body.
+ *
+ * @example
  * ```ts
  * const body = formValuesToRestconfBody(model, values);
  * ```
+ *
+ * @public
  */
 export function formValuesToRestconfBody(
   model: FormModel,
@@ -332,6 +335,7 @@ export function formValuesToRestconfBody(
  * @param operation - The RPC/action operation whose input is built.
  * @param values - Full field paths to values for the operation's input fields.
  * @returns The RFC 7951 input object (without the `module:input` wrapper).
+ *
  * @public
  */
 export function formInputToRestconfBody(
@@ -365,6 +369,7 @@ export interface FormPathOptions {
  * @param module - The module qualifier applied to every segment.
  * @param options - Key records for each `[*]` step and leaf-list selectors.
  * @returns The module-qualified path segments.
+ *
  * @public
  */
 export function formPathToYangPathSegments(

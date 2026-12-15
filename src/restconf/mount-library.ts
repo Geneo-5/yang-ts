@@ -113,6 +113,7 @@ function libraryId(
  * @param instancePath - The mount-point instance path to read.
  * @param options - Optional library resource, datastore and cancellation signal.
  * @returns The mounted YANG library, or `undefined` when the instance carries none.
+ *
  * @public
  */
 export async function readMountedYangLibrary(

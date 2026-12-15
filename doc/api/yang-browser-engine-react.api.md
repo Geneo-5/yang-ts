@@ -12,11 +12,8 @@ export type CandidateDomain = "enum" | "bits" | "boolean" | "none";
 
 // @public
 export interface CandidateEvaluation {
-    // (undocumented)
     reasons: CandidateReason[];
-    // (undocumented)
     status: CandidateStatus;
-    // (undocumented)
     value: string;
 }
 
@@ -1342,7 +1339,5 @@ export interface YangWorkerTransport {
     // (undocumented)
     terminate(): void;
 }
-
-// (No @packageDocumentation comment for this package)
 
 ```

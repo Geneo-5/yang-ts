@@ -59,15 +59,18 @@ export interface FetchEventSource {
 }
 
 /** Create a fetch-based EventSource — works where the native `EventSource` cannot (custom headers, credentials, abort).
- * @param options - URL, optional fetch injection, reconnect policy and cancellation signal.
- * @returns An EventSource-compatible client (`addEventListener`, `close`).
- * @public
  * @remarks
  * Creates an EventSource-compatible client over `fetch` (for environments without a native EventSource).
  *
+ * @param options - URL, optional fetch injection, reconnect policy and cancellation signal.
+ * @returns An EventSource-compatible client (`addEventListener`, `close`).
+ *
+ * @example
  * ```ts
  * const source = createFetchEventSource({ url: 'http://127.0.0.1:8081/restconf/monitoring/subscribed-notifications' });
  * ```
+ *
+ * @public
  */
 export function createFetchEventSource(
   options: FetchEventSourceOptions,

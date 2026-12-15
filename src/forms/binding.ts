@@ -31,16 +31,19 @@ function choicesOf(model: FormModel): Map<string, Map<string, string>> {
  * the fields of each selected case. An unknown choice path or case name is a
  * binding bug and throws (fail loudly instead of silently hiding fields).
  *
- * @param model - The form model to filter.
- * @param selected - Choice path → case name selections; absent = no selections (always-on fields only).
- * @returns - The fields active under the given case selections.
- * @public
  * @remarks
  * Returns the fields active under the given case selections.
  *
+ * @param model - The form model to filter.
+ * @param selected - Choice path → case name selections; absent = no selections (always-on fields only).
+ * @returns The fields active under the given case selections.
+ *
+ * @example
  * ```ts
  * const active = activeCaseFields(model, new Map([['gate', 'open']]));
  * ```
+ *
+ * @public
  */
 export function activeCaseFields(
   model: FormModel,
@@ -76,7 +79,8 @@ export function activeCaseFields(
  *
  * @param model - The form model to read.
  * @param selected - Choice path → case name selections; absent = no selections.
- * @returns - Required value paths: always-required fields plus the selected cases' mandatory leaves.
+ * @returns Required value paths: always-required fields plus the selected cases' mandatory leaves.
+ *
  * @public
  */
 export function activeRequiredValues(
@@ -103,7 +107,8 @@ export function activeRequiredValues(
  *
  * @param model - The form model to read.
  * @param listPath - Full path of the list (e.g. `/oven/items[*]`).
- * @returns - The fields under the list, in path order; throws when the list is unknown or childless.
+ * @returns The fields under the list, in path order; throws when the list is unknown or childless.
+ *
  * @public
  */
 export function listEntryFields(
@@ -125,7 +130,8 @@ export function listEntryFields(
  * @param values - The values map.
  * @param listPath - Full path of the list.
  * @param index - Entry index; missing entry = `{}`.
- * @returns - The entry record at `index`; throws when the list value is not an array.
+ * @returns The entry record at `index`; throws when the list value is not an array.
+ *
  * @public
  */
 export function listEntryValues(
@@ -154,7 +160,8 @@ export function listEntryValues(
  * @param listPath - Full path of the list.
  * @param index - Entry index; `entries.length` appends.
  * @param entry - The replacement entry record.
- * @returns - A NEW values map with the entry replaced/appended.
+ * @returns A NEW values map with the entry replaced/appended.
+ *
  * @public
  */
 export function withListEntry(

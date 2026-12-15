@@ -34,11 +34,15 @@ export interface CandidateReason {
 }
 
 /** The verdict for a single candidate value, with every reason attached.
+ *
  * @public
  */
 export interface CandidateEvaluation {
+  /** The candidate value itself. */
   value: string;
+  /** allowed / blocked / indeterminate. */
   status: CandidateStatus;
+  /** Machine-readable reasons attached to a verdict that is not cleanly allowed. */
   reasons: CandidateReason[];
 }
 
@@ -519,18 +523,21 @@ function evaluateOneCandidate(
 }
 
 /** Evaluate every candidate value of a node against must/when constraints — allowed, blocked or indeterminate, never silently passed.
+ * @remarks
+ * Evaluates which choice/case candidates apply at `path` in `instance`.
+ *
  * @param schema - The compiled schema whose nodes carry the constraints.
  * @param instance - The XML `Document` providing the instance context.
  * @param path - The schema path of the node whose candidates are evaluated.
  * @param options - Candidate evaluation options.
  * @returns The candidate verdict: allowed, blocked or indeterminate values with reasons.
- * @public
- * @remarks
- * Evaluates which choice/case candidates apply at `path` in `instance`.
  *
+ * @example
  * ```ts
  * const result = evaluateCandidates(schema, xmlDocument, '/top/gate');
  * ```
+ *
+ * @public
  */
 export function evaluateCandidates(
   schema: CompiledYangSchema,

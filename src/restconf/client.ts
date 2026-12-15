@@ -340,15 +340,18 @@ function listingUnsupportedError(
  * Create the client. `baseUrl` is the server origin (or any base the
  * request-builder paths attach to); a request `path` must be usable as a
  * root-relative suffix.
- * @param options - Base URL, optional fetch injection, retry policy and cancellation signal.
- * @returns A RESTCONF client bound to the base URL.
- * @public
  * @remarks
  * Creates a RESTCONF client bound to a base URL. Pass `fetchImpl` for tests.
  *
+ * @param options - Base URL, optional fetch injection, retry policy and cancellation signal.
+ * @returns A RESTCONF client bound to the base URL.
+ *
+ * @example
  * ```ts
  * const client = createRestconfClient({ baseUrl: 'http://127.0.0.1:8081/restconf' });
  * ```
+ *
+ * @public
  */
 export function createRestconfClient(
   options: RestconfClientOptions,

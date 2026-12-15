@@ -42,6 +42,7 @@ export interface MountedSchemaCache {
 
 /** Map-backed `MountedSchemaCache`; the host owns its lifetime.
  * @returns A `MountedSchemaCache` backed by an in-memory Map.
+ *
  * @public
  */
 export function createMountedSchemaCache(): MountedSchemaCache {
@@ -315,6 +316,7 @@ function compileAndCache(
  * @param inventory - The library inventory produced by `yangLibraryInventory`.
  * @param options - Base URL, mount kind, honest cache id and fetch injection.
  * @returns The compilation result (compiled schema or honest failure status).
+ *
  * @public
  */
 export async function compileMountedSchema(

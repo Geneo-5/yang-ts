@@ -50,7 +50,8 @@ export interface YangFieldProps {
  * @param model - Compiled form model (from {@link useFormModel} or a provider); absent → `undefined`.
  * @param path - Form path to spec (e.g. `/oven/turned-on`); absent → `undefined`.
  * @param options - `radioThreshold` override; absent = the default threshold.
- * @returns - Widget spec (control, target, label, help…) or `undefined` while model/path are absent.
+ * @returns Widget spec (control, target, label, help…) or `undefined` while model/path are absent.
+ *
  * @public
  */
 export function useYangField(
@@ -391,7 +392,8 @@ function fieldControl(
  * over §212. Renders `null` on an unknown path — never a guessed verdict.
  *
  * @param props - `model`/`path`/`name`/`options` plus controlled `value`/`onChange`/`disabled`/`required`/`className`.
- * @returns - The rendered control, or `null` on an unknown path.
+ * @returns The rendered control, or `null` on an unknown path.
+ *
  * @public
  */
 export function YangField(props: YangFieldProps): ReactElement | null {

@@ -50,7 +50,8 @@ export default tseslint.config(
       "local/no-single-line-control-flow": "error",
       // Documentation gate (eslint-plugin-jsdoc, ESLint-10-compatible):
       // malformed docs and thin/empty ones are bugs, not style nits. TSDoc-only
-      // tags (@remarks, @defaultValue, @example is standard) are allow-listed.
+      // tags (@remarks, @privateRemarks, @packageDocumentation, @defaultValue)
+      // are allow-listed alongside the standard ones.
       "jsdoc/check-syntax": "error",
       "jsdoc/no-multi-asterisks": "error",
       "jsdoc/no-bad-blocks": "error",
@@ -58,11 +59,53 @@ export default tseslint.config(
       "jsdoc/require-description": "error",
       "jsdoc/check-tag-names": [
         "error",
-        { definedTags: ["public", "link", "remarks"] },
+        {
+          definedTags: [
+            "public",
+            "link",
+            "remarks",
+            "privateRemarks",
+            "packageDocumentation",
+            "defaultValue",
+            "typeParam",
+          ],
+        },
       ],
       "jsdoc/informative-docs": "error",
       "jsdoc/require-hyphen-before-param-description": "error",
-      "jsdoc/sort-tags": "error",
+      // Canonical api-extractor order (user guide, 2026-12-15): résumé →
+      // @remarks → @privateRemarks → block tags → release tag LAST. Separate
+      // groups so exactly one blank line sits between sections and none inside.
+      "jsdoc/sort-tags": [
+        "error",
+        {
+          tagSequence: [
+            { tags: ["summary", "remarks", "privateRemarks"] },
+            {
+              tags: [
+                "typeParam",
+                "param",
+                "returns",
+                "defaultValue",
+                "deprecated",
+                "see",
+              ],
+            },
+            { tags: ["example"] },
+            {
+              tags: [
+                "public",
+                "beta",
+                "alpha",
+                "internal",
+                "virtual",
+                "override",
+                "sealed",
+              ],
+            },
+          ],
+        },
+      ],
       "jsdoc/require-param-description": "error",
       "jsdoc/require-returns-description": "error",
       "jsdoc/check-alignment": "error",

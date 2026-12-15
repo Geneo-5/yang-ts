@@ -1,6 +1,9 @@
 "use client";
 
-/** §208 — the engine's React layer, published under the `yang-browser-engine/react` sub-path. */
+/** §208 — the engine's React layer, published under the `yang-browser-engine/react` sub-path.
+ *
+ * @packageDocumentation
+ */
 export {
   YangProvider,
   useYangSchema,

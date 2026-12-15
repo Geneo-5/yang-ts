@@ -94,7 +94,8 @@ function notificationStreamOptions(
 /** Subscribe to a RESTCONF notification stream with bounded buffering.
  *
  * @param options - `baseUrl`/`restconfRoot`/`encoding`/`bufferSize`/`reconnect`/`query`/`fetchImpl`/`stream`/`createEventSource`/`signal`.
- * @returns - Bounded notification buffer plus connection state and a `close()`.
+ * @returns Bounded notification buffer plus connection state and a `close()`.
+ *
  * @public
  */
 export function useRestconfNotifications(

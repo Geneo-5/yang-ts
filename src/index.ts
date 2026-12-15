@@ -2,6 +2,8 @@
  * The published public API: exactly the surface documented in README.md and
  * exercised by `tests/public-api.test.ts` and `tests/bundle-smoke.test.ts`.
  * Internal helpers stay reachable through `./internal.ts` only.
+ *
+ * @packageDocumentation
  */
 export { parseYang, YangParseInterruptedError } from "./yang/parser.js";
 export { YangSyntaxError } from "./yang/ast.js";

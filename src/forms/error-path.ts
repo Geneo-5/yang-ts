@@ -82,6 +82,7 @@ function parseInstanceIdentifier(
  * @param model - The form model whose fields are matched against the error path.
  * @param errorPath - The RFC 8040 §7 `error-path` to resolve.
  * @returns The target field path plus list-entry predicates, or `undefined` when unresolvable.
+ *
  * @public
  */
 export function restconfErrorToFieldPath(

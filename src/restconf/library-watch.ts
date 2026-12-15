@@ -162,6 +162,7 @@ async function leafFor(
  * @param client - The RESTCONF client used to read the library leaf.
  * @param options - Optional library resource and RESTCONF root.
  * @returns The device's YANG Library id.
+ *
  * @public
  */
 export async function readYangLibraryId(
@@ -232,6 +233,7 @@ export interface WatchYangLibraryTrigger {
  * @param client - The RESTCONF client used to poll the library id.
  * @param options - Interval, notifications, initial id and handlers.
  * @returns A stop function (also bound to `signal`).
+ *
  * @public
  */
 export function watchYangLibrary(

@@ -84,6 +84,7 @@ function xpathString(value: string): string {
  * @param contextModule - The module whose prefix drives the XPath expression.
  * @param path - The schema-node path segments to convert.
  * @returns The absolute YANG XPath expression.
+ *
  * @public
  */
 export function nodeToXPath(
@@ -125,6 +126,7 @@ function encodeKeyValue(value: RestconfScalar): string {
  * @param path - The schema/data path segments to convert.
  * @param restconfRoot - The RESTCONF root prefix (default `/restconf`).
  * @returns The RFC 8040 data resource URI path.
+ *
  * @public
  */
 export function nodeToRestconfDataPath(
@@ -215,6 +217,7 @@ function schemaChild(
  * @param schema - The compiled schema used to resolve segments back to nodes.
  * @param restconfRoot - The RESTCONF root prefix (default `/restconf`).
  * @returns The parsed path segments, or throws when the URI cannot be resolved.
+ *
  * @public
  */
 export function parseRestconfDataPath(
@@ -337,6 +340,7 @@ function parseDataPathSegment(
  * @param schema - The compiled schema used to resolve segments back to nodes.
  * @param restconfRoot - The RESTCONF root prefix (default `/restconf`).
  * @returns The parsed path segments.
+ *
  * @public
  */
 export function parseLocationHeader(
@@ -352,6 +356,7 @@ export function parseLocationHeader(
  * @param path - Optional data-node path appended after the datastore segment.
  * @param restconfRoot - The RESTCONF root prefix (default `/restconf`).
  * @returns The RFC 8527 datastore resource path.
+ *
  * @public
  */
 export function nodeToRestconfDatastorePath(
@@ -376,6 +381,7 @@ export function nodeToRestconfDatastorePath(
  * @param operation - The RPC operation whose resource is built.
  * @param restconfRoot - The RESTCONF root prefix (default `/restconf`).
  * @returns The `/operations/<module>:<name>` resource path.
+ *
  * @public
  */
 export function restconfRpcPath(
@@ -493,6 +499,7 @@ function isValidFieldsExpr(expr: string): boolean {
 /** Build a RFC 8040 §4.8.3 `fields` expression from a list of selections (paths or sub-selectors).
  * @param selections - Field paths or sub-selectors to join.
  * @returns The `fields` expression value.
+ *
  * @public
  */
 export function buildRestconfFields(selections: readonly string[]): string {
@@ -729,6 +736,7 @@ export interface RestconfDataRequest {
  * @param query - Optional query parameters.
  * @param restconfRoot - The RESTCONF root prefix (default `/restconf`).
  * @returns The prepared data request.
+ *
  * @public
  */
 export function createRestconfDatastoreRequest(
@@ -805,6 +813,7 @@ function validateDatastoreRequest(
 /** Probe whether a server exposes the mandatory NMDA operational datastore (RFC 8527 §2).
  * @param restconfRoot - The RESTCONF root prefix (default `/restconf`).
  * @returns A HEAD request against the operational datastore root.
+ *
  * @public
  */
 export function createRestconfNmdaProbeRequest(
@@ -869,6 +878,7 @@ function dataEnvelope(
  * @param restconfRoot - The RESTCONF root prefix (default `/restconf`).
  * @param query - Optional query parameters.
  * @returns The prepared GET request.
+ *
  * @public
  */
 export function createRestconfGetRequest(
@@ -969,6 +979,7 @@ function qualifiedKeyRefs(listNode: CompiledSchemaNode): string[] {
  * @param schema - The compiled schema used to resolve the list node.
  * @param options - Root, content and host query parameters (`fields` is refused — the read owns it).
  * @returns The prepared listing-read request.
+ *
  * @public
  */
 export function createRestconfListingRequest(
@@ -1098,6 +1109,7 @@ function locateListMember(
  * @param list - The list name the body carries.
  * @param schema - The compiled schema used to align entries to keys.
  * @returns Key-aligned list entries (incomplete entries kept).
+ *
  * @public
  */
 export function readRestconfListEntries(
@@ -1143,6 +1155,7 @@ export function readRestconfListEntries(
  * @param restconfRoot - The RESTCONF root prefix (default `/restconf`).
  * @param query - Optional query parameters.
  * @returns The prepared POST request.
+ *
  * @public
  */
 export function createRestconfAddRequest(
@@ -1166,6 +1179,7 @@ export function createRestconfAddRequest(
  * @param restconfRoot - The RESTCONF root prefix (default `/restconf`).
  * @param query - Optional query parameters.
  * @returns The prepared DELETE request.
+ *
  * @public
  */
 export function createRestconfDeleteRequest(
@@ -1191,6 +1205,7 @@ export function createRestconfDeleteRequest(
  * @param restconfRoot - The RESTCONF root prefix (default `/restconf`).
  * @param query - Optional query parameters.
  * @returns The prepared PUT request.
+ *
  * @public
  */
 export function createRestconfSetRequest(
@@ -1220,6 +1235,7 @@ export function createRestconfSetRequest(
  * @param restconfRoot - The RESTCONF root prefix (default `/restconf`).
  * @param query - Optional query parameters.
  * @returns The prepared PATCH request.
+ *
  * @public
  */
 export function createRestconfUpdateRequest(
@@ -1246,6 +1262,7 @@ export function createRestconfUpdateRequest(
  * @param module - The module qualifier of the node to extract.
  * @param name - The node name to extract.
  * @returns The extracted node value, or `undefined` when absent.
+ *
  * @public
  */
 export function readRestconfData(
@@ -1294,6 +1311,7 @@ function validateActionParentPath(
  * @param restconfRoot - The RESTCONF root prefix (default `/restconf`).
  * @param query - Optional query parameters.
  * @returns The prepared action request.
+ *
  * @public
  */
 export function createRestconfActionRequest(
@@ -1337,6 +1355,7 @@ export function createRestconfActionRequest(
  * @param restconfRoot - The RESTCONF root prefix (default `/restconf`).
  * @param query - Optional query parameters.
  * @returns The prepared RPC request.
+ *
  * @public
  */
 export function createRestconfRpcRequest(
@@ -1375,6 +1394,7 @@ export function createRestconfRpcRequest(
  * @param operation - The RPC operation whose output wrapper is extracted.
  * @param response - The parsed RPC response body.
  * @returns The output object, or `undefined` when the operation has no output or the body carries none.
+ *
  * @public
  */
 export function readRestconfRpcOutput(
